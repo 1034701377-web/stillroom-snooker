@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars*
+.env*
+*.log
+.playwright/
+.playwright-cli/
+output/playwright/
+.test-output/
+.DS_Store
