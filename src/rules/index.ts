@@ -1,9 +1,10 @@
-// Frame transitions adapted from the user's PCOL enhancement, including its
+// Frame transitions adapted from PCOL Snooker Enhancements, including its
 // house rules for early finishes and replacement sequences. No DOM or game
 // hooks: every decision returns a serialisable state for play, retries and AI.
 import type { Frame, Inspection, Response, Seat, Statistics } from '../game/frame.ts'
 import { rack } from '../game/table.ts'
 import type { Point, Shot, Simulation } from '../game/types.ts'
+import { initialDirection } from '../physics/contact.ts'
 import {
   COLOURS, RED, freeBallAfterFoul, inferColour, legalD, putInHand, respot, touching, visibility
 } from './geometry.ts'
@@ -103,7 +104,7 @@ export function validateShot(frame: Frame, shot: Shot): string | null {
         shot.elevation >= 0 && shot.elevation < Math.PI / 2)) return 'Check spin and elevation'
   if (frame.freeBall && !frame.freeBallDeclined && frame.freeBallNominee === null)
     return 'Nominate a free ball or play the ball on'
-  if (frame.ballOn === COLOURS && !frame.nominatedColour && !inferColour(frame.balls, shot.direction))
+  if (frame.ballOn === COLOURS && !frame.nominatedColour && !inferColour(frame.balls, initialDirection(shot)))
     return 'Nominate a colour'
   return null
 }
@@ -145,7 +146,7 @@ export function settle(frame: Frame, shot: Shot, sim: Simulation, elapsedSeconds
   if (validateShot(frame, shot)) return frame
   const actor = frame.player, incoming = other(actor)
   const on = frame.ballOn === COLOURS
-    ? frame.nominatedColour ?? inferColour(frame.balls, shot.direction)!
+    ? frame.nominatedColour ?? inferColour(frame.balls, initialDirection(shot))!
     : Math.log2(frame.ballOn)
   const { result, balls, next, respots, contacted } = adjudicate(frame, sim, on)
   const { score } = result

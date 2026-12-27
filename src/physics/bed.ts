@@ -23,6 +23,9 @@ function overPocket(b: Body, i: number, t: number, sim: Simulation) {
   const p = POCKETS[i]
   const x = b.x - p.x, z = b.z - p.z
   const d = Math.sqrt(x * x + z * z)
+  // A jump can clear the whole opening. Do not engage the back leather
+  // until the sphere has descended within its reach.
+  if (b.y > .055) return d < p.r
   const back = p.x === 0 ? z * Math.sign(p.z)
     : (x * Math.sign(p.x) + z * Math.sign(p.z)) * Math.SQRT1_2
   if (d >= p.r && (b.pocket !== i || back <= 0)) return false
@@ -31,8 +34,6 @@ function overPocket(b: Body, i: number, t: number, sim: Simulation) {
     leave(b, t, sim, i)
     return true
   }
-  if (b.y > .055) return true
-
   // The leather at the back of the pocket absorbs a fast runner. Leave
   // the front open so that a ball skimming a lip is free to escape.
   const radius = p.r - b.r

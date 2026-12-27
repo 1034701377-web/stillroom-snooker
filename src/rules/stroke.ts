@@ -1,8 +1,9 @@
-// Scoring, foul flags and direct-attack statistics adapted from the user's
-// PCOL enhancement (rules-core.js, shot-intent.js and frame-result.js).
+// Scoring, foul flags and direct-attack statistics adapted from
+// PCOL Snooker Enhancements (rules-core.js, shot-intent.js and frame-result.js).
 import type { Frame, Outcome, Statistics } from '../game/frame.ts'
 import { HALF_LENGTH, HALF_WIDTH, POCKETS } from '../game/table.ts'
 import type { Ball, Point, Shot, Simulation } from '../game/types.ts'
+import { initialDirection } from '../physics/contact.ts'
 import { COLOURS, RED, snooker, touching } from './geometry.ts'
 
 export const FOUL = {
@@ -94,7 +95,7 @@ export interface Attack {
 export function directAttack(frame: Frame, shot: Shot): Attack | null {
   if (shot.power < .16 || Math.abs(shot.side) > .45 || Math.abs(Math.sin(shot.elevation)) > .20) return null
   const cue = frame.balls[0]
-  const { x: dx, z: dz } = shot.direction
+  const { x: dx, z: dz } = initialDirection(shot)
   const aimLength = Math.hypot(dx, dz)
   if (!aimLength) return null
   function clear(a: Ball, b: Point, target: Ball) {

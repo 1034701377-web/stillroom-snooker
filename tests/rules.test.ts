@@ -1,4 +1,4 @@
-// Ported regression cases from the user's PCOL enhancement rules-core and
+// Ported regression cases from PCOL Snooker Enhancements' rules-core and
 // game-integration suites. Simulated impacts are explicit referee fixtures.
 import assert from 'node:assert/strict'
 import test from 'node:test'

@@ -1,17 +1,24 @@
 import { TIP_OFFSET } from '../game/table.ts'
-import type { Ball, Shot } from '../game/types.ts'
+import type { Ball, Point, Shot } from '../game/types.ts'
 
 // Velocity in m/s. The spin vector is R*omega, also in m/s: a rolling
 // sphere satisfies sx=vz, sz=-vx. I/(m R²)=2/5 for a solid sphere.
-export interface Body extends Ball {
+interface Motion {
   vx: number, vy: number, vz: number
   sx: number, sy: number, sz: number
+}
+
+export interface Body extends Ball, Motion {
   pocket: number
   awake: boolean
+  restedAt: number
 }
 
 export const G = 9.81
 export const SLIDE_DECEL = 2.83
+/** Ratio R*omega/speed at maximum follow. The cue tip's geometric reach
+ * exceeds the effective lever once tip compression and slip are included. */
+export const VERTICAL_SPIN_GAIN = 1
 const roll = .105
 const drag = .172
 const spinDrag = .22
@@ -46,7 +53,7 @@ export function speedForDistance(distance: number) {
 
 // One Coulomb impulse at the cloth changes slip by (1 + 5/2) times
 // that impulse. Stop exactly at rolling, never reverse the slip.
-function slip(b: Body, limit: number) {
+function slip(b: Motion, limit: number) {
   const ux = b.vx + b.sz, uz = b.vz - b.sx
   const length = Math.sqrt(ux * ux + uz * uz)
   if (length === 0) return 0
@@ -79,31 +86,47 @@ export function kick(b: Body, dt: number) {
   b.sz = -b.vx
 }
 
-export function bounce(b: Body, incoming: number) {
+export function bounce(b: Motion, incoming: number) {
   const up = incoming > .30 ? incoming * .435 : 0
   // Short vertical impulses below the rebound threshold stay in the nap.
   slip(b, .115 * (incoming + up))
   b.vy = up
 }
 
-export function strike(b: Body, shot: Shot) {
+function launch(b: Motion, shot: Shot) {
   const speed = cueSpeed(shot.power)
   const d = shot.direction, len = Math.sqrt(d.x * d.x + d.z * d.z)
   const x = d.x / len, z = d.z / len
   const elevation = Math.min(Math.PI / 3, Math.max(0, shot.elevation))
   const c = Math.cos(elevation), s = Math.sin(elevation)
-  const scale = TIP_OFFSET / Math.max(1, Math.sqrt(shot.side ** 2 + shot.vertical ** 2))
-  const side = shot.side * scale, follow = shot.vertical * scale
+  const scale = 1 / Math.max(1, Math.sqrt(shot.side ** 2 + shot.vertical ** 2))
+  const side = shot.side * scale * TIP_OFFSET, follow = shot.vertical * scale * TIP_OFFSET
+  const forwardSpin = speed * VERTICAL_SPIN_GAIN * shot.vertical * scale
+  const sideSpin = speed * shot.side * scale
   // Squirt is opposite to tip offset. With an elevated cue, the horizontal
   // spin component subsequently curves the path back across the initial line.
-  const squirt = side * .038
+  const squirt = side * .14
   const v = speed * c / Math.sqrt(1 + squirt * squirt)
   b.vx = v * (x + squirt * z)
   b.vz = v * (z - squirt * x)
-  b.sx = 2.5 * speed * (follow * z + side * x * s)
-  b.sy = 2.5 * speed * side * c
-  b.sz = 2.5 * speed * (-follow * x + side * z * s)
+  b.sx = forwardSpin * z + sideSpin * x * s
+  b.sy = sideSpin * c
+  b.sz = -forwardSpin * x + sideSpin * z * s
   bounce(b, speed * s)
+  return { x, z, c, s, side, follow, speed }
+}
+
+/** Horizontal launch tangent after squirt and the first cloth impulse.
+ * A raised cue with side can still swerve away from this line in play. */
+export function initialDirection(shot: Shot): Point {
+  const motion = { vx: 0, vy: 0, vz: 0, sx: 0, sy: 0, sz: 0 }
+  const { x, z } = launch(motion, shot)
+  const speed = Math.hypot(motion.vx, motion.vz)
+  return speed ? { x: motion.vx / speed, z: motion.vz / speed } : { x, z }
+}
+
+export function strike(b: Body, shot: Shot) {
+  const { x, z, c, s, side, follow, speed } = launch(b, shot)
   // Contact point on the back hemisphere for a possible second tip contact.
   const back = Math.sqrt(1 - side * side - follow * follow)
   return {
@@ -116,7 +139,10 @@ export function strike(b: Body, shot: Shot) {
 
 /** The normal impulse transfers momentum. Tangential friction couples the
  * two spins; its effective inverse mass is 1 + 1 + 5/2 + 5/2. */
-export function collide(a: Body, b: Body) {
+export function collide(a: Body, b: Body, at: number, impulse?: number) {
+  // A stopped ball can still be spinning when hit again. Decay its side
+  // lazily, so a pure spinner need not extend the shot or the active set.
+  if (!b.awake && b.sy) b.sy -= clamp(b.sy, spinDrag * (at - b.restedAt))
   const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z
   const distance = Math.sqrt(x * x + y * y + z * z)
   const nx = x / distance, ny = y / distance, nz = z / distance
@@ -132,7 +158,7 @@ export function collide(a: Body, b: Body) {
   // Its vertical restitution approaches that of the ball/cloth pair.
   const backed = ny < 0 ? b.y === b.r && b.vy === 0 : a.y === a.r && a.vy === 0
   const support = backed ? ny * ny : 0
-  const normal = (1.972 - .537 * support) * speed / (2 - support)
+  const normal = impulse ?? (1.972 - .537 * support) * speed / (2 - support)
   const friction = .021 + .037 / (1 + 2 * slip)
   const scale = slip > 0 ? Math.min(1 / 7, normal * friction / slip) : 0
   const jx = nx * normal + tx * scale
@@ -158,6 +184,36 @@ export function collide(a: Body, b: Body) {
   if (a.y === a.r && a.vy < .12) a.vy = 0
   if (b.y === b.r && b.vy < .12) b.vy = 0
   return speed
+}
+
+/** A centre-line shot into two resting reds should split the pair. For an
+ * exact double contact, solve the two normal impulses together. The shared
+ * striker contributes n1·n2 to each off-diagonal term of the mass matrix. */
+export function splitHit(a: Body, b: Body, all: Body[], at: number) {
+  if (b.awake || a.y !== a.r || a.vy !== 0 || all.length < 3) return
+  const nx = (b.x - a.x) / (b.r + a.r), nz = (b.z - a.z) / (b.r + a.r)
+  const u = a.vx * nx + a.vz * nz
+  for (const c of all) {
+    if (c.awake || !c.active || c === b) continue
+    const x = c.x - a.x, z = c.z - a.z, r = a.r + c.r
+    if (Math.abs(x * x + z * z - r * r) > 1e-11) continue
+    const v = (a.vx * x + a.vz * z) / r
+    if (v <= 0) continue
+    const dot = (nx * x + nz * z) / r
+    const scale = 1.972 / (4 - dot * dot)
+    const j1 = (2 * u - dot * v) * scale, j2 = (2 * v - dot * u) * scale
+    if (j1 <= 0 || j2 <= 0) continue
+    const left = { ...a }, right = { ...a }
+    const speed = collide(left, b, at, j1)
+    const otherSpeed = collide(right, c, at, j2)
+    a.vx = left.vx + right.vx - a.vx
+    a.vy = left.vy + right.vy - a.vy
+    a.vz = left.vz + right.vz - a.vz
+    a.sx = left.sx + right.sx - a.sx
+    a.sy = left.sy + right.sy - a.sy
+    a.sz = left.sz + right.sz - a.sz
+    return { ball: c, speed, otherSpeed }
+  }
 }
 
 export function cushion(b: Body, nx: number, nz: number) {

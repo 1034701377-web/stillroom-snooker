@@ -3,7 +3,7 @@ import test from 'node:test'
 import { HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, RADIUS as R, rack } from '../src/game/table.ts'
 import type { Ball, Shot } from '../src/game/types.ts'
 import { cushionPaths, railDistance } from '../src/physics/geometry.ts'
-import { cueSpeed, powerForSpeed, rollingDistance, simulate, speedForDistance, SLIDE_DECEL } from '../src/physics/index.ts'
+import { cueSpeed, initialDirection, powerForSpeed, rollingDistance, simulate, speedForDistance, SLIDE_DECEL } from '../src/physics/index.ts'
 
 function ball(i: number, x = 0, z = 0): Ball {
   return { i, n: i ? 1 : 0, r: R, x, y: R, z, active: true }
@@ -37,13 +37,16 @@ test('level centre strikes slide, then roll to a stop without drift or reversal'
   }
 })
 
-test('backspin draws the cue back and follow carries it through the object', () => {
-  const balls = [ball(0, -.25), ball(1)]
-  const results = [-1, 0, 1].map(vertical => simulate(balls, stroke(powerForSpeed(1.5), 1, 0, { vertical })))
-  assert.ok(results[0].balls[0].x < -.25)
-  assert.ok(results[1].balls[0].x > 0)
-  assert.ok(results[2].balls[0].x > results[1].balls[0].x + .25)
-  for (const s of results) assert.deepEqual(s.firstHits, [1])
+test('on the same straight pot, screw draws back and follow carries through', () => {
+  const balls = [ball(0, 0, -.25), ball(1)]
+  const results = [-1, 0, 1].map(vertical => simulate(balls, stroke(.33, 0, 1, { vertical })))
+  assert.ok(results[0].balls[0].z < -.25)
+  assert.ok(results[1].balls[0].z > 0)
+  assert.ok(results[2].balls[0].z > results[1].balls[0].z + .5)
+  for (const s of results) {
+    assert.deepEqual(s.firstHits, [1])
+    assert.deepEqual(s.potted, [1])
+  }
 })
 
 test('running side changes the rebound and the reflected stroke is symmetric', () => {
@@ -56,6 +59,19 @@ test('running side changes the rebound and the reflected stroke is symmetric', (
   assert.equal(ends[1], 0)
   assert.ok(ends[2] > .12)
   assert.ok(Math.abs(ends[0] + ends[2]) < 1e-7)
+})
+
+test('the launch guide shares initial squirt while elevated side subsequently curves back', () => {
+  const shot = stroke(.48, 1, 0, { side: .65, elevation: Math.PI / 18 })
+  const d = initialDirection(shot)
+  assert.ok(Math.abs(Math.hypot(d.x, d.z) - 1) < 1e-12)
+  assert.ok(d.z < 0)
+  const s = simulate([ball(0)], shot)
+  const first = s.frames[1].xyz
+  assert.ok(Math.abs(first[0] * d.z - first[2] * d.x) < 1e-7)
+  const later = s.frames[18].xyz
+  assert.ok(later[2] > later[0] * d.z / d.x + .005)
+  assert.deepEqual(initialDirection(stroke(.4, 0, 1)), { x: 0, z: 1 })
 })
 
 test('the rail ray reaches the pocket leather through a real gap', () => {
@@ -112,7 +128,11 @@ test('the referee receives both objects on a split hit and only one on a stagger
   const shoot = (offset: number) => simulate([
     ball(0), ball(1, .4, R), ball(2, .4 + offset, -R)
   ], stroke(.34))
-  assert.deepEqual(shoot(0).firstHits, [1, 2])
+  const split = shoot(0)
+  assert.deepEqual(split.firstHits, [1, 2])
+  assert.ok(Math.abs(split.balls[0].z) < 1e-7)
+  assert.ok(Math.abs(split.balls[1].z + split.balls[2].z) < 1e-7)
+  assert.ok(Math.abs(split.balls[1].x - split.balls[2].x) < 1e-7)
   assert.deepEqual(shoot(.0001).firstHits, [1])
 })
 
@@ -140,6 +160,19 @@ test('loft, airborne contact, near-side landing and leaving the table have disti
   const off = simulate([ball(0, A - .15, .2)], shot)
   assert.deepEqual(off.outOfBounds, [0])
   assert.deepEqual(off.potted, [])
+  const beyond = simulate([ball(0, 0, B - .25)], stroke(.8, 0, 1, { elevation: .7 }))
+  assert.deepEqual(beyond.outOfBounds, [0])
+  assert.deepEqual(beyond.potted, [])
+})
+
+test('a deflection off the first red may carry the cue over another red', () => {
+  const balls = [ball(0), ball(1, .075, .025), ball(2, .20, -.125)]
+  const s = simulate(balls, stroke(.72, 1, 0, { elevation: Math.PI / 4 }))
+  assert.deepEqual(s.firstHits, [1])
+  assert.ok(s.frames.some(({ t, xyz }) => t > s.events[0].t && xyz[1] > 3 * R &&
+    Math.hypot(xyz[0] - xyz[6], xyz[2] - xyz[8]) < R))
+  assert.equal(s.jumpFoul, false)
+  assert.equal(s.cueStrikes, 1)
 })
 
 test('a full-power break is repeatable with or without frames and leaves no overlaps', () => {

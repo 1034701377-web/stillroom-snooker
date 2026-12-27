@@ -1,4 +1,4 @@
-// Adapted from the user's PCOL enhancement, src/rules-core.js. All positions
+// Adapted from PCOL Snooker Enhancements, src/rules-core.js. All positions
 // use this game's own table and stable rack indices. Distances are in metres.
 import { BAULK, D_RADIUS, HALF_LENGTH, HALF_WIDTH, RADIUS, SPOTS } from '../game/table.ts'
 import type { Ball, Point } from '../game/types.ts'
