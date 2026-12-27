@@ -19,6 +19,9 @@ export class Director {
   private tableAngle = 0
   private tableTilt = 1.19
   private eye = .235
+  private angleGoal = 0
+  private tiltGoal = 1.19
+  private lastOrbitFrame = 0
   private frameId = 0
   private replay?: Replay
   private started = 0
@@ -47,7 +50,15 @@ export class Director {
       this.tableTilt = 1.19
       this.eye = .235
     }
+    this.angleGoal = this.tableAngle
+    this.tiltGoal = this.tableTilt
+    this.lastOrbitFrame = 0
     this.invalidate()
+  }
+
+  crouch() {
+    this.camera('cue')
+    this.eye = this.eye < .16 ? .235 : .107
   }
 
   orbit(dx: number, dy: number) {
@@ -55,8 +66,8 @@ export class Director {
     if (this.cueView) this.eye = clamp(this.eye + dy * .004, .075, 1.1)
     else {
       if (this.mode === 'top') this.mode = 'table'
-      this.tableAngle -= dx * .006
-      this.tableTilt = clamp(this.tableTilt + dy * .005, .075, Math.PI / 2 - .001)
+      this.angleGoal -= dx * .006
+      this.tiltGoal = clamp(this.tiltGoal + dy * .005, .075, Math.PI / 2 - .001)
     }
     this.invalidate()
   }
@@ -77,13 +88,13 @@ export class Director {
     this.invalidate()
   }
 
-  start(stroke: Stroke, done: () => void) {
+  start(stroke: Stroke, done: () => void, drawn = false) {
     this.stop()
     this.show(stroke.before.balls, stroke.shot, .018, true, false)
     this.replay = new Replay(stroke)
     this.finish = done
     this.struck = false
-    this.started = performance.now()
+    this.started = performance.now() - (drawn ? 218 : 0)
     this.invalidate()
   }
 
@@ -122,6 +133,21 @@ export class Director {
     if (!this.picture) return
     const scene = this.picture
     const pose = scene.pose
+    // Smooth irregular mouse / touch batches in time, never the aiming direction.
+    if (this.tableAngle !== this.angleGoal || this.tableTilt !== this.tiltGoal) {
+      const dt = this.lastOrbitFrame ? now - this.lastOrbitFrame : 16
+      const mix = 1 - Math.exp(-dt / 18)
+      this.tableAngle += mix * (this.angleGoal - this.tableAngle)
+      this.tableTilt += mix * (this.tiltGoal - this.tableTilt)
+      if (Math.abs(this.angleGoal - this.tableAngle) + Math.abs(this.tiltGoal - this.tableTilt) < .0003) {
+        this.tableAngle = this.angleGoal
+        this.tableTilt = this.tiltGoal
+        this.lastOrbitFrame = 0
+      } else {
+        this.lastOrbitFrame = now
+        this.invalidate()
+      }
+    }
     pose.mode = this.mode
     pose.zoom = this.zoom
     pose.azimuth = this.tableAngle

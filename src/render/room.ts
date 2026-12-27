@@ -31,5 +31,64 @@ export function createRoom(): THREE.Group {
     wall.translateZ(plan.half === 4.2 ? -5.2 : -4.2)
     room.add(wall)
   }
+  room.add(diffuser())
   return room
+}
+
+/** The softbox shares its height and spacing with the reflection shader. */
+function diffuser() {
+  const positions: number[] = [], colours: number[] = []
+  function face(a: number[], b: number[], c: number[], d: number[], tint: number) {
+    const colour = new THREE.Color(tint)
+    for (const p of [a, b, c, c, d, a]) {
+      positions.push(p[0], .84 + p[1], p[2])
+      colours.push(colour.r, colour.g, colour.b)
+    }
+  }
+  function panel(x: number, z: number, w: number, d: number, y: number, tint: number) {
+    const { r, g, b } = new THREE.Color(tint)
+    for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [1, 1], [-1, 1], [-1, -1]]) {
+      positions.push(x + w * i / 2, .84 + y, z + d * j / 2)
+      colours.push(r, g, b)
+    }
+  }
+  // Nested steps in the underside, then the four oxidised-brass edges.
+  panel(0, 0, 3.31, 1.39, 1.496, 0x2b251e)
+  panel(0, 0, 3.31, 1.39, 1.631, 0x252723)
+  panel(0, 0, 3.27, 1.35, 1.494, 0xb39562)
+  panel(0, 0, 3.24, 1.32, 1.492, 0x3b3934)
+  for (const x of [-1.068, 0, 1.068]) {
+    panel(x, 0, 1.035, 1.27, 1.490, 0xcac4ae)
+    for (const sign of [-1, 1]) {
+      panel(x, sign * .3, 1.008, .45, 1.488, 0xeee9dc)
+      panel(x, sign * .3, .985, .22, 1.486, 0xfff9e8)
+    }
+  }
+  for (const side of [-1, 1]) {
+    let y = 1.496
+    for (const [h, long, end] of [
+      [.014, 0x69513a, 0x55402b], [.008, 0xd6b372, 0xb8965c],
+      [.092, 0x292b27, 0x1b211e], [.009, 0x645640, 0x514435],
+      [.012, 0x151a18, 0x101310]
+    ]) {
+      const x = side * 1.655, z = side * .695
+      face([x, y, -.695], [x, y, .695], [x, y + h, .695], [x, y + h, -.695], end)
+      face([-1.655, y, z], [1.655, y, z], [1.655, y + h, z], [-1.655, y + h, z], long)
+      y += h
+    }
+    for (const z of [-.51, .51]) {
+      const x = side * 1.22
+      for (const [width, y1, y2, shade] of [[.009, y, 2.65, 0x665640], [.019, y, y + .048, 0x95754c]]) {
+        face([x - width, y1, z], [x + width, y1, z], [x + width, y2, z], [x - width, y2, z], shade)
+        face([x, y1, z - width], [x, y1, z + width], [x, y2, z + width], [x, y2, z - width], shade)
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3))
+  const lamp = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }))
+  lamp.layers.set(1)
+  lamp.name = 'Opal table light'
+  return lamp
 }

@@ -84,6 +84,7 @@ export function frame(group: Group, stock: Stock) {
   stock.walnut.grid(1, 1, (i, j) => [
     (2 * i - 1) * (A - .09), -.225, (2 * j - 1) * (B - .09), i, j, .32
   ])
+  const aboveLegs = { walnut: stock.walnut.indexCount, brass: stock.brass.indexCount }
   for (const x of [-1.59, -.53, .53, 1.59]) {
     for (const z of [-.698, .698]) {
       framePart(stock.walnut, x, z, .126, .126, .016, block)
@@ -105,4 +106,5 @@ export function frame(group: Group, stock: Stock) {
   contact.add(group, 'Feet · contact', new MeshBasicMaterial({
     map: contactMap(), transparent: true, depthWrite: false, toneMapped: false
   }))
+  return aboveLegs
 }

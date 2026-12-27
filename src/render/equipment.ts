@@ -15,9 +15,11 @@ export function createEquipment() {
   const centres = Array.from({ length: capacity }, () => new THREE.Vector4())
   const colours = Array.from({ length: capacity }, () => pigments[0])
   const count = { value: 0 }
-  const spheres = new THREE.InstancedMesh(
-    new THREE.SphereGeometry(1, 48, 32), ballMaterial(centres, colours, count), capacity
-  )
+  // A reduced mesh still keeps the silhouette well within one screen pixel
+  // at table distance. Both views use the same lacquer and neighbours.
+  const close = new THREE.SphereGeometry(1, 48, 32)
+  const distant = new THREE.SphereGeometry(1, 24, 16)
+  const spheres = new THREE.InstancedMesh(close, ballMaterial(centres, colours, count), capacity)
   const shadows = ballShadows(spheres)
   const { cue, shadow, updateCue } = createCue()
   spheres.name = 'Phenolic balls'
@@ -27,7 +29,11 @@ export function createEquipment() {
   group.add(shadows, spheres, shadow, cue)
 
   const matrix = new THREE.Matrix4()
-  function updateBalls(balls: readonly Ball[]) {
+  let lastBalls: readonly Ball[] | undefined
+  function updateBalls(balls: readonly Ball[], closeUp: boolean, animated: boolean) {
+    spheres.geometry = closeUp ? close : distant
+    if (lastBalls === balls && !animated) return
+    lastBalls = balls
     let i = 0
     for (const { active, x, y, z, r, n } of balls) {
       if (!active) continue

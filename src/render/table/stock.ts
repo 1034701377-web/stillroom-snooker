@@ -28,6 +28,8 @@ export class Surface {
   private tint: number[] = []
   private faces: number[] = []
 
+  get indexCount() { return this.faces.length }
+
   grid(u: number, v: number, at: (i: number, j: number) => Vertex) {
     for (let i = 0; i <= u; i++) {
       for (let j = 0; j <= v; j++) {
@@ -55,6 +57,7 @@ export class Surface {
     mesh.name = name
     mesh.receiveShadow = true
     group.add(mesh)
+    return mesh
   }
 }
 
