@@ -1,4 +1,8 @@
-export type Gesture = 'place' | 'edit' | 'aim' | 'fine' | 'orbit' | 'none'
+import { RADIUS, TIP_OFFSET } from '../game/table.ts'
+import type { Ball, Shot } from '../game/types.ts'
+import type { View } from '../render/view.ts'
+
+export type Gesture = 'place' | 'edit' | 'aim' | 'fine' | 'orbit' | 'pull' | 'none'
 type Screen = { x: number; y: number }
 interface Handlers {
   begin: (x: number, y: number, coarse: boolean) => Gesture
@@ -6,6 +10,34 @@ interface Handlers {
   turn: (delta: number) => void
   orbit: (dx: number, dy: number) => void
   zoom: (factor: number) => void
+  releaseCue: (cancel: boolean) => void
+}
+
+/** Only a press on the projected shaft can begin a stroke. On small screens
+ * the available pull is limited by the edge of the canvas. */
+export function grabCue(view: View, ball: Ball, shot: Shot, x: number, y: number, touch: boolean) {
+  const { direction: d, elevation } = shot
+  const rise = Math.sin(elevation), slope = Math.cos(elevation)
+  const lift = shot.vertical * RADIUS * TIP_OFFSET, side = shot.side * RADIUS * TIP_OFFSET
+  function shaft(t: number) {
+    const along = lift * rise - t * slope
+    return view.project({ x: ball.x + along * d.x - side * d.z, z: ball.z + along * d.z + side * d.x },
+      ball.y + lift * slope + t * rise)
+  }
+  const tip = shaft(.054), sample = shaft(.21)
+  const length = Math.hypot(sample.x - tip.x, sample.y - tip.y)
+  if (!Number.isFinite(length) || length < 3) return null
+  const ux = (sample.x - tip.x) / length, uy = (sample.y - tip.y) / length
+  const dx = x - tip.x, dy = y - tip.y
+  const off = dx * uy - dy * ux, along = dx * ux + dy * uy
+  if (along < 0 || Math.abs(off) > (touch ? 13 : 7)) return null
+  const butt = shaft(1.48)
+  if (along > Math.hypot(butt.x - tip.x, butt.y - tip.y)) return null
+  const horizontal = ux ? ((ux < 0 ? 0 : innerWidth) - x) / ux : Infinity
+  const vertical = uy ? ((uy < 0 ? 0 : innerHeight) - y) / uy : Infinity
+  const travel = Math.min(204, Math.min(horizontal, vertical) * .86)
+  if (travel < 38) return null
+  return { x, y, ux, uy, travel, power: shot.power, distance: 0 }
 }
 
 /** Do not apply a tap until release. A second finger can take over without moving the white. */
@@ -26,6 +58,8 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     const p = { x: e.clientX, y: e.clientY }
     points.set(e.pointerId, p)
     if (points.size > 1) {
+      if (active === 'pull') handlers.releaseCue(true)
+      active = 'none'
       pinched = true
       return
     }
@@ -59,19 +93,32 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     if (active !== 'fine' || (!dragged && !e.shiftKey)) {
       handlers.point(active, e.clientX, e.clientY, !dragged, e.pointerType !== 'mouse')
     }
+    if (active === 'pull') handlers.releaseCue(!dragged)
     active = 'none'
   })
   function release(e: PointerEvent) {
     points.delete(e.pointerId)
-    if (!points.size) active = 'none'
+    if (!points.size) {
+      if (active === 'pull') handlers.releaseCue(true)
+      active = 'none'
+    }
   }
   canvas.addEventListener('pointercancel', release)
   canvas.addEventListener('lostpointercapture', release)
+  return () => {
+    active = 'none'
+    for (const id of points.keys()) {
+      if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id)
+    }
+    points.clear()
+  }
 }
 
 export function spinPad(pad: HTMLElement, choose: (x: number, y: number) => void) {
   function move(e: PointerEvent) {
     const rect = pad.getBoundingClientRect()
+    // A second finger can dismiss the pad before this pointer is released.
+    if (!rect.width || !rect.height) return
     let x = (e.clientX - rect.left - rect.width / 2) / (rect.width * .43)
     let y = (rect.top + rect.height / 2 - e.clientY) / (rect.height * .43)
     if (Math.abs(x) < .065) x = 0

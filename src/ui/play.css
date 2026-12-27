@@ -96,6 +96,10 @@ input[type=range]::-moz-range-thumb { background: #fae3b8; width: 6px; height: 1
 #desk button { padding: 0 8px; letter-spacing: .018em; font-size: 16px }
 #desk button:first-of-type, #desk .appeal { color: var(--gold) }
 #desk button[aria-pressed=true] { background: #ffe2ac24; border-radius: 2px }
+#game[data-waiting] #desk { bottom: var(--bottom) }
+#game[data-waiting] #practice-tools { right: var(--right); left: auto; bottom: var(--bottom) }
+#dock:has(#spin-panel:not([hidden])) { z-index: 3 }
+#game:has(#spin-panel:not([hidden])) #practice-tools { visibility: hidden }
 #editor { bottom: var(--bottom); left: 50%; transform: translateX(-50%); background: #101613f4; padding: 7px 11px;
   max-width: calc(100vw - var(--left) - var(--right)); display: flex; width: max-content; align-items: center; gap: 6px }
 #editor .balls { display: flex }
@@ -114,6 +118,7 @@ input[type=range]::-moz-range-thumb { background: #fae3b8; width: 6px; height: 1
   #dock { width: max-content }
 }
 @media (max-width: 660px) {
+  #game .camera [data-do=guides] { display: none }
   #game .camera { flex-direction: column; top: max(8px, env(safe-area-inset-top)); right: max(7px, env(safe-area-inset-right)) }
   #pause { left: max(7px, env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top)) }
   #score-panel { width: calc(100% - 115px); top: max(8px, env(safe-area-inset-top)) }
@@ -139,8 +144,18 @@ input[type=range]::-moz-range-thumb { background: #fae3b8; width: 6px; height: 1
   #editor .ball { width: 20px; height: 20px }
   #desk .acts { gap: 0 }
   #desk button { padding: 0 7px }
+  #game[data-waiting] #practice-tools { bottom: calc(var(--bottom) + 121px) }
   #notice { font-size: 16px; padding: 10px 24px }
   #spectator { font-size: 14px; padding: 10px; max-width: 53% }
+}
+@media (min-width: 1020px) {
+  #desk { padding: 9px 12px 5px; max-width: calc(50% - 280px) }
+  #desk .cap, #desk p { display: inline; font-size: 13px }
+  #desk .cap { margin-right: 10px; letter-spacing: .15em }
+  #desk .acts { margin-top: 0 }
+  #desk .acts button { min-height: 35px }
+  #game #desk { bottom: var(--bottom) }
+  #game:has(#desk:not([hidden])) #practice-tools { left: auto; right: var(--right) }
 }
 @media (max-height: 540px) and (orientation: landscape) {
   #score-panel { top: max(5px, env(safe-area-inset-top)); width: min(420px, 62vw) }

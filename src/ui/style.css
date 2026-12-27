@@ -145,7 +145,7 @@ footer .about { margin-left: auto }
 @media (max-aspect-ratio: 10/11) {
   .shade { background: linear-gradient(180deg, #060a08c7, #050a08a8 23%, #08120e2b 62%, #070c0ae0 100%),
     linear-gradient(90deg, #060b096a, transparent) }
-  .lobby { left: max(var(--left), 8vw); top: max(calc(var(--top) + 64px), 15vh); transform: none }
+  .lobby { left: max(var(--left), 8vw); top: max(calc(var(--top) + 64px), 12vh); transform: none }
   .lobby header { margin-bottom: clamp(28px, 5vh, 42px) }
   h1 { font-size: clamp(65px, 16.4vw, 100px) }
   #menu { width: min(80vw, 312px); min-height: 208px }

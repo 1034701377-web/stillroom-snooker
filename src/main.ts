@@ -8,16 +8,17 @@ import { finishFrame, newMatch } from './game/match.ts'
 import { cancelTurn, opponent, prepare, resetOpponent, think } from './game/player.ts'
 import { arrange, freeResult, layout, type Layout } from './game/practice.ts'
 import type { Stroke } from './game/replay.ts'
+import { HALF_LENGTH, HALF_WIDTH } from './game/table.ts'
 import type { Point, Shot } from './game/types.ts'
 import { RoomClient, type RoomEvent } from './net/room.ts'
 import { initialDirection, simulate } from './physics/index.ts'
 import { Director, openTable } from './render/director.ts'
 import { pick, type CameraMode } from './render/view.ts'
 import { concede, inspect, newFrame, nominate, placeCue, respond, settle, targets, validateShot } from './rules/index.ts'
-import { gestures, spinPad } from './ui/gestures.ts'
+import { gestures, grabCue, spinPad } from './ui/gestures.ts'
 import { decisionCard, labels } from './ui/hud.ts'
-import { about, board, button, controls, editor, icon, levels, menu, result, settings, sheet,
-  type Mode, type Panel, type Preferences } from './ui/markup.ts'
+import { board, button, dialog, editor, icon, levels, menu,
+  type Mode, type Panel, type Preferences, type Sheet } from './ui/markup.ts'
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const control = (key: string) => document.querySelector<HTMLButtonElement>(`button[data-do="${key}"]`)!
@@ -39,8 +40,6 @@ function savePreferences() {
   try { localStorage.setItem(prefKey, JSON.stringify(prefs)) } catch { /* This tab retains the choices. */ }
 }
 
-type Sheet = 'menu' | 'controls' | 'settings' | 'about' | 'layouts' | 'leave' | 'concede' |
-  'result' | 'talk' | 'ai-error' | 'reviewing' | 'verdict' | 'restart'
 let modal: Sheet | null = null
 let panel: Panel = 'main'
 let director: Director
@@ -55,6 +54,7 @@ let last: Stroke | null = null
 let lastLift = 0
 let jump: Stroke | null = null
 let editing = false
+let placing = false
 let selection: number | null = null
 let appeal = false
 let offerConcede = true
@@ -64,6 +64,8 @@ let roomState = ''
 let review: Worker | null = null
 let holding = 0
 let activeGesture: number | null = null
+let pulling: ReturnType<typeof grabCue> = null
+let releasePointers: () => void
 
 Object.assign(window, { Stillroom: Object.freeze(opponent) })
 
@@ -105,15 +107,20 @@ function announce(text: string) {
   banner.hidden = false
   celebrationTimer = window.setTimeout(() => { banner.hidden = true }, 2500)
 }
+function releaseControls() {
+  releasePointers()
+  activeGesture = null
+  pulling = null
+  holding = 0
+}
 function clearDesk() {
   notify('')
   el('announcement').hidden = true
   el('spin-panel').hidden = true
   selection = null
-  activeGesture = null
-  appeal = editing = false
+  releaseControls()
+  appeal = editing = placing = false
   jump = last = null
-  holding = 0
   review?.terminate()
   review = null
   resetOpponent()
@@ -176,9 +183,12 @@ function icons() {
 function updatePosition() {
   if (director.moving || !mode) return
   aim.elevation = Math.max(manualLift, cueLift(frame.balls, aim))
+  const degrees = Math.round(aim.elevation * 180 / Math.PI) + '°'
+  if (el('lift-value').textContent !== degrees) el('lift-value').textContent = degrees
   const ready = mine() && frame.winner === null && !jump && !editing &&
     (!frame.actions.length || frame.actions.includes('play-on'))
-  director.show(frame.balls, aim, .016 + .018 * aim.power, ready, prefs.guides,
+  const pullback = pulling ? .044 + .245 * aim.power : .016 + .018 * aim.power
+  director.show(frame.balls, aim, pullback, ready, prefs.guides,
     ready && frame.inHand, editing ? selection : frame.freeBallNominee)
 }
 
@@ -216,12 +226,11 @@ function updateDesk() {
 
 function aimUI() {
   updatePosition()
-  power.value = String(Math.round(aim.power * 100))
+  power.value = String(Math.round(aim.power * 1000) / 10)
   power.style.setProperty('--value', power.value + '%')
   el('strength').textContent = power.value + '%'
   lift.value = String(Math.round(manualLift * 180 / Math.PI))
   lift.style.setProperty('--value', (Number(lift.value) / 45) * 100 + '%')
-  el('lift-value').textContent = Math.round(aim.elevation * 180 / Math.PI) + '°'
   for (const item of document.querySelectorAll<HTMLElement>('#tip span, #cue-dot i')) {
     item.style.left = 50 + aim.side * 43 + '%'
     item.style.top = 50 - aim.vertical * 43 + '%'
@@ -237,6 +246,7 @@ function refresh() {
   el('score-panel').classList.toggle('free', mode === 'free')
   el('scores').innerHTML = board(frame, match, players(), mode)
   el('dock').hidden = !can
+  el('game').toggleAttribute('data-waiting', !can)
   if (!can) el('spin-panel').hidden = true
   el('practice-tools').hidden = !practice() || editing || moving
   control('retry').disabled = !last
@@ -257,7 +267,9 @@ function refresh() {
 }
 
 function enterTurn(resetAim = true) {
+  releaseControls()
   cancelTurn()
+  placing = false
   if (resetAim) {
     aim = initialAim()
     manualLift = 0
@@ -303,27 +315,33 @@ function perform(decision: TurnDecision, speech?: string) {
   strike(shot)
 }
 
-function play(stroke: Stroke, finish: () => void) {
+function play(stroke: Stroke, finish: () => void, drawn = false) {
+  releaseControls()
   el('spin-panel').hidden = true
-  director.start(stroke, finish)
+  director.start(stroke, finish, drawn)
   refresh()
 }
 
-function strike(selected?: Shot) {
+function strike(selected?: Shot, drawn = false) {
   if (!selected && !mayShoot()) return
-  if (!selected && frame.actions.includes('play-on')) {
-    if (!commit(respond(frame, 'play-on'))) return
-    if (frame.winner !== null) return enterTurn()
-  }
   const shot: Shot = { ...(selected || aim) }
-  const before = frame
+  const takeover = !selected && frame.actions.includes('play-on')
+  const before = takeover ? respond(frame, 'play-on') : frame
+  if (takeover && before.winner !== null) {
+    if (commit(before)) enterTurn()
+    return
+  }
   const issue = mode === 'free' ? null : validateShot(before, shot)
-  if (issue) return notify(issue)
+  if (issue) return notify(takeover && before.freeBall ? 'Select Play On to choose a free ball' : issue)
+  if (takeover && !commit(before)) return
   const elapsed = Math.max(0, performance.now() - startTime) / 1000
   const sim = simulate(before.balls, shot)
   const after = mode === 'free' ? { ...before, balls: freeResult(sim) } : settle(before, shot, sim, elapsed)
   const stroke = { before, shot, sim, after, elapsed }
-  if (mode === 'online' && !room.startShot(before, shot, after)) return notify('Waiting for the other player')
+  if (mode === 'online' && !room.startShot(before, shot, after)) {
+    refresh()
+    return notify('Waiting for the other player')
+  }
   lastLift = manualLift
   last = stroke
   play(stroke, () => {
@@ -332,7 +350,7 @@ function strike(selected?: Shot) {
       jump = stroke
       refresh()
     } else complete(stroke)
-  })
+  }, drawn)
 }
 
 function complete(stroke: Stroke) {
@@ -370,9 +388,10 @@ function replay(stroke: Stroke) {
   const prior = frame
   frame = stroke.before
   cancelTurn()
-  const start = performance.now()
+  const priorAimTime = performance.now() - startTime
   play(stroke, () => {
-    startTime += performance.now() - start
+    // A pause inside the replay has already been excluded with the replay.
+    startTime = performance.now() - priorAimTime
     frame = prior
     refresh()
     runOpponent()
@@ -414,7 +433,7 @@ function follow(action: Response) {
 
 function reviewFoul() {
   if (!last || !appeal || review) return
-  const { before, shot, elapsed, after } = last
+  const { before, shot, elapsed, after, sim } = last
   show('reviewing')
   const worker = review = new Worker(new URL('./game/review.ts', import.meta.url), { type: 'module' })
   function stop() {
@@ -437,74 +456,25 @@ function reviewFoul() {
     show('verdict', agreed ? 'Foul confirmed' : 'Ruling revised')
     refresh()
   }
-  worker.postMessage({ before, shot, elapsed })
+  worker.postMessage({ before, shot, elapsed, refereeJump: sim.jumpReview ? sim.jumpFoul : undefined })
 }
 
 function show(page: Sheet, verdict?: string) {
   if (!modal) {
+    if (pulling) aim.power = pulling.power
+    releaseControls()
     suspendedAt = performance.now()
     if (mode !== 'online') director.pause(true)
     cancelTurn()
   }
   modal = page
-  const title = mode === 'single' ? 'Single Play' : mode === 'duo' ? 'Duo Play' : mode === 'online' ? 'Private Room' : 'Practice'
-  const close = button('close', 'Cancel')
-  let html = ''
-  switch (page) {
-    case 'menu':
-      html = sheet(title, `<section>
-        ${button('close', 'Resume')}
-        ${last && !director.moving && mode !== 'online' ? button('replay', 'Replay last shot') : ''}
-        ${practice() && last && !editing && !director.moving ? button('retry', 'Retry shot') : ''}
-        ${mode === 'single' && getPlayer() ? button('talk', 'Talk to opponent') : ''}
-        ${!director.moving && mine() && inspect(frame).canConcede ? button('concede', 'Concede frame') : ''}
-        ${button('controls', 'Controls')}
-        ${button('settings', 'Settings')}
-        ${document.fullscreenEnabled ? button('fullscreen', document.fullscreenElement ? 'Exit full screen' : 'Full screen') : ''}
-        ${mode === 'online' ? '' : button('restart', 'Restart frame')}
-        ${button('leave', mode === 'online' ? 'Leave room' : 'Return home')}
-        </section>`, match.format.bestOf > 1 ? 'Best of ' + match.format.bestOf : '')
-      break
-    case 'controls': html = controls(director.view.threeD); break
-    case 'settings': html = settings(prefs); break
-    case 'about': html = about(); break
-    case 'layouts':
-      html = sheet('Set the table', `<section>
-        ${button('layout-line-up', 'Line-up')}
-        ${button('layout-straight', 'Straight red')}
-        ${button('layout-rack', 'Full rack')}
-        ${button('layout-empty', 'Clear table')}
-      </section>`)
-      break
-    case 'result': html = result(frame, match, players(), mode!); break
-    case 'leave':
-      html = sheet(mode === 'online' ? 'Leave room?' : 'Return home?',
-        `<p>${mode === 'online' ? 'The table will close for both players.' : 'The current match will end.'}</p>
-          <div class="split">${close}${button('home', 'Leave', 'primary')}</div>`)
-      break
-    case 'restart':
-      html = sheet('Restart frame?', `<p>The current frame will be reset.</p>
-        <div class="split">${close}${button('restart-now', 'Restart', 'primary')}</div>`)
-      break
-    case 'concede':
-      html = sheet('Concede frame?', `<div class="split">${close}${button('concede-now', 'Concede', 'primary')}</div>`)
-      break
-    case 'talk':
-      html = sheet('Your message', `<input id="words" type="text" maxlength="280" aria-label="Your message" autocomplete="off">
-        <div class="split">${close}${button('say', 'Send', 'primary')}</div>`)
-      break
-    case 'ai-error':
-      html = sheet('Opponent paused', `<p>The opponent could not finish this turn.</p>
-        <div class="split">${button('home', 'Home')}${button('close', 'Retry', 'primary')}</div>`)
-      break
-    case 'reviewing': html = sheet('Reviewing…', '', 'Appeal', false); break
-    case 'verdict':
-      html = sheet(verdict!, `<p>${frame.last?.reasons.join(' · ') || 'No foul'}</p>
-        <div class="split">${button('replay', 'Replay')}${button('accept', 'Continue', 'primary')}</div>`, 'Appeal', false)
-      break
-  }
-  sheetEl.innerHTML = html
-  if (page === 'result' && practice() && last) sheetEl.querySelector('.split')?.insertAdjacentHTML('afterbegin', button('retry', 'Retry shot'))
+  sheetEl.innerHTML = dialog(page, {
+    mode, frame, match, players: players(), prefs, verdict, threeD: director.view.threeD,
+    canReplay: !!last && !director.moving && mode !== 'online',
+    canRetry: practice() && !!last && !editing && !director.moving,
+    canTalk: mode === 'single' && !!getPlayer(),
+    canConcede: !director.moving && mine() && inspect(frame).canConcede
+  })
   if (!sheetEl.open) sheetEl.showModal()
   if (page === 'talk') el('words').focus()
 }
@@ -513,7 +483,7 @@ function dismiss() {
   modal = null
   sheetEl.close()
   if (mode !== 'online') director.pause(false)
-  startTime += performance.now() - suspendedAt
+  startTime += performance.now() - Math.max(startTime, suspendedAt)
 }
 function closeModal() {
   if (modal === 'result' || modal === 'reviewing') return
@@ -610,7 +580,7 @@ function turn(delta: number) {
   adjust(heading(Math.atan2(d.z, d.x) + delta))
 }
 function updatePower(percent: number) {
-  aim = { ...aim, power: clamp(Math.round(percent), 1, 100) / 100 }
+  aim = { ...aim, power: clamp(Math.round(percent * 10), 10, 1000) / 1000 }
   aimUI()
 }
 
@@ -757,19 +727,35 @@ function keyboard(e: KeyboardEvent) {
   }
   if (e.target instanceof HTMLButtonElement && (e.key === 'Enter' || e.key === ' ')) return
   if (e.target instanceof HTMLInputElement && key.startsWith('arrow')) return
-  if (e.repeat && !key.startsWith('arrow')) return
+  if (e.repeat && !key.startsWith('arrow') && key !== 'a' && key !== 'd') return
   switch (key) {
     case 'escape':
-      if (!el('spin-panel').hidden) action('spin')
+      if (placing) { placing = false; notify('') }
+      else if (!el('spin-panel').hidden) action('spin')
       else if (editing) action('done')
       else show('menu')
       break
     case 'v': camera(); break
     case 't': camera('top'); break
-    case 'c': camera('cue'); break
+    case 'c': case 'w': camera('cue'); break
+    case 'x':
+      if (director.view.threeD) { director.crouch(); icons() }
+      break
+    case 's': camera('table'); break
+    case 'a': case 'd': turn((key === 'a' ? -1 : 1) * (e.shiftKey ? .0001 : .0014)); break
+    case 'p':
+      if (frame.inHand && mayShoot()) {
+        placing = !placing
+        if (placing) camera('top')
+        notify(placing ? 'Choose a spot inside the D' : '')
+      }
+      break
     case 'g': action('guides'); break
     case 'm': action('audio'); break
-    case 'r': retry(); break
+    case 'r':
+      if (practice() && !e.shiftKey) retry()
+      else camera('table')
+      break
     case 'delete': case 'backspace':
       if (editing) action('remove')
       break
@@ -785,7 +771,7 @@ function keyboard(e: KeyboardEvent) {
       if (document.activeElement === el('tip')) {
         setSpin(aim.side + (horizontal ? sign * .04 : 0), aim.vertical + (horizontal ? 0 : sign * .04))
       } else if (horizontal) turn(sign * (e.shiftKey ? .0001 : .00055))
-      else updatePower(aim.power * 100 + sign * (e.shiftKey ? 1 : 3))
+      else updatePower(aim.power * 100 + sign * (e.shiftKey ? .1 : 1))
       break
     }
     default: return
@@ -848,7 +834,7 @@ function bind(canvas: HTMLCanvasElement) {
     })
     arrow.addEventListener('lostpointercapture', () => { holding = 0 })
   }
-  gestures(canvas, {
+  releasePointers = gestures(canvas, {
     begin(x, y, coarse) {
       activeGesture = null
       if (!mode || modal) return 'none'
@@ -864,10 +850,22 @@ function bind(canvas: HTMLCanvasElement) {
         return 'edit'
       }
       if (!mayShoot()) return 'orbit'
-      if (frame.inHand && b?.i === 0) return 'place'
+      if (frame.inHand && (placing || b?.i === 0)) return 'place'
+      if (!b && view.threeD) {
+        pulling = grabCue(view, frame.balls[0], aim, x, y, coarse)
+        if (pulling) return 'pull'
+      }
+      const cloth = view.point(x, y, 0)
+      if (!director.cueView && (!cloth || Math.abs(cloth.x) > HALF_LENGTH || Math.abs(cloth.z) > HALF_WIDTH)) return 'orbit'
       return director.cueView ? 'fine' : 'aim'
     },
     point(kind, x, y, tap, coarse) {
+      if (kind === 'pull' && pulling && mayShoot()) {
+        const distance = (x - pulling.x) * pulling.ux + (y - pulling.y) * pulling.uy
+        pulling.distance = distance
+        updatePower(distance / pulling.travel * 100)
+        return
+      }
       const p = view.point(x, y)
       if (director.moving || modal || !p) return
       if (kind === 'edit' && editing) {
@@ -880,13 +878,24 @@ function bind(canvas: HTMLCanvasElement) {
         if (tap || !hit) refresh()
       } else if (kind === 'place' && mayShoot()) {
         const next = placeCue(frame, p)
-        if (next === frame && tap) notify('Drag the white inside the D')
+        if (next === frame && tap) notify('Choose a clear spot inside the D')
+        if (next !== frame && placing) { placing = false; notify('') }
         frame = next
         aimUI()
       } else if ((kind === 'aim' || kind === 'fine') && mayShoot()) {
         const white = frame.balls[0]
         const b = tap ? pick(view, frame.balls, x, y, coarse ? 7 : .6) : null
         if (Math.hypot(p.x - white.x, p.z - white.z) > .018) adjust(towards(white, b && b.i ? b : p))
+      }
+    },
+    releaseCue(cancel) {
+      if (!pulling) return
+      const { distance, power } = pulling
+      pulling = null
+      if (cancel || distance < 7 || !mayShoot()) updatePower(power * 100)
+      else {
+        updatePosition()
+        strike(undefined, true)
       }
     },
     turn,

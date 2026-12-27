@@ -90,7 +90,9 @@ export class RoomClient {
 
   leave() {
     if (!this.session) return
-    if (this.connected && this.ws?.readyState === WebSocket.OPEN) this.ws.send('{"type":"leave"}')
+    // A finished match has no next turn. Let the peer finish watching the
+    // final stroke and read the scorecard independently.
+    if (this.turn !== null && this.connected && this.ws?.readyState === WebSocket.OPEN) this.ws.send('{"type":"leave"}')
     this.finish()
   }
 

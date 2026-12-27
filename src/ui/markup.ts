@@ -85,11 +85,12 @@ export function sheet(title: string, content: string, kicker = '', closable = tr
 
 export function controls(threeD: boolean) {
   return sheet('Controls', `<dl>
-    <dt>Aim</dt><dd>Tap the table, or drag to line up. Use ← and → for fine adjustments.</dd>
-    <dt>Strike</dt><dd>Slide the power bar, then press Strike or Space.</dd>
+    <dt>Aim</dt><dd>Tap the table, or drag to line up. Use A / D to turn, ← and → for fine adjustments.</dd>
+    <dt>Strike</dt><dd>Slide the power bar, then press Strike or Space.${threeD ? ' Or pull the cue back and release.' : ''}</dd>
     <dt>Spin</dt><dd>Open the white ball. Move the tip up for follow, down for screw, or to either side.</dd>
-    <dt>In hand</dt><dd>Drag the white inside the D before you play.</dd>
+    <dt>In hand</dt><dd>Drag the white inside the D, or press P and tap a spot.</dd>
     ${threeD ? '<dt>Camera</dt><dd>V cycles views. Right-drag or use two fingers to look around. Pinch or scroll to zoom.</dd>' : ''}
+    ${threeD ? '<dt>Stance</dt><dd>W to aim, X to crouch, S to stand. T looks straight down.</dd>' : ''}
     <dt>Practice</dt><dd>R restores the last shot, including aim and spin.</dd>
     </dl>`)
 }
@@ -135,7 +136,7 @@ export function editor(balls: Ball[], selected: number | null) {
     ${button('done', 'Done', 'primary')}`
 }
 
-export function result(frame: Frame, match: Match, players: string[], mode: Mode) {
+function result(frame: Frame, match: Match, players: string[], mode: Mode, canRetry: boolean) {
   const won = frame.winner!
   const done = match.winner !== null
   const title = mode === 'practice' ? 'Frame complete' : players[won] + (players[won] === 'You' ? ' win' : ' wins')
@@ -153,7 +154,85 @@ export function result(frame: Frame, match: Match, players: string[], mode: Mode
     ${row('Foul points given', s => s.foulPoints)}
     ${row('Avg. shot time', s => s.shots ? (s.seconds / s.shots).toFixed(1) + 's' : '–')}
     </table>
-    <div class="split">${button('home', 'Home')}
+    <div class="split">${canRetry ? button('retry', 'Retry shot') : ''}${button('home', 'Home')}
     ${mode === 'online' ? '' : button('next', done ? 'Play again' : 'Next frame', 'primary')}</div>`,
     (done && match.format.bestOf > 1 ? 'Match' : 'Frame') + ' result' + extra, false)
+}
+
+export type Sheet = 'menu' | 'controls' | 'settings' | 'about' | 'layouts' | 'leave' | 'concede' |
+  'result' | 'talk' | 'ai-error' | 'reviewing' | 'verdict' | 'restart'
+
+interface SheetState {
+  mode: Mode | null
+  frame: Frame
+  match: Match
+  players: string[]
+  prefs: Preferences
+  threeD: boolean
+  canReplay: boolean
+  canRetry: boolean
+  canConcede: boolean
+  canTalk: boolean
+  verdict?: string
+}
+
+export function dialog(page: Sheet, state: SheetState) {
+  const { mode, frame, match, players, prefs, threeD, canReplay, canRetry, canConcede, canTalk, verdict } = state
+  const title = mode === 'single' ? 'Single Play' : mode === 'duo' ? 'Duo Play' : mode === 'online' ? 'Private Room' : 'Practice'
+  const close = button('close', 'Cancel')
+  let html = ''
+  switch (page) {
+    case 'menu':
+      html = sheet(title, `<section>
+        ${button('close', 'Resume')}
+        ${canReplay ? button('replay', 'Replay last shot') : ''}
+        ${canRetry ? button('retry', 'Retry shot') : ''}
+        ${canTalk ? button('talk', 'Talk to opponent') : ''}
+        ${canConcede ? button('concede', 'Concede frame') : ''}
+        ${button('controls', 'Controls')}
+        ${button('settings', 'Settings')}
+        ${document.fullscreenEnabled ? button('fullscreen', document.fullscreenElement ? 'Exit full screen' : 'Full screen') : ''}
+        ${mode === 'online' ? '' : button('restart', 'Restart frame')}
+        ${button('leave', mode === 'online' ? 'Leave room' : 'Return home')}
+        </section>`, match.format.bestOf > 1 ? 'Best of ' + match.format.bestOf : '')
+      break
+    case 'controls': html = controls(threeD); break
+    case 'settings': html = settings(prefs); break
+    case 'about': html = about(); break
+    case 'layouts':
+      html = sheet('Set the table', `<section>
+        ${button('layout-line-up', 'Line-up')}
+        ${button('layout-straight', 'Straight red')}
+        ${button('layout-rack', 'Full rack')}
+        ${button('layout-empty', 'Clear table')}
+      </section>`)
+      break
+    case 'result': html = result(frame, match, players, mode!, canRetry); break
+    case 'leave':
+      html = sheet(mode === 'online' ? 'Leave room?' : 'Return home?',
+        `<p>${mode === 'online' ? 'The table will close for both players.' : 'The current match will end.'}</p>
+          <div class="split">${close}${button('home', 'Leave', 'primary')}</div>`)
+      break
+    case 'restart':
+      html = sheet('Restart frame?', `<p>The current frame will be reset.</p>
+        <div class="split">${close}${button('restart-now', 'Restart', 'primary')}</div>`)
+      break
+    case 'concede':
+      html = sheet('Concede frame?', `<div class="split">${close}${button('concede-now', 'Concede', 'primary')}</div>`)
+      break
+    case 'talk':
+      html = sheet('Your message', `<input id="words" type="text" maxlength="280" aria-label="Your message" autocomplete="off">
+        <div class="split">${close}${button('say', 'Send', 'primary')}</div>`)
+      break
+    case 'ai-error':
+      html = sheet('Opponent paused', `<p>The opponent could not finish this turn.</p>
+        <div class="split">${button('home', 'Home')}${button('close', 'Retry', 'primary')}</div>`)
+      break
+    case 'reviewing': html = sheet('Reviewing…', '', 'Appeal', false); break
+    case 'verdict':
+      html = sheet(verdict!, `<p>${frame.last?.reasons.join(' · ') || 'No foul'}</p>
+        <div class="split">${button('replay', 'Replay')}${button('accept', 'Continue', 'primary')}</div>`, 'Appeal', false)
+      break
+  }
+  return html
 }
