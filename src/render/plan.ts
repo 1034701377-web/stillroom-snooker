@@ -1,6 +1,7 @@
-import { BAULK, D_RADIUS, HALF_LENGTH as X, HALF_WIDTH as Z, POCKETS, RADIUS as R, SPOTS } from '../game/table.ts'
+import { BAULK, D_RADIUS, HALF_LENGTH as X, HALF_WIDTH as Z, POCKETS, RADIUS as R, SPOTS, TIP_OFFSET } from '../game/table.ts'
 import type { Point } from '../game/types.ts'
 import { clamp, guide } from '../game/aim.ts'
+import { initialDirection } from '../physics/contact.ts'
 import type { Picture, View } from './view.ts'
 
 /** The same game remains playable on browsers that deny a WebGL2 context. */
@@ -80,7 +81,7 @@ export function createPlan(canvas: HTMLCanvasElement): View {
       circle(p, p.r, '#0a0909')
     }
     if (shot && guides) {
-      const g = guide(balls, shot.direction)
+      const g = guide(balls, initialDirection(shot))
       line(balls[0], g.end, '#fffbeb9a', .005)
       if (g.object) {
         line(g.object, g.target, '#ffdf96ea', .006)
@@ -90,7 +91,8 @@ export function createPlan(canvas: HTMLCanvasElement): View {
     }
     if (shot) {
       const d = shot.direction, cue = pose.cue
-      const p = { x: cue.x - (R + pullback) * d.x, z: cue.z - (R + pullback) * d.z }
+      const side = TIP_OFFSET * R * shot.side
+      const p = { x: cue.x - (R + pullback) * d.x - d.z * side, z: cue.z - (R + pullback) * d.z + d.x * side }
       line(p, { x: p.x - 1.45 * d.x, z: p.z - 1.45 * d.z }, '#dbb77d', .018)
     }
     for (const b of balls) {

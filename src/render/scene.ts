@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { clamp, guide } from '../game/aim.ts'
+import { initialDirection } from '../physics/contact.ts'
 import { HALF_LENGTH, HALF_WIDTH, RADIUS as R } from '../game/table.ts'
 import type { Point } from '../game/types.ts'
 import type { Picture, Pose, View } from './view.ts'
@@ -53,7 +54,7 @@ function sight() {
       if (!shot || !guides || !balls[0].active) return
       const eye = pose.mode === 'cue'
       const thick = eye ? .0019 : clamp(4.9 / width, .0028, .008)
-      const { end, object, target, tangent } = guide(balls, shot.direction)
+      const { end, object, target, tangent } = guide(balls, initialDirection(shot))
       line(main, balls[0], end, thick)
       if (!object) return
       ghost.visible = true
@@ -102,6 +103,9 @@ function overhead(pose: Pose, camera: THREE.PerspectiveCamera, w: number, h: num
 function setCamera(camera: THREE.PerspectiveCamera, pose: Pose, w: number, h: number) {
   const aspect = w / h
   camera.aspect = aspect
+  // At a high table view the cloth and contact shadow planes are less than
+  // a millimetre apart. Keep depth resolution for them even at the far rail.
+  camera.near = pose.mode === 'top' ? .8 : pose.mode === 'table' ? .09 : .012
   if (pose.mode === 'home') {
     const tall = aspect < .92
     if (tall) {

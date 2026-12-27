@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b100e">
+  <meta name="description" content="Play snooker in a private 3D room. Play a local opponent, share a table with a friend or take a shot over again.">
+  <title>Stillroom · Snooker</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/src/ui/style.css">
+</head>
+<body>
+  <main id="stage" data-page="home">
+    <canvas id="table" aria-label="Snooker table" tabindex="0"></canvas>
+    <div class="shade"></div>
+    <div id="loading" role="status">
+      <img src="/mark.svg" width="54" height="54" alt="">
+      <div>Stillroom</div>
+      <i></i>
+    </div>
+    <section id="home" hidden>
+      <div class="home-tools">
+        <button data-do="audio" class="icon" aria-label="Mute sound"></button>
+        <button data-do="fullscreen" class="icon" aria-label="Full screen"></button>
+      </div>
+      <div class="lobby">
+        <header>
+          <h1>Stillroom</h1>
+          <div class="brand"><b></b>SNOOKER<b></b></div>
+        </header>
+        <nav id="menu" aria-label="Play"></nav>
+      </div>
+      <footer>
+        <button data-do="controls" data-icon="controls">Controls</button>
+        <button data-do="settings" data-icon="settings">Settings</button>
+        <button data-do="about" class="about">About</button>
+      </footer>
+    </section>
+    <section id="game" hidden>
+      <button id="pause" data-do="menu" data-icon="menu" aria-label="Game menu" class="icon"></button>
+      <div id="score-panel">
+        <div id="scores"></div>
+        <div class="indicators">
+          <div id="ball-on"></div>
+          <div id="rule-banner" role="status" hidden></div>
+        </div>
+      </div>
+      <div class="camera">
+        <button data-do="view" class="icon" aria-label="Change camera"></button>
+        <button data-do="guides" data-icon="guide" class="icon" aria-label="Aiming guide"></button>
+      </div>
+      <div id="practice-tools" hidden>
+        <button data-do="retry" data-icon="retry">Retry Shot</button>
+        <button data-do="edit" data-icon="edit">Edit</button>
+      </div>
+      <div id="desk" hidden></div>
+      <div id="editor" hidden></div>
+      <div id="dock" hidden>
+        <div id="spin-panel" hidden>
+          <div class="cap">Cue ball</div>
+          <div id="tip" role="group" aria-label="Cue ball striking point" tabindex="0">
+            <span></span>
+          </div>
+          <label for="lift">Elevation <output id="lift-value"></output></label>
+          <input id="lift" type="range" min="0" max="45" step="1" value="0">
+          <div class="split">
+            <button data-do="reset-spin">Reset</button>
+            <button data-do="spin">Done</button>
+          </div>
+        </div>
+        <button data-do="spin" aria-label="Spin and elevation"><span id="cue-dot"><i></i></span></button>
+        <div id="trim">
+          <button data-do="left" data-icon="left" class="icon" aria-label="Aim left"></button>
+          <button data-do="right" data-icon="right" class="icon" aria-label="Aim right"></button>
+        </div>
+        <div class="power">
+          <label for="power">Power <output id="strength">50%</output></label>
+          <input id="power" aria-label="Stroke power" type="range" min="1" max="100" step="1" value="50">
+        </div>
+        <button id="strike" data-do="strike">Strike</button>
+      </div>
+      <div id="spectator" role="status" hidden></div>
+      <button id="skip" data-do="skip" data-icon="skip" hidden>Skip</button>
+      <div id="announcement" hidden></div>
+    </section>
+    <div id="notice" role="status" aria-live="polite" hidden></div>
+    <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+  </main>
+  <noscript>Turn on JavaScript to play snooker.</noscript>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
