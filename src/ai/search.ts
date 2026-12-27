@@ -1,0 +1,183 @@
+// Adapted from PCOL Snooker Enhancements tactical-policy, candidate-search
+// and continuation-planner. Search and actual play use one simulator/referee.
+import { cueLift } from '../game/aim.ts'
+import type { Frame } from '../game/frame.ts'
+import { HALF_LENGTH } from '../game/table.ts'
+import type { Simulation } from '../game/types.ts'
+import { simulate } from '../physics/index.ts'
+import { COLOURS, inspect, remainingPoints, respond, settle, targets } from '../rules/index.ts'
+import { clamp, distance, lanes, layout, railGap, worth } from './geometry.ts'
+import { deliver, executeCandidate, execution, newProfile } from './profile.ts'
+import type { Execution } from './profile.ts'
+import { attack, diverse, placements, prepare, seeds } from './seeds.ts'
+import type { Candidate, Plan, TurnDecision, TurnRequest } from './types.ts'
+
+function choice(frame: Frame): TurnDecision['choice'] {
+  const actions = frame.actions
+  if (actions.includes('award-free')) return 'no-free'
+  if (actions.includes('take')) {
+    const start = respond(frame, 'take'), on = targets(start)
+    return placements(start, on).some(p => (lanes(start, p!, on)[0]?.quality ?? 0) > .4) ? 'take' : 'pass'
+  }
+  if (actions.includes('play-on')) {
+    const current = respond(frame, 'play-on')
+    const chance = layout(current)
+    if (current.freeBall || current.inHand || chance.quality >= .28) return 'play-on'
+    if (actions.includes('replace')) {
+      const original = respond(frame, 'replace')
+      const replay = layout(original)
+      if (original.misses >= 2 || replay.hidden || replay.quality + .06 < chance.quality) return 'replace'
+    }
+    return chance.hidden || chance.quality < .08 ? 'play-again' : 'play-on'
+  }
+  const state = inspect(frame)
+  if (state.canConcede && !frame.freeBall) {
+    const excess = frame.scores[1 - frame.player] - frame.scores[frame.player] - state.remaining
+    if (excess >= 13 || (excess > 7 && state.remaining <= 13)) return 'concede'
+  }
+}
+
+interface Trial {
+  candidate: Candidate
+  start: Frame
+  after: Frame
+  next: ReturnType<typeof layout>
+  samples: number[]
+  scored: number
+}
+
+function evaluate(frame: Frame, plan: Plan, after: Frame, sim: Simulation, skill: Execution) {
+  const score = after.last!.score
+  const next = layout(after, score > 0 ? skill.angle : skill.opponentAngle)
+  const cue = after.balls[0]
+  const predicted: Candidate['predicted'] = {
+    score, foulCode: after.last!.foulCode, firstHits: sim.firstHits, potted: sim.potted,
+    cue: sim.balls[0].active ? { x: cue.x, z: cue.z } : null,
+    nextTarget: next.best?.target.i ?? null, hidden: next.hidden
+  }
+  function utility() {
+    if (after.winner !== null) return after.winner === frame.player ? 22 : -22
+    if (score < 0) return score - 6 - Number(after.inHand) - Number(after.freeBall)
+    const actor = frame.player
+    const margin = after.scores[actor] - after.scores[1 - actor]
+    const remaining = remainingPoints(after)
+    const trailing = -margin > remaining
+    const potential = next.best ? (2.8 + worth(after, next.best.target)) * next.quality + .9 * next.alternative : 0
+    const rail = clamp(1 - railGap(cue) / .18)
+    if (score > 0) {
+      const position = potential - .75 * rail - (next.hidden ? 2.6 : 0)
+      const opened = plan.kind === 'develop' && next.quality > .18 &&
+        sim.events.some(e => e.kind === 'ball' && e.j !== undefined &&
+          frame.balls[e.i].n === 1 && frame.balls[e.j].n === 1)
+      const development = opened ? .9 : 0
+      const clinch = margin > remaining ? 1.25 : 0
+      return (score + .75 + position + development) * (trailing ? .45 : 1) + clinch
+    }
+    const baulk = .5 - cue.x / (2 * HALF_LENGTH)
+    const nearest = Math.min(...targets(after).map(t => distance(t, cue)))
+    const hidden = next.hidden ? (trailing ? 7 : 1.75) : 0
+    const contain = .6 * rail + .55 * clamp(nearest / 2) + .25 * baulk
+    const opening = plan.kind === 'break' ? 4 * (baulk - .6) : 0
+    const leak = potential * (margin > 0 ? 1.2 : 1)
+    return hidden + contain + opening - leak - .45
+  }
+  const value = utility()
+  return { predicted, next, value }
+}
+
+function aggregate(trial: Trial, risk: number) {
+  const values = trial.samples
+  const mean = values.reduce((a, b) => a + b) / values.length
+  trial.candidate.value = mean - risk * (mean - Math.min(...values))
+  trial.candidate.trials = values.length
+}
+
+/** One bounded search, intended to run in the dedicated module worker. */
+export function chooseTurn(request: TurnRequest): TurnDecision {
+  const begin = performance.now()
+  const elapsed = () => performance.now() - begin
+  const { frame } = request
+  if (frame.winner !== null || !frame.ballOn) throw new Error('Frame complete')
+  const action = choice(frame)
+  if (action) return { choice: action, kind: 'decision', shortlist: [], trials: 0, elapsedMs: elapsed() }
+  const maxTrials = Math.max(1, Math.floor(request.maxTrials ?? 96))
+  const budget = request.budgetMs ?? 900
+  const skill = execution(request.profile ?? newProfile(), request.difficulty)
+  const lead = frame.scores[frame.player] - frame.scores[1 - frame.player]
+  const risk = frame.misses >= 2 ? .35 : .08 + .13 * clamp(lead / Math.max(1, remainingPoints(frame)))
+  let count = 0
+  function room(fraction = 1, runs = 1) {
+    if (!count) return true
+    if (count + runs > Math.ceil(maxTrials * fraction)) return false
+    const used = elapsed()
+    return used + (used / count) * runs < budget * fraction
+  }
+  const plans = seeds(frame, skill.angle)
+  const trials: Trial[] = []
+  let legal = false
+  for (const plan of plans) {
+    if (!room(legal ? .53 : .87)) break
+    const start = prepare(frame, plan)
+    plan.shot.elevation = cueLift(start.balls, plan.shot)
+    const sim = simulate(start.balls, plan.shot, { record: false })
+    const after = settle(start, plan.shot, sim)
+    count++
+    const { predicted, next, value } = evaluate(frame, plan, after, sim, skill)
+    trials.push({ candidate: { ...plan, predicted, value, trials: 1 }, start, after, next,
+      samples: [value], scored: Number(predicted.score > 0) })
+    if (!predicted.foulCode) legal = true
+  }
+  if (!trials.length) throw new Error('No ball on')
+
+  // Compare independent routes before re-testing small variations. Keep a
+  // defensive alternative even if all the top nominal results were pots.
+  const order = (a: Trial, b: Trial) => b.candidate.value - a.candidate.value
+  const ranked = trials.filter(t => !legal || !t.candidate.predicted.foulCode).sort(order)
+  const lanes = diverse(ranked, t => [t.candidate.target, t.candidate.pocket, t.candidate.kind].join('/'))
+  const pool = [...new Set([...ranked.slice(0, 2), ...lanes])].slice(0, 6)
+  const safety = ranked.find(t => t.candidate.pocket === null && !t.candidate.predicted.score)
+  if (safety && !pool.includes(safety)) pool[pool.length - 1] = safety
+  // Each new sample has its opposite. A partial round cannot promote a
+  // candidate on a single fortunate error, or displace a tested route solely
+  // because a slower device did not have time to sample the remaining lanes.
+  const verified = (t: Trial) => Number(t.samples.length > 1)
+  const compare = (a: Trial, b: Trial) => verified(b) - verified(a) || order(a, b)
+  for (let pair = 0; pair < 3; pair++) {
+    for (const trial of pool.sort(compare)) {
+      if (!room(.9, 2)) break
+      for (let i = 0; i < 2; i++) {
+        const shot = deliver(frame, trial.candidate, skill, Math.random, 2 * pair + i)
+        const sim = simulate(trial.start.balls, shot, { record: false })
+        const after = settle(trial.start, shot, sim)
+        count++
+        trial.samples.push(evaluate(frame, trial.candidate, after, sim, skill).value)
+        trial.scored += Number(after.last!.score > 0)
+      }
+      aggregate(trial, risk)
+    }
+  }
+
+  // Validate the next colour or red against a real follow-up, including
+  // respots, before rewarding a promising continuation.
+  pool.sort(compare)
+  for (const trial of pool) {
+    const { candidate, next, after } = trial
+    if (!room() || !next.best || candidate.predicted.score <= 0 || after.actions.length) continue
+    const nomination = after.ballOn === COLOURS ? next.best.target.i : undefined
+    const follow = attack({ ...next.best, nomination })
+    const before = prepare(after, follow)
+    follow.shot.elevation = cueLift(before.balls, follow.shot)
+    const sim = simulate(before.balls, follow.shot, { record: false })
+    const result = settle(before, follow.shot, sim)
+    const confidence = trial.scored / trial.samples.length
+    candidate.value += confidence * (result.last!.score > 0 ? .65 : -1.2 * next.quality)
+    candidate.trials++
+    count++
+  }
+  const shortlist = pool.sort(compare).map(t => t.candidate)
+  const best = shortlist[0], shot = executeCandidate(request, best)
+  return {
+    shot, kind: best.kind, placement: best.placement, nomination: best.nomination,
+    freeBall: best.freeBall, shortlist, trials: count, elapsedMs: elapsed()
+  }
+}

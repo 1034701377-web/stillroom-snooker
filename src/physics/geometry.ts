@@ -1,0 +1,119 @@
+import { HALF_LENGTH as A, HALF_WIDTH as B, POCKETS } from '../game/table.ts'
+import type { Point } from '../game/types.ts'
+
+// One construction for the rendered cloth and the analytic collision surfaces.
+// Each pocket facing is tangent to a circular knuckle, then to the long rail.
+const corner = { cut: .0865, radius: .055, angle: Math.PI / 4, facing: .042 }
+const middle = { cut: .081, radius: .035, angle: Math.PI / 2, facing: .018 }
+
+export const cushionPaths: Point[][] = []
+export const flats: { x: number, z: number, nx: number, nz: number, length: number }[] = []
+export const knuckles: { x: number, z: number, r: number }[] = []
+
+function flat(from: Point, to: Point) {
+  const x = to.x - from.x, z = to.z - from.z
+  const length = Math.hypot(x, z)
+  flats.push({ ...from, nx: -z / length, nz: x / length, length })
+}
+
+function rail(x: number, z: number, dx: number, dz: number, length: number,
+              start: typeof corner, end: typeof corner) {
+  function cheek(shape: typeof corner, reverse: boolean) {
+    // Local u points from the cut towards the straight, v towards the bed.
+    const point = (u: number, v: number) => {
+      const t = reverse ? length - u : u
+      return { x: x + dx * t - dz * v, z: z + dz * t + dx * v }
+    }
+    const { cut, radius, angle, facing } = shape
+    knuckles.push({ ...point(cut, -radius), r: radius })
+    const path: Point[] = []
+    for (let i = 0; i <= 16; i++) {
+      const a = angle * i / 16
+      path.push(point(cut - radius * Math.sin(a), radius * (Math.cos(a) - 1)))
+    }
+    path.push(point(cut - radius * Math.sin(angle) - facing * Math.cos(angle),
+                    radius * (Math.cos(angle) - 1) - facing * Math.sin(angle)))
+    return reverse ? path : path.reverse()
+  }
+  const left = cheek(start, false), right = cheek(end, true)
+  flat(left[0], left[1])
+  flat(left[left.length - 1], right[0])
+  flat(right[right.length - 2], right[right.length - 1])
+  cushionPaths.push(left.concat(right))
+}
+
+// Clockwise from the far baulk corner. Each normal points onto the cloth.
+rail(-A, -B, 1, 0, A, corner, middle)
+rail(0, -B, 1, 0, A, middle, corner)
+rail(A, -B, 0, 1, 2 * B, corner, corner)
+rail(A, B, -1, 0, A, corner, middle)
+rail(0, B, -1, 0, A, middle, corner)
+rail(-A, B, 0, -1, 2 * B, corner, corner)
+
+/** The smaller quadratic root, written this way to avoid cancellation on
+ * thin cuts and nearly touching surfaces. */
+export function timeOfContact(c: number, b: number, a: number, limit: number) {
+  if (b >= -1e-9 || c > -2 * b * limit) return Infinity
+  if (c <= 0) return 0
+  const det = b * b - a * c
+  return det <= 0 ? Infinity : c / (Math.sqrt(det) - b)
+}
+
+// Used with velocity in the solver, and a unit direction in the aiming guide.
+export function traceRail(px: number, pz: number, vx: number, vz: number, r: number,
+                          limit: number, normal?: Point) {
+  let t = limit
+  for (let j = 0; j < flats.length; j++) {
+    const f = flats[j]
+    const v = vx * f.nx + vz * f.nz
+    if (v >= -1e-7) continue
+    const x = px - f.x, z = pz - f.z
+    const d = x * f.nx + z * f.nz
+    if (d < 0 || d > r - v * t) continue
+    const dt = Math.max(0, (r - d) / v)
+    const u = (x + dt * vx) * f.nz - (z + dt * vz) * f.nx
+    if (u < 0 || u > f.length || dt >= t) continue
+    t = dt
+    if (normal) {
+      normal.x = f.nx
+      normal.z = f.nz
+    }
+  }
+  const ax = Math.abs(px), az = Math.abs(pz)
+  const reach = r + t * (Math.abs(vx) + Math.abs(vz))
+  if (az + reach < B - .09 || (ax - reach > .09 && ax + reach < A - .09)) return t
+  for (let j = 0; j < knuckles.length; j++) {
+    const k = knuckles[j]
+    const x = px - k.x, z = pz - k.z
+    const radius = r + k.r
+    const dt = timeOfContact(x * x + z * z - radius * radius,
+      x * vx + z * vz, vx * vx + vz * vz, t)
+    if (dt >= t) continue
+    t = dt
+    if (normal) {
+      const dx = x + dt * vx, dz = z + dt * vz
+      const length = Math.sqrt(dx * dx + dz * dz)
+      normal.x = dx / length
+      normal.z = dz / length
+    }
+  }
+  return t
+}
+
+/** Distance along a unit ray to the actual cushion nose or pocket leather. */
+export function railDistance(point: Point, direction: Point, radius: number) {
+  const { x, z } = point, { x: dx, z: dz } = direction
+  const speed2 = dx * dx + dz * dz
+  if (!speed2) return 0
+  let t = traceRail(x, z, dx, dz, radius, 2 * (A + B))
+  for (const p of POCKETS) {
+    const u = x - p.x, v = z - p.z
+    const dot = u * dx + v * dz
+    const det = dot * dot - speed2 * (u * u + v * v - (p.r - radius) ** 2)
+    if (det < 0) continue
+    const exit = (Math.sqrt(det) - dot) / speed2
+    if (exit < 0 || exit >= t) continue
+    if ((u + dx * exit) * Math.sign(p.x) + (v + dz * exit) * Math.sign(p.z) > 0) t = exit
+  }
+  return t
+}

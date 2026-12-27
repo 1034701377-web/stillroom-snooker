@@ -1,0 +1,110 @@
+import {
+  BackSide, BufferGeometry, Float32BufferAttribute, Mesh,
+  MeshLambertMaterial, ShapeUtils, Vector2
+} from 'three'
+import type { Group, Texture } from 'three'
+import { BAULK, D_RADIUS, HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, SPOTS } from '../../game/table.ts'
+import { offset, radial, TAU } from './stock.ts'
+import type { Profile, Stock } from './stock.ts'
+
+export const clothColor = 0x15895d
+
+// Evaluate chalk in metres on the baize. Pixel coverage keeps the thin lines
+// continuous in a wide shot and clean when sighting along the cue.
+function baize(nap: Texture) {
+  const material = new MeshLambertMaterial({ color: clothColor, map: nap })
+  material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', /* glsl */ `
+      vec2 p = vMapUv * vec2(.27, .20);
+      vec2 b = p - vec2(${BAULK}, 0.);
+      float radius = length(b);
+      vec2 d = vec2(abs(b.x), abs(radius - ${D_RADIUS}));
+      vec2 px = max(fwidth(vec2(b.x, radius)), vec2(.0004));
+      vec2 lines = clamp((vec2(.00108) - d) / px + .5, vec2(0.), min(vec2(1.), .00216 / px));
+      float chalk = max(lines.x, lines.y * step(b.x, 0.));
+      vec3 dye = mix(diffuseColor.rgb, vec3(.71, .77, .65), chalk * .91);
+
+      float axis = min(abs(p.x), min(abs(p.x - ${SPOTS[6].x}), abs(p.x - ${SPOTS[7].x})));
+      float spot = min(length(vec2(axis, p.y)), length(vec2(b.x, min(abs(p.y), abs(abs(p.y) - ${D_RADIUS})))));
+      float feather = max(.0004, .6 * fwidth(spot));
+      dye = mix(vec3(.006, .026, .016), dye, smoothstep(.0058 - feather, .0058 + feather, spot));
+
+      vec2 edges = vec2(${A}, ${B}) - abs(p);
+      float rail = 1. - .56 * exp(-max(0., min(edges.x, edges.y)) * 68.);
+      float corner = length(abs(p) - vec2(${POCKETS[2].x}, ${POCKETS[5].z})) - ${POCKETS[2].r};
+      float side = length(vec2(p.x, abs(p.y) - ${POCKETS[4].z})) - ${POCKETS[4].r};
+      float lip = 1. - .60 * exp(-max(0., min(corner, side)) * 110.);
+      float pool = 1.11 - .11 * smoothstep(.6, 1.91, abs(p.x)) - .05 * smoothstep(.25, 1., abs(p.y));
+
+      vec3 eye = normalize(vViewPosition);
+      float skim = 1. - max(dot(eye, viewMatrix[1].xyz), 0.);
+      float pile = texture2D(map, vMapUv).r;
+      dye += vec3(.002, .013, .008) * skim * skim * skim * (.7 - .3 * dot(eye, viewMatrix[0].xyz));
+      diffuseColor.rgb = dye * pile * pool * rail * lip;
+    `)
+  }
+  return material
+}
+
+export function bed(group: Group, materials: Stock, nap: Texture) {
+  const count = 48
+  const holes = POCKETS.map(p => {
+    const opening: Vector2[] = []
+    for (let i = 0; i < count; i++) {
+      const a = offset(p, radial(i * TAU / count), p.r)
+      opening.push(new Vector2(a.x, a.z))
+    }
+    const lip: Profile = [[-.005, -.012, .08], [-.004, -.005, .19], [-.002, -.001, .38], [0, 0, .53]]
+    const well: Profile = [[-p.r, -.054, .12], [-.009, -.053, .17], [-.005, -.048, .32], [-.005, -.012, .51]]
+    for (const [profile, surface] of [[lip, materials.cloth], [well, materials.lining]] as const) {
+      surface.grid(count, profile.length - 1, (i, j) => {
+        const [d, y, light] = profile[j]
+        const q = offset(p, radial(i * TAU / count), p.r + d)
+        return [q.x, y, q.z, i / count, y * 5, light]
+      })
+    }
+    return opening
+  })
+  // Triangulate each pocket locally. Slivers running between opposing jaws
+  // can fall below raster precision when the player's eye is near the bed.
+  const points: Vector2[] = [], faces: number[] = []
+  const xs = [-A - .096, -A + .10, -.105, .105, A - .10, A + .096]
+  const zs = [-B - .096, -B + .105, B - .105, B + .096]
+  for (let i = 1; i < xs.length; i++) {
+    for (let j = 1; j < zs.length; j++) {
+      const x0 = xs[i - 1], x1 = xs[i], z0 = zs[j - 1], z1 = zs[j]
+      const perimeter: Vector2[] = []
+      const corners = [[x1, z1], [x0, z1], [x0, z0], [x1, z0]]
+      corners.forEach(([x, z], side) => {
+        if (Math.abs(x) <= A || Math.abs(z) <= B) {
+          perimeter.push(new Vector2(x, z))
+          return
+        }
+        for (let k = 0; k <= 12; k++) {
+          const n = radial((side + k / 12) * Math.PI / 2)
+          perimeter.push(new Vector2(x + (n.x - Math.sign(x)) * .075, z + (n.z - Math.sign(z)) * .075))
+        }
+      })
+      const hole = POCKETS.findIndex(p => p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1)
+      const openings = hole < 0 ? [] : [holes[hole]]
+      const index = points.length
+      for (const [a, b, c] of ShapeUtils.triangulateShape(perimeter, openings)) {
+        faces.push(index + a, index + c, index + b)
+      }
+      points.push(...perimeter, ...openings.flat())
+    }
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(points.flatMap(p => [p.x, 0, p.y]), 3))
+  geometry.setAttribute('normal', new Float32BufferAttribute(points.flatMap(() => [0, 1, 0]), 3))
+  geometry.setAttribute('uv', new Float32BufferAttribute(points.flatMap(p => [p.x / .27, p.y / .20]), 2))
+  geometry.setIndex(faces)
+  const cloth = new Mesh(geometry, baize(nap))
+  cloth.name = 'Baize · 12 foot'
+  cloth.receiveShadow = true
+  group.add(cloth)
+  const base = new Mesh(geometry, new MeshLambertMaterial({ color: 0x25160f, side: BackSide }))
+  base.name = 'Bed support'
+  base.position.y = -.058
+  group.add(base)
+}

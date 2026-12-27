@@ -1,0 +1,47 @@
+import type { Ball, Point, Shot } from '../game/types.ts'
+import { RADIUS } from '../game/table.ts'
+
+export type CameraMode = 'home' | 'table' | 'top' | 'cue'
+export interface Pose {
+  mode: CameraMode
+  /** A stationary reference used while the balls are moving. */
+  cue: Ball
+  direction: Point
+  azimuth: number
+  tilt: number
+  zoom: number
+}
+export interface Picture {
+  pose: Pose
+  balls: readonly Ball[]
+  shot: Shot | null
+  pullback: number
+  guides: boolean
+  movingCue: boolean
+  selected: number | null
+}
+export interface View {
+  threeD: boolean
+  draw(picture: Picture): void
+  resize(): void
+  project(p: Point, height?: number): { x: number; y: number }
+  point(x: number, y: number, height?: number): Point | null
+}
+
+export function pick(view: View, balls: readonly Ball[], x: number, y: number, slop: number) {
+  let best = Infinity
+  let result: Ball | null = null
+  for (const b of balls) {
+    if (!b.active) continue
+    const p = view.project(b)
+    const a = view.project({ x: b.x + RADIUS, z: b.z })
+    const c = view.project({ x: b.x, z: b.z + RADIUS })
+    const radius = Math.max(Math.hypot(p.x - a.x, p.y - a.y), Math.hypot(p.x - c.x, p.y - c.y))
+    const dist = Math.hypot(p.x - x, p.y - y)
+    if (dist < best && dist <= radius + slop) {
+      best = dist
+      result = b
+    }
+  }
+  return result
+}

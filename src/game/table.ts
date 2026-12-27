@@ -1,6 +1,8 @@
 import type { Ball, Point } from './types.ts'
 
 export const RADIUS = .02625
+/** Maximum offset of the cue tip from the striking axis, in ball radii. */
+export const TIP_OFFSET = .60
 export const HALF_LENGTH = 3.569 / 2
 export const HALF_WIDTH = 1.778 / 2
 export const BAULK = -HALF_LENGTH + .737

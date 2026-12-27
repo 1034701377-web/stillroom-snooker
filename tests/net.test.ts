@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { build } from 'esbuild'
+import { Miniflare } from 'miniflare'
+import { simulate } from '../src/physics/index.ts'
+import { newFrame, respond, settle } from '../src/rules/index.ts'
+import type { Shot } from '../src/game/types.ts'
+import { MAX_MESSAGE, ROOM_ID, type ServerMessage } from '../src/net/protocol.ts'
+import { validAction, validFrame } from '../server/validate.ts'
+
+const hostKey = 'a'.repeat(32), guestKey = 'b'.repeat(32), invite = 'c'.repeat(32)
+const frame = newFrame(0, 17)
+const shot: Shot = { direction: { x: 1, z: 0 }, power: .15, side: 0, vertical: 0, elevation: 0 }
+const result = settle(frame, shot, simulate(frame.balls, shot, { record: false }), 3.5)
+const move = { type: 'shot', frame, shot, result, id: '1'.repeat(32), seq: 0 } as const
+
+test('the room accepts a real foul and rejects malformed or displaced positions', () => {
+  assert.ok(result.actions.includes('play-on'))
+  assert.ok(validAction(frame, move))
+  assert.ok(JSON.stringify(move).length < MAX_MESSAGE)
+  assert.ok(!validFrame({ ...frame, balls: frame.balls.slice(2) }))
+  assert.ok(!validFrame({ ...frame, previous: result }))
+  assert.ok(!validFrame({ ...frame, scores: [1, NaN] }))
+  assert.ok(!validAction(frame, { ...move, shot: { ...shot, power: 7 } }))
+  assert.ok(!validAction(frame, { ...move, result: { ...result, seed: 22 } }))
+  const moved = structuredClone(frame)
+  moved.balls[1].x += .16
+  assert.ok(!validAction(frame, { ...move, frame: moved }))
+  assert.ok(!validAction(frame, { type: 'settle', frame, seq: 0, id: move.id }))
+})
+
+const origin = 'https://stillroom.test'
+
+async function connect(mf: Miniflare, room: string) {
+  const response = await mf.dispatchFetch(origin + '/api/rooms/' + room, {
+    headers: { Upgrade: 'websocket', Origin: origin }
+  })
+  assert.equal(response.status, 101)
+  const ws = response.webSocket!
+  const messages: string[] = []
+  let waiting: ((message: string) => void) | undefined
+  ws.addEventListener('message', ({ data }) => {
+    const resolve = waiting
+    waiting = undefined
+    if (resolve) resolve(String(data))
+    else messages.push(String(data))
+  })
+  const closed = new Promise<number>(resolve => ws.addEventListener('close', e => resolve(e.code)))
+  ws.accept()
+  async function next() {
+    if (messages.length) return messages.shift()!
+    return new Promise<string>(resolve => { waiting = resolve })
+  }
+  async function read<T extends ServerMessage['type']>(type: T) {
+    const message = JSON.parse(await next())
+    assert.equal(message.type, type)
+    return message as Extract<ServerMessage, { type: T }>
+  }
+  return {
+    read, next, closed, close: () => ws.close(1000),
+    send: (payload: object | string) => ws.send(typeof payload === 'string' ? payload : JSON.stringify(payload))
+  }
+}
+
+test('workerd enforces seats, one-use invites and ordered turns across reconnects', { timeout: 90000 }, async t => {
+  const bundle = await build({
+    entryPoints: ['server/index.ts'], bundle: true, format: 'esm', platform: 'neutral',
+    external: ['cloudflare:workers'], write: false
+  })
+  const mf = new Miniflare({
+    port: 0, cf: false, telemetry: { enabled: false }, enableDevRegistry: false,
+    workers: [{ config: {
+      name: 'rooms', compatibilityDate: '2026-07-01',
+      manifest: { mainModule: 'room.js', modules: { 'room.js': { type: 'esm', contents: bundle.outputFiles[0].text } } },
+      exports: { SnookerRoom: { type: 'durable-object', storage: 'sqlite' } },
+      env: { ROOMS: { type: 'durable-object', worker: 'rooms', exportName: 'SnookerRoom' } }
+    } }]
+  })
+  t.after(() => mf.dispose())
+  const path = origin + '/api/rooms/new'
+  assert.equal((await mf.dispatchFetch(path)).status, 426)
+  const external = await mf.dispatchFetch(path, { headers: { Origin: 'https://elsewhere.test', Upgrade: 'websocket' } })
+  assert.equal(external.status, 403)
+
+  const host = await connect(mf, 'new')
+  host.send({ type: 'create', frame, key: hostKey, invite })
+  const initial = await host.read('sync')
+  const { room } = initial
+  assert.match(room, ROOM_ID)
+  assert.equal(initial.seat, 0)
+  assert.ok(!initial.peer && !initial.claimed)
+  assert.ok(!JSON.stringify(initial).includes(invite))
+  host.send(move)
+  assert.equal((await host.read('sync')).seq, 0)
+
+  const invalid = await connect(mf, room)
+  invalid.send({ type: 'resume', key: guestKey, invite: 'e'.repeat(32) })
+  assert.equal(await invalid.closed, 4001)
+  const guest = await connect(mf, room)
+  guest.send({ type: 'resume', key: guestKey, invite })
+  const joined = await guest.read('sync')
+  assert.ok(joined.seat === 1 && joined.peer && joined.claimed)
+  assert.ok(!JSON.stringify(joined).includes(hostKey))
+  assert.ok((await host.read('peer')).online)
+  const late = await connect(mf, room)
+  late.send({ type: 'resume', key: 'd'.repeat(32), invite })
+  assert.equal(await late.closed, 4001)
+
+  guest.send(move)
+  assert.equal((await guest.read('sync')).seq, 0)
+  host.send({ ...move, seq: 1 })
+  assert.equal((await host.read('sync')).seq, 0)
+  host.send(move)
+  assert.deepEqual(await guest.read('shot'), move)
+  const ack = await host.read('ack')
+  assert.deepEqual(ack, { type: 'ack', seq: 1, id: move.id })
+  host.send(move)
+  assert.deepEqual(await host.read('ack'), ack)
+  guest.send('ping')
+  assert.equal(await guest.next(), 'pong')
+
+  host.close()
+  assert.equal((await guest.read('peer')).online, false)
+  const restored = await connect(mf, room)
+  restored.send({ type: 'resume', key: hostKey })
+  const snapshot = await restored.read('sync')
+  assert.equal(snapshot.seq, 1)
+  assert.equal(snapshot.seat, 0)
+  assert.ok(snapshot.claimed && snapshot.peer)
+  assert.deepEqual(snapshot.frame, result)
+  assert.ok((await guest.read('peer')).online)
+
+  const choice = { type: 'settle', frame: respond(result, 'play-on'), seq: 1, id: '2'.repeat(32) }
+  restored.send(choice)
+  assert.equal((await restored.read('sync')).seq, 1)
+  guest.send(choice)
+  assert.deepEqual(await restored.read('settle'), choice)
+  assert.equal((await guest.read('ack')).seq, 2)
+
+  const replacement = await connect(mf, room)
+  replacement.send({ type: 'resume', key: guestKey })
+  assert.equal(await guest.closed, 4002)
+  assert.deepEqual((await replacement.read('sync')).frame, choice.frame)
+  assert.ok((await restored.read('peer')).online)
+  replacement.send({ type: 'leave' })
+  assert.equal(await restored.closed, 4004)
+  const expired = await connect(mf, room)
+  expired.send({ type: 'resume', key: guestKey })
+  assert.equal(await expired.closed, 4004)
+})
