@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, RADIUS as R, rack } from '../src/game/table.ts'
+import type { Ball, Shot } from '../src/game/types.ts'
+import { cushionPaths, railDistance } from '../src/physics/geometry.ts'
+import { cueSpeed, powerForSpeed, rollingDistance, simulate, speedForDistance, SLIDE_DECEL } from '../src/physics/index.ts'
+
+function ball(i: number, x = 0, z = 0): Ball {
+  return { i, n: i ? 1 : 0, r: R, x, y: R, z, active: true }
+}
+
+function stroke(power: number, x = 1, z = 0, extra?: Partial<Shot>): Shot {
+  return { direction: { x, z }, power, side: 0, vertical: 0, elevation: 0, ...extra }
+}
+
+test('cue and natural-roll inverse functions agree over pocket and break speeds', () => {
+  for (const power of [.001, .02, .1, .25, .5, .8, 1]) {
+    const v = cueSpeed(power)
+    assert.ok(Math.abs(powerForSpeed(v) - power) < 1e-9)
+    assert.ok(Math.abs(speedForDistance(rollingDistance(v)) - v) < 1e-9)
+  }
+  assert.equal(powerForSpeed(12), 1)
+  assert.equal(powerForSpeed(-1), 0)
+})
+
+test('level centre strikes slide, then roll to a stop without drift or reversal', () => {
+  for (const power of [.02, .05, .1, .2]) {
+    const s = simulate([ball(0)], stroke(power))
+    const speed = cueSpeed(power)
+    // For a solid sphere struck without rotation, v at rolling is 5/7 of u.
+    const distance = speed ** 2 * (24 / 49) / (2 * SLIDE_DECEL) + rollingDistance(speed * 5 / 7)
+    assert.ok(Math.abs(s.balls[0].x - distance) < .0001)
+    assert.equal(s.balls[0].z, 0)
+    assert.equal(s.balls[0].y, R)
+    assert.equal(s.events.length, 0)
+    assert.ok(s.frames.every(({ xyz }, i) => !i || xyz[0] >= s.frames[i - 1].xyz[0]))
+  }
+})
+
+test('backspin draws the cue back and follow carries it through the object', () => {
+  const balls = [ball(0, -.25), ball(1)]
+  const results = [-1, 0, 1].map(vertical => simulate(balls, stroke(powerForSpeed(1.5), 1, 0, { vertical })))
+  assert.ok(results[0].balls[0].x < -.25)
+  assert.ok(results[1].balls[0].x > 0)
+  assert.ok(results[2].balls[0].x > results[1].balls[0].x + .25)
+  for (const s of results) assert.deepEqual(s.firstHits, [1])
+})
+
+test('running side changes the rebound and the reflected stroke is symmetric', () => {
+  const ends = [-1, 0, 1].map(side => {
+    const s = simulate([ball(0, 1.3)], stroke(powerForSpeed(1.05), 1, 0, { side }))
+    assert.equal(s.events[0].kind, 'cushion')
+    assert.ok(s.balls[0].x < 1.3)
+    return s.balls[0].z
+  })
+  assert.equal(ends[1], 0)
+  assert.ok(ends[2] > .12)
+  assert.ok(Math.abs(ends[0] + ends[2]) < 1e-7)
+})
+
+test('the rail ray reaches the pocket leather through a real gap', () => {
+  assert.equal(cushionPaths.length, 6)
+  const straight = { x: 0, z: 1 }
+  assert.ok(Math.abs(railDistance(ball(0, .4), straight, R) - B + R) < 1e-9)
+  const jaw = railDistance(ball(0, .04), straight, R)
+  assert.ok(jaw > B - R && jaw < B)
+  assert.ok(Math.abs(railDistance(ball(0), straight, R) - POCKETS[4].z - POCKETS[4].r + R) < 1e-9)
+  assert.ok(Math.abs(railDistance(ball(0), { x: 1, z: 0 }, 0) - A) < 1e-9)
+})
+
+test('thirty-degree cut pots enter all six pockets, drop below the cloth, then disappear', () => {
+  for (const [index, p] of POCKETS.entries()) {
+    const dx = Math.sign(p.x) * Math.SQRT1_2
+    const dz = Math.sign(p.z) * (p.x === 0 ? 1 : Math.SQRT1_2)
+    const x = dx * Math.sqrt(3) / 2 - dz / 2
+    const z = dz * Math.sqrt(3) / 2 + dx / 2
+    const red = ball(1, p.x - .46 * dx, p.z - .46 * dz)
+    const cue = ball(0, red.x - 2 * R * dx - .42 * x, red.z - 2 * R * dz - .42 * z)
+    const s = simulate([cue, red], stroke(.3, x, z, { elevation: .035 }))
+    assert.deepEqual(s.potted, [1])
+    assert.deepEqual(s.outOfBounds, [])
+    assert.equal(s.events.find(e => e.kind === 'pot')?.pocket, index)
+    assert.ok(s.frames.some(f => f.xyz[4] < .02 && f.xyz[4] > -.08))
+    assert.equal(s.balls[1].active, false)
+    assert.ok(s.balls[1].y < -.1)
+  }
+})
+
+test('small weight changes at the side-pocket lip separate a hanger from a drop', () => {
+  const start = [ball(0, 0, .7)]
+  const short = simulate(start, stroke(powerForSpeed(.288), 0, 1))
+  const over = simulate(start, stroke(powerForSpeed(.29), 0, 1))
+  assert.ok(short.balls[0].active && short.balls[0].z > .87)
+  assert.deepEqual(over.potted, [0])
+  assert.ok(over.duration > short.duration)
+  const wide = simulate([ball(0, .04, .55)], stroke(powerForSpeed(.9), 0, 1))
+  assert.equal(wide.events[0].kind, 'cushion')
+  assert.ok(wide.balls[0].active && wide.balls[0].z < B - R)
+})
+
+test('a high-speed grazing contact narrower than one integration step is preserved', () => {
+  const shot = stroke(1)
+  const s = simulate([ball(0), ball(1, .1, 2 * R - .000001)], shot)
+  assert.deepEqual(s.firstHits, [1])
+  assert.ok(s.events[0].t < .02)
+  assert.ok(s.events[0].speed < .06)
+  const miss = simulate([ball(0), ball(1, .1, 2 * R + .000001)], shot)
+  assert.deepEqual(miss.firstHits, [])
+})
+
+test('the referee receives both objects on a split hit and only one on a staggered hit', () => {
+  const shoot = (offset: number) => simulate([
+    ball(0), ball(1, .4, R), ball(2, .4 + offset, -R)
+  ], stroke(.34))
+  assert.deepEqual(shoot(0).firstHits, [1, 2])
+  assert.deepEqual(shoot(.0001).firstHits, [1])
+})
+
+test('playing away, pushing a touching ball, and a close double contact are distinct', () => {
+  const touching = [ball(0), ball(1, 2 * R)]
+  const away = simulate(touching, stroke(.2, -1))
+  assert.deepEqual(away.pushedTouching, [])
+  assert.deepEqual(away.firstHits, [])
+  const push = simulate(touching, stroke(.2))
+  assert.deepEqual(push.pushedTouching, [1])
+  const double = simulate([ball(0), ball(1, 2 * R + .001)], stroke(.3))
+  assert.deepEqual(double.pushedTouching, [])
+  assert.equal(double.cueStrikes, 2)
+})
+
+test('loft, airborne contact, near-side landing and leaving the table have distinct outcomes', () => {
+  const shot = stroke(powerForSpeed(5.65), 1, 0, { elevation: Math.PI / 3 })
+  const over = simulate([ball(0), ball(1, .3)], shot)
+  assert.ok(over.frames.some(f => f.xyz[1] > 3 * R))
+  assert.ok(over.events.some(e => e.kind === 'cloth' && e.speed > 1))
+  assert.ok(over.jumpFoul)
+  const near = simulate([ball(0), ball(1, .89)], shot)
+  assert.equal(near.events[0].kind, 'ball')
+  assert.equal(near.jumpFoul, false)
+  const off = simulate([ball(0, A - .15, .2)], shot)
+  assert.deepEqual(off.outOfBounds, [0])
+  assert.deepEqual(off.potted, [])
+})
+
+test('a full-power break is repeatable with or without frames and leaves no overlaps', () => {
+  const layout = rack()
+  const shot = stroke(1, 2.09, -.09, { elevation: .035 })
+  const s = simulate(layout, shot)
+  assert.deepEqual(layout, rack())
+  assert.deepEqual(simulate(layout, shot, { record: false }), { ...s, frames: [] })
+  assert.ok(s.events.length > 10 && s.duration < 20)
+  assert.equal(s.frames[0].t, 0)
+  assert.equal(s.frames.at(-1)?.t, s.duration)
+  assert.ok(s.frames.every((f, i) => i === 0 || f.t > s.frames[i - 1].t))
+  assert.ok(s.events.every((e, i) => i === 0 || e.t >= s.events[i - 1].t))
+  for (const a of s.balls.filter(b => b.active)) {
+    assert.ok(Math.abs(a.x) <= A && Math.abs(a.z) <= B)
+    assert.equal(a.y, R)
+    for (const b of s.balls) {
+      if (b.active && b.i > a.i) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= 2 * R - 1e-6)
+    }
+  }
+})

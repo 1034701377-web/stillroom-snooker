@@ -16,6 +16,7 @@ export interface Statistics {
   foulPoints: number
 }
 export interface Outcome {
+  actor: Seat
   /** Positive for points scored, negative for points conceded. */
   score: number
   foulCode: number
@@ -23,8 +24,8 @@ export interface Outcome {
   miss: boolean
   /** A miss from a position allowing central contact can start a warning sequence. */
   fullBall: boolean
-  /** When a hand-ball ruling is outstanding, a free ball can change the miss decision. */
-  missIfFree?: 'full' | 'thin' | 'review'
+  /** A pending free-ball ruling changes the points available to the incoming player. */
+  pendingMiss?: 'full' | 'thin' | 'review'
 }
 /** Transferable JSON. A replacement position must never refer to a previous decision. */
 export interface Frame {
