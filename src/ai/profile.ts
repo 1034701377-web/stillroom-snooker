@@ -1,9 +1,10 @@
 // Port of PCOL Snooker Enhancements opponent-model and shot-skill.
 // The five angular hypotheses are a local difficulty model, not a player rating.
+import { cueLift } from '../game/aim.ts'
 import type { Frame } from '../game/frame.ts'
 import { POCKETS } from '../game/table.ts'
 import type { Shot, Simulation } from '../game/types.ts'
-import { directAttack } from '../rules/index.ts'
+import { directAttack, placeCue } from '../rules/index.ts'
 import { clamp, diameter, distance, dot, layout, pocketLine, railGap, rotate, tolerance, visible, options } from './geometry.ts'
 import type { Difficulty, Plan, TurnRequest } from './types.ts'
 
@@ -134,7 +135,8 @@ export type Execution = ReturnType<typeof execution>
 const pairs = [[.25, .25, .75], [1 / 12, 7 / 12, 5 / 12], [5 / 12, 1 / 12, 1 / 12]]
 export function deliver(frame: Frame, plan: Plan, skill: Execution, random: () => number, sample?: number): Shot {
   const { shot, pocket } = plan, target = frame.balls[plan.target]
-  const cue = plan.placement ?? frame.balls[0]
+  const balls = plan.placement ? placeCue(frame, plan.placement).balls : frame.balls
+  const cue = balls[0]
   const length = distance(cue, target)
   const rail = clamp(1 - railGap(cue) / .08)
   const cut = pocket === null || plan.kind === 'double' || plan.kind === 'plant'
@@ -147,12 +149,15 @@ export function deliver(frame: Frame, plan: Plan, skill: Execution, random: () =
     const x = pairs[Math.floor(sample / 2) % pairs.length][axis]
     return (sample % 2 ? 1 - 2 * x : 2 * x - 1) * Math.sqrt(3)
   }
-  return {
+  const stroke = {
     ...shot,
     direction: rotate(shot.direction, error(0) * sigma * factor(length, cut, rail) * control),
     power: clamp(shot.power + error(1) * skill.power * (1 + .25 * length + shot.power + rail * .5), .045, 1),
     vertical: clamp(shot.vertical + error(2) * skill.vertical * (1 + shot.power + rail), -.9, .9)
   }
+  // Both aim and tip height change the shaft's clearance behind the white.
+  stroke.elevation = cueLift(balls, stroke)
+  return stroke
 }
 
 export function executeCandidate(request: TurnRequest, plan: Plan) {

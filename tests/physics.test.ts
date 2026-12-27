@@ -53,12 +53,17 @@ test('running side changes the rebound and the reflected stroke is symmetric', (
   const ends = [-1, 0, 1].map(side => {
     const s = simulate([ball(0, 1.3)], stroke(powerForSpeed(1.05), 1, 0, { side }))
     assert.equal(s.events[0].kind, 'cushion')
-    assert.ok(s.balls[0].x < 1.3)
-    return s.balls[0].z
+    const end = s.balls[0]
+    // A strong running side spends more of this rebound on lateral travel.
+    // The no-side ball rolls past its starting point; the others stop short.
+    assert.ok(A - R - end.x > .40)
+    return end
   })
-  assert.equal(ends[1], 0)
-  assert.ok(ends[2] > .12)
-  assert.ok(Math.abs(ends[0] + ends[2]) < 1e-7)
+  assert.ok(ends[1].x < 1.3 && ends[2].x > 1.3)
+  assert.equal(ends[1].z, 0)
+  assert.ok(ends[2].z > .12)
+  assert.ok(Math.abs(ends[0].z + ends[2].z) < 1e-7)
+  assert.ok(Math.abs(ends[0].x - ends[2].x) < 1e-7)
 })
 
 test('the launch guide shares initial squirt while elevated side subsequently curves back', () => {

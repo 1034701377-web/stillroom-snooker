@@ -1,5 +1,6 @@
 // Adapted from PCOL Snooker Enhancements tactical-policy, candidate-search
 // and continuation-planner. Search and actual play use one simulator/referee.
+import { cueLift } from '../game/aim.ts'
 import type { Frame } from '../game/frame.ts'
 import { HALF_LENGTH } from '../game/table.ts'
 import type { Simulation } from '../game/types.ts'
@@ -117,6 +118,7 @@ export function chooseTurn(request: TurnRequest): TurnDecision {
   for (const plan of plans) {
     if (!room(legal ? .53 : .87)) break
     const start = prepare(frame, plan)
+    plan.shot.elevation = cueLift(start.balls, plan.shot)
     const sim = simulate(start.balls, plan.shot, { record: false })
     const after = settle(start, plan.shot, sim)
     count++
@@ -164,6 +166,7 @@ export function chooseTurn(request: TurnRequest): TurnDecision {
     const nomination = after.ballOn === COLOURS ? next.best.target.i : undefined
     const follow = attack({ ...next.best, nomination })
     const before = prepare(after, follow)
+    follow.shot.elevation = cueLift(before.balls, follow.shot)
     const sim = simulate(before.balls, follow.shot, { record: false })
     const result = settle(before, follow.shot, sim)
     const confidence = trial.scored / trial.samples.length

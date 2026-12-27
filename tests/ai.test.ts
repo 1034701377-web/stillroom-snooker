@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { chooseTurn, executeCandidate, loadProfile, newProfile, observeShot, recordShot } from '../src/ai/index.ts'
 import { lanes } from '../src/ai/geometry.ts'
-import { execution } from '../src/ai/profile.ts'
+import { deliver, execution } from '../src/ai/profile.ts'
 import { attack } from '../src/ai/seeds.ts'
+import { cueLift, firstAim } from '../src/game/aim.ts'
 import type { Frame } from '../src/game/frame.ts'
 import type { Shot } from '../src/game/types.ts'
 import { simulate } from '../src/physics/index.ts'
-import { canPlaceCue, newFrame, nominate, placeCue, settle, validateShot } from '../src/rules/index.ts'
+import { canPlaceCue, newFrame, nominate, placeCue, settle, targets, validateShot } from '../src/rules/index.ts'
 
 function position(ballOn: number, ...balls: [number, number, number][]) {
   const f = newFrame(0, 1872)
@@ -31,6 +32,7 @@ function play(frame: Frame, maxTrials = 24) {
   if (frame.freeBall) start = nominate(start, decision.freeBall ?? null)
   if (decision.nomination) start = nominate(start, decision.nomination)
   assert.equal(validateShot(start, decision.shot), null)
+  assert.equal(decision.shot.elevation, cueLift(start.balls, decision.shot))
   const sim = simulate(start.balls, decision.shot, { record: false })
   return { decision, sim, after: settle(start, decision.shot, sim) }
 }
@@ -44,6 +46,43 @@ test('break-off trials leave the live rack intact and the stroke clips an outsid
   assert.equal(after.last?.foulCode, 0)
   assert.ok([11, 15].includes(sim.firstHits[0]))
   assert.ok(decision.shortlist.every(c => c.predicted.firstHits.length > 0))
+})
+
+test('rail-side candidate predictions replay at their reported elevation', () => {
+  const rack = newFrame(0, 1)
+  const opening = { direction: firstAim(rack.balls, targets(rack), true),
+    power: .41, side: 0, vertical: 0, elevation: .035 }
+  const frame = settle(rack, opening, simulate(rack.balls, opening, { record: false }))
+  const request = { frame, difficulty: 'matched' as const, seed: 1, budgetMs: 15_000 }
+  const decision = chooseTurn(request)
+  assert.ok(decision.shot && decision.shot.elevation > .2)
+  assert.equal(decision.shot.elevation, cueLift(frame.balls, decision.shot))
+  for (const plan of decision.shortlist) {
+    const { shot, predicted } = plan
+    assert.equal(shot.elevation, cueLift(frame.balls, shot))
+    const sim = simulate(frame.balls, shot, { record: false })
+    const after = settle(frame, shot, sim)
+    assert.deepEqual(predicted.potted, sim.potted)
+    assert.deepEqual(predicted.firstHits, sim.firstHits)
+    assert.equal(predicted.score, after.last?.score)
+    assert.equal(predicted.foulCode, after.last?.foulCode)
+    const actual = executeCandidate(request, plan)
+    assert.equal(actual.elevation, cueLift(frame.balls, actual))
+  }
+})
+
+test('error samples clear a ball behind the chosen in-hand position', () => {
+  const frame = position(2, [0, -1.1, .18], [1, 0, -.18], [19, -1.22, -.18])
+  frame.inHand = true
+  const plan = { placement: { x: -1.1, z: -.18 }, target: 1, pocket: null, kind: 'safety' as const,
+    shot: { direction: { x: 1, z: 0 }, power: .28, side: 0, vertical: 0, elevation: .035 } }
+  const start = placeCue(frame, plan.placement)
+  const skill = execution(newProfile(), 'matched')
+  for (let i = 0; i < 6; i++) {
+    const shot = deliver(frame, plan, skill, Math.random, i)
+    assert.ok(shot.elevation > cueLift(frame.balls, shot) + .1)
+    assert.equal(shot.elevation, cueLift(start.balls, shot))
+  }
 })
 
 test('draw, centre and follow preserve the planned object-ball impact speed', () => {

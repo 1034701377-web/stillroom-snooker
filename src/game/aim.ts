@@ -75,5 +75,14 @@ export function firstAim(balls: readonly Ball[], targets: readonly Ball[], openi
     const d = towards(cue, b)
     if (guide(balls, d).object === b) return d
   }
+  // A cluster can hide every centre while still exposing the outside reds.
+  for (const b of near) {
+    const a = Math.atan2(b.z - cue.z, b.x - cue.x)
+    const edge = Math.asin(Math.min(1, (b.r + cue.r) / Math.hypot(b.x - cue.x, b.z - cue.z)))
+    for (const cut of [.6, -.6, .9, -.9, .99, -.99]) {
+      const d = heading(a + edge * cut)
+      if (guide(balls, d).object === b) return d
+    }
+  }
   return towards(cue, near[0] ?? { x: 0, z: 0 })
 }

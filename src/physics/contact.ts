@@ -218,6 +218,9 @@ export function splitHit(a: Body, b: Body, all: Body[], at: number) {
 
 export function cushion(b: Body, nx: number, nz: number) {
   const speed = -(b.vx * nx + b.vz * nz)
+  // Empirical sharing of the rail's friction impulse. More of the contact
+  // goes into a sideways skid when the equator is spinning quickly.
+  const side = Math.min(1, Math.abs(b.sy) / Math.hypot(b.vx, b.vy, b.vz))
   const restitution = .974 - .026 * speed / (1 + speed)
   const normal = speed * (1 + restitution)
   // The rail nose is above centre. Project the contact patch's slip onto
@@ -232,7 +235,7 @@ export function cushion(b: Body, nx: number, nz: number) {
   // Vertical slip is damped by compression against the cloth. Cap the
   // torque for glancing hits to preserve follow and screw along the rail.
   const spinAlong = -b.sx * nz + b.sz * nx
-  const turn = clamp(-.62 * spinAlong, 2.5 * h * normal)
+  const turn = clamp(-(.62 - .28 * side) * spinAlong, 2.5 * h * normal)
   b.sx += 2.5 * h * tangential * nx - turn * nz
   b.sz += 2.5 * h * tangential * nz + turn * nx
   if (b.y > b.r) b.vy -= Math.min(speed * .12, .18)

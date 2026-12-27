@@ -1,0 +1,90 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { cueLift, firstAim, guide, towards } from '../src/game/aim.ts'
+import { arrange, freeResult, layout, legalPoint } from '../src/game/practice.ts'
+import { Replay } from '../src/game/replay.ts'
+import { HALF_WIDTH, POCKETS, RADIUS as R, rack, SPOTS } from '../src/game/table.ts'
+import type { Shot } from '../src/game/types.ts'
+import { initialDirection, simulate } from '../src/physics/index.ts'
+import { inspect, newFrame, settle, targets, validateShot } from '../src/rules/index.ts'
+
+test('each preset has a legal, playable cue and stable identities', () => {
+  for (const preset of ['line-up', 'straight', 'rack', 'empty'] as const) {
+    const balls = layout(preset)
+    assert.equal(balls.length, 22)
+    assert.equal(balls[0].active, true)
+    for (const b of balls) {
+      assert.equal(balls[b.i], b)
+      if (b.active) assert.ok(legalPoint(balls, b.i, b))
+    }
+  }
+})
+
+test('editing rejects collisions, jaws, outside points and removing the white', () => {
+  const bare = layout('empty')
+  for (const p of [bare[0], ...POCKETS, { x: 2, z: 0 }, { x: NaN, z: 0 }, { x: 0, z: HALF_WIDTH }]) {
+    assert.equal(arrange(bare, 1, p), bare)
+  }
+  // The centre is still supported at the middle pocket's cushion line.
+  assert.ok(legalPoint(bare, 1, { x: 0, z: HALF_WIDTH - R }))
+  const next = arrange(bare, 21, SPOTS[7])
+  assert.equal(next[21].active, true)
+  assert.equal(bare[21].active, false)
+  assert.equal(arrange(next, 0, null), next)
+  assert.equal(arrange(next, 21, null)[21].active, false)
+})
+
+test('the default break is a playable outside red and stored positions survive playback', () => {
+  const before = newFrame()
+  const saved = JSON.stringify(before)
+  const shot: Shot = { direction: firstAim(before.balls, targets(before), true), power: .48, vertical: 0, side: 0, elevation: 0 }
+  shot.elevation = cueLift(before.balls, shot)
+  const sim = simulate(before.balls, shot)
+  assert.deepEqual(sim.firstHits, [15])
+  assert.equal(guide(before.balls, initialDirection(shot)).object?.i, 15)
+  const after = settle(before, shot, sim)
+  assert.equal(after.last!.foulCode, 0)
+  const playback = new Replay({ before, after, shot, sim, elapsed: 2 })
+  const heard = new Set<number>()
+  for (let ms = 0; ms <= sim.duration * 1000 + 8; ms += 8) {
+    playback.at(ms / 1000, index => {
+      assert.equal(heard.has(index), false)
+      heard.add(index)
+    })
+  }
+  assert.equal(heard.size, sim.events.length)
+  assert.equal(JSON.stringify(before), saved)
+  for (const b of sim.balls) {
+    assert.ok(Math.abs(playback.balls[b.i].x - b.x) < 1e-6)
+    assert.ok(Math.abs(playback.balls[b.i].z - b.z) < 1e-6)
+  }
+})
+
+test('the free table returns an in-off white even if another ball occupies its usual place', () => {
+  const balls = layout('empty')
+  Object.assign(balls[0], { x: 0, z: .26 })
+  const blocked = arrange(balls, 1, rack()[0])
+  const sim = simulate(blocked, { direction: { x: 0, z: 1 }, power: .35, side: 0, vertical: 0, elevation: .04 })
+  assert.deepEqual(sim.potted, [0])
+  const next = freeResult(sim)
+  assert.ok(next[0].active && next[1].active && legalPoint(next, 0, next[0]))
+  assert.notEqual(next, sim.balls)
+})
+
+test('a ball behind the tip raises the cue, and spin guides use the launch direction', () => {
+  const a = layout('empty')
+  Object.assign(a[0], { x: -.7, z: 0 })
+  const b = arrange(a, 1, { x: -.83, z: 0 })
+  const shot = { direction: towards(b[0], SPOTS[5]), power: .4, side: 0, vertical: 0, elevation: .04 }
+  assert.ok(cueLift(b, shot) > cueLift(a, shot))
+  const f = newFrame()
+  f.inHand = false
+  f.ballOn = 252
+  shot.side = 1
+  const d = initialDirection(shot)
+  assert.ok(d.z < 0)
+  f.balls = arrange(a, 19, { x: a[0].x + d.x, z: a[0].z + d.z })
+  assert.equal(guide(f.balls, d).object?.i, 19)
+  assert.equal(inspect(f, d).inferredColour, 5)
+  assert.equal(validateShot(f, shot), null)
+})

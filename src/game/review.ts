@@ -3,8 +3,10 @@ import type { Shot } from './types.ts'
 import { simulate } from '../physics/index.ts'
 import { settle } from '../rules/index.ts'
 
-/** An appeal starts with the pre-shot position, never with the live verdict. */
-self.onmessage = ({ data }: MessageEvent<{ before: Frame; shot: Shot; elapsed: number }>) => {
+/** Replay the physical evidence independently. A boundary the solver cannot
+ * resolve still belongs to the referee who watched the original shot. */
+self.onmessage = ({ data }: MessageEvent<{ before: Frame; shot: Shot; elapsed: number; refereeJump?: boolean }>) => {
   const sim = simulate(data.before.balls, data.shot, { record: false })
+  if (sim.jumpReview && data.refereeJump !== undefined) sim.jumpFoul = data.refereeJump
   self.postMessage(settle(data.before, data.shot, sim, data.elapsed))
 }
