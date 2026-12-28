@@ -8,7 +8,7 @@ import { initialDirection } from '../physics/contact.ts'
 import {
   COLOURS, RED, freeBallAfterFoul, inferColour, legalD, putInHand, respot, touching, visibility
 } from './geometry.ts'
-import { adjudicate, record } from './stroke.ts'
+import { adjudicate, FOUL, record } from './stroke.ts'
 
 export { COLOURS, RED } from './geometry.ts'
 export { directAttack, FOUL, targets } from './stroke.ts'
@@ -22,7 +22,7 @@ const resetChoice = {
   nominatedColour: null, freeBall: false, freeBallNominee: null, freeBallDeclined: false
 }
 
-function statistics(): Statistics {
+export function statistics(): Statistics {
   return {
     shots: 0, seconds: 0, pots: 0, attempts: 0, longPots: 0, longAttempts: 0,
     highBreak: 0, fifties: 0, centuries: 0, foulPoints: 0
@@ -109,9 +109,42 @@ export function validateShot(frame: Frame, shot: Shot): string | null {
   return null
 }
 
-function finish(frame: Frame, winner: Seat, endReason: string): Frame {
+export function finish(frame: Frame, winner: Seat, endReason: string): Frame {
   const { previous, ...state } = frame
   return { ...state, ...resetChoice, winner, endReason, ballOn: 0, inHand: false, misses: 0, actions: [] }
+}
+
+/** The clocked format uses the existing Black toss for a level finish. */
+export function tieBreak(frame: Frame): Frame {
+  const { previous, ...state } = frame
+  const balls = frame.balls.map(b => ({ ...b, active: !b.n || b.n === 7 }))
+  putInHand(balls)
+  respot(balls, [balls.find(b => b.n === 7)!.i])
+  return { ...state, balls, ...resetChoice, player: (frame.seed & 1) as Seat, breakPoints: 0,
+    ballOn: BLACK, inHand: true, misses: 0, respottedBlack: true, actions: ['take', 'pass'] }
+}
+
+/** A time foul consumes a visit but no stroke or pot attempt. */
+export function timeFoul(frame: Frame, seconds: number): Frame {
+  if (frame.winner !== null || frame.actions.length || !frame.ballOn) return frame
+  const actor = frame.player, incoming = other(actor)
+  const on = frame.ballOn === COLOURS ? frame.nominatedColour ?? 0 : Math.log2(frame.ballOn)
+  const penalty = Math.max(5, on)
+  const scores: Frame['scores'] = [...frame.scores]
+  scores[incoming] += penalty
+  const stats: Frame['stats'] = [...frame.stats]
+  stats[actor] = { ...stats[actor], seconds: stats[actor].seconds + seconds,
+    foulPoints: stats[actor].foulPoints + penalty }
+  const ballOn = frame.ballOn === COLOURS
+    ? frame.balls.some(b => b.active && b.n === 1) ? RED : 1 << 2
+    : frame.ballOn
+  const { previous, ...state } = frame
+  const after: Frame = { ...state, ...resetChoice, player: incoming, scores, stats, ballOn,
+    breakPoints: 0, misses: 0, actions: [], last: { actor, score: -penalty, foulCode: FOUL.TIMEOUT,
+      reasons: ['Shot clock expired'], miss: false, fullBall: false } }
+  if (ballOn === BLACK) return scores[0] === scores[1] && !frame.respottedBlack
+    ? tieBreak(after) : finish(after, leader(after), 'Shot clock expired')
+  return earlyFinish(after)
 }
 
 export function concede(frame: Frame): Frame {
@@ -136,7 +169,7 @@ function offerFoul(frame: Frame, miss: Miss): Frame {
   last.miss = miss === 'full' || miss === 'thin'
   last.fullBall = miss === 'full'
   if (last.miss) actions.push('replace')
-  if (miss === 'review') actions.push('call-miss')
+  if (miss === 'review') actions.push('call-miss', 'no-miss')
   return { ...frame, actions, last }
 }
 
@@ -163,10 +196,7 @@ export function settle(frame: Frame, shot: Shot, sim: Simulation, elapsedSeconds
   if (frame.ballOn === BLACK && score !== 0) {
     if (scores[0] !== scores[1] || frame.respottedBlack)
       return finish(after, leader(after), frame.respottedBlack ? 'Re-spotted Black' : 'Final Black')
-    putInHand(balls)
-    respot(balls, [balls.find(b => b.n === 7)!.i])
-    return { ...after, player: (frame.seed & 1) as Seat, breakPoints: 0, ballOn: BLACK,
-      inHand: true, respottedBlack: true, actions: ['take', 'pass'] }
+    return tieBreak(after)
   }
   respot(balls, respots)
   if (after.inHand) putInHand(balls)
@@ -211,6 +241,9 @@ export function respond(frame: Frame, action: Response): Frame {
     const eligible = previous?.misses || difference(resolved) <= remainingPoints(resolved)
     return offerFoul(resolved, eligible ? frame.last?.pendingMiss ?? null : null)
   }
+  // A referee declining the miss leaves the incoming player both normal
+  // foul options, with the penalty and any free ball already settled.
+  if (action === 'no-miss') return offerFoul(frame, null)
   if (action === 'play-on') return earlyFinish({ ...state, actions: [] })
   if (!previous) return frame
   const replay: Frame = {

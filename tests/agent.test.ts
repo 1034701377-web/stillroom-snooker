@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { chooseWithAgent, getPlayer, registerPlayer } from '../src/agent/index.ts'
+import { chatHistory, chooseWithAgent, clearChat, createOpenAICompatibleAgent, createScriptedAgent,
+  getPlayer, onChatMessage, registerPlayer, sendPlayerMessage, serializeTableState } from '../src/agent/index.ts'
 import type { PlayerDriver, PlayerReply } from '../src/agent/index.ts'
 import { executeCandidate } from '../src/ai/profile.ts'
 import type { Candidate, TurnDecision, TurnRequest } from '../src/ai/types.ts'
@@ -135,4 +136,86 @@ test('timeout or removing a player stops waiting even when its driver ignores ca
   assert.equal((await pending)?.source, 'local')
   assert.equal(driverSignal!.aborted, true)
   assert.equal(getPlayer(), undefined)
+})
+
+test('custom shots can bypass the shortlist with valid setup and detached table data', async () => {
+  const frame = position()
+  const shot = { ...attack.shot, side: -.45, power: .53 }
+  const local = { ...plan, shortlist: [] }
+  const result = await chooseWithAgent(frame, local, turn => {
+    assert.equal(turn.pockets.length, 6)
+    assert.equal(turn.balls[21].id, 21)
+    assert.equal(turn.balls[0].x, +frame.balls[0].x.toFixed(3))
+    return { shot, nomination: 21, placement: attack.placement, commentary: '  Back\nspin  ' }
+  }, signal())
+  assert.equal(result?.source, 'agent')
+  assert.equal(result?.decision.nomination, 21)
+  assert.equal(result?.speech, 'Back spin')
+  assert.deepEqual(result?.decision.shot, shot)
+  shot.power = .8
+  assert.equal(result?.decision.shot?.power, .53)
+  for (const invalid of [{ power: NaN }, { direction: { x: 0, z: 0 } }, { side: 2 },
+    { elevation: -1 }, { vertical: '0' }, { power: 0 }]) {
+    const reject = await chooseWithAgent(frame, local, () =>
+      ({ shot: { ...shot, ...invalid }, nomination: 21 } as PlayerReply), signal())
+    assert.equal(reject?.source, 'local')
+  }
+  const stale = await chooseWithAgent(frame, local, () => ({ shot, nomination: 21, turnId: 'old' }), signal())
+  assert.equal(stale?.source, 'local')
+  const pending = newFrame()
+  pending.actions = ['award-free', 'no-free']
+  assert.equal((await chooseWithAgent(pending, plan, () => ({ shot }), signal()))?.source, 'local')
+})
+
+test('conversation is bounded, can be unsubscribed and is cleared on changing drivers', async t => {
+  const player = createScriptedAgent('Black next.')
+  registerPlayer(player)
+  const messages: string[] = []
+  const off = onChatMessage(m => messages.push(m.role + '/' + m.text))
+  t.after(() => { off(); registerPlayer() })
+  sendPlayerMessage('Try\nBlack')
+  sendPlayerMessage('<script>')
+  const reply = await chooseWithAgent(position(), plan, player, signal())
+  assert.equal(reply?.decision.nomination, 21)
+  assert.deepEqual(messages, ['user/Try Black', 'assistant/Black next.'])
+  const state = serializeTableState(position(), [attack])
+  assert.deepEqual(state.chatHistory, chatHistory())
+  state.chatHistory[0].text = 'tampered'
+  assert.equal(chatHistory()[0].text, 'Try Black')
+  assert.equal(state.candidates[0].direction.x, 1)
+  off()
+  for (let i = 0; i < 15; i++) sendPlayerMessage(String(i))
+  assert.equal(chatHistory().length, 12)
+  assert.equal(messages.length, 2)
+  registerPlayer()
+  assert.equal(chatHistory().length, 0)
+})
+
+test('OpenAI compatible requests are opt-in, keyless by default and keep credentials out of the prompt', async t => {
+  const frame = newFrame()
+  clearChat()
+  t.after(clearChat)
+  const calls: Request[] = []
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    calls.push(new Request(url, init))
+    const content = JSON.stringify({ shot: attack.shot, commentary: 'Ready' })
+    return Response.json({ choices: [{ message: { content } }] })
+  })
+  for (const apiKey of [undefined, 'test-only-secret']) {
+    const driver = createOpenAICompatibleAgent({ baseUrl: 'http://localhost:1234/v1/', model: 'local',
+      systemPrompt: 'Play defensively.', apiKey })
+    sendPlayerMessage('How about a safety?')
+    const reply = await chooseWithAgent(frame, plan, driver, signal())
+    assert.equal(reply?.source, 'agent')
+    assert.equal(reply?.speech, 'Ready')
+    const call = calls.at(-1)!
+    assert.equal(call.url, 'http://localhost:1234/v1/chat/completions')
+    assert.equal(call.headers.get('Authorization'), apiKey ? 'Bearer ' + apiKey : null)
+    assert.equal(call.credentials, 'omit')
+    const body = await call.text()
+    assert.match(body, /Play defensively/)
+    assert.match(body, /How about a safety/)
+    assert.doesNotMatch(body, /test-only-secret/)
+  }
+  assert.equal(calls.length, 2)
 })

@@ -39,14 +39,13 @@ export function pocket(stock: Stock, a: RailEnd, b: RailEnd) {
     const lip = (s: number) => mix(jaw, crown, s)
     const skin: Array<[Point, number, number]> = [
       [lip(.08), -.04, .055], [jaw, .008, .08], [jaw, .026, .20],
-      [jaw, .033, .45], [lip(.04), .037, .72], [lip(.13), .0415, .92],
-      [lip(.34), .0448, 1.04], [crown, .0465, 1], [seat, .047, .97],
-      [roll(.54), .0468, 1.02], [roll(.67), .0464, .95], [roll(.69), .046, .65],
-      [roll(.76), .046, .68], [roll(.78), .0463, .98], [roll(.86), .0459, 1],
-      [roll(.94), .044, 1], [roll(.985), .041, .94], [edge, .037, .83],
-      [edge, .017, .69], [roll(.986), .014, .53]
+      [jaw, .032, .42], [lip(.04), .036, .68], [lip(.13), .04, .87],
+      [lip(.34), .043, .98], [crown, .0443, 1], [seat, .0446, .97],
+      [roll(.57), .0446, 1], [roll(.76), .0445, 1], [roll(.86), .0441, .96],
+      [roll(.94), .0425, .91], [roll(.985), .039, .86], [edge, .034, .8],
+      [edge, .023, .75], [roll(.986), .02, .53]
     ]
-    return { skin, roll, jaw, edge, u: t * (middle ? 2.1 : 3.6) }
+    return { skin, jaw, edge, u: t * (middle ? 2.1 : 3.6) }
   })
   stock.leather.grid(count, rows[0].skin.length - 1, (i, j) => {
     const { skin, u } = rows[i]
@@ -55,25 +54,18 @@ export function pocket(stock: Stock, a: RailEnd, b: RailEnd) {
   })
   // Fold both cut ends of the hide down over the facing and timber joint.
   for (const end of [0, count]) {
-    const fold = rows[end].skin.slice(3, 18)
+    const fold = rows[end].skin.slice(3, 16)
     stock.leather.grid(fold.length - 1, 1, (i, j) => {
       const [q, y] = fold[end === 0 ? i : fold.length - i - 1]
       return [q.x, j ? -.039 : y, q.z, i / 12, j, j ? .21 : .61]
     })
   }
-  for (let k = 0; k < count; k++) {
-    stock.maple.grid(1, 1, (i, j) => {
-      const t = j ? .745 : .71
-      const q = mix(rows[k].roll(t), rows[k + 1].roll(t), i ? .78 : .14)
-      return [q.x, .04614, q.z, i, j, .76]
-    })
-  }
   const lip: Profile = [
-    [.966, .0155, .41], [.986, .014, .64], [1, .012, 1], [1, .009, .93],
+    [.966, .022, .41], [.986, .014, .64], [1, .012, 1], [1, .009, .93],
     [.994, .008, .63], [.994, -.027, .86], [1, -.029, 1.1], [1, -.033, 1],
     [.98, -.036, .71], [.88, -.043, .51], [.53, -.053, .41], [.11, -.059, .26]
   ]
-  stock.brass.grid(count, lip.length - 1, (i, j) => {
+  stock.leather.grid(count, lip.length - 1, (i, j) => {
     const { jaw, edge, u } = rows[i]
     const [s, y, l] = lip[j]
     const q = mix(jaw, edge, s)

@@ -69,8 +69,14 @@ function overPocket(b: Body, i: number, t: number, sim: Simulation) {
   return true
 }
 
-export function bed(b: Body, t: number, sim: Simulation) {
+export function bed(b: Body, t: number, sim: Simulation, dt = 1 / 240) {
   if (!b.active) return
+  // Torsional drag continues after the centre stops. The finite contact
+  // patch damps fast spin more strongly and brings the tail to exact rest.
+  if (b.sy && b.y === b.r && !b.vy && b.pocket < 0) {
+    const loss = (.22 + .36 * Math.abs(b.sy)) * dt
+    b.sy = Math.sign(b.sy) * Math.max(0, Math.abs(b.sy) - loss)
+  }
   const ax = Math.abs(b.x), az = Math.abs(b.z)
   if (az > B - .041 && (ax < .054 || ax > A - .041 || b.pocket >= 0)) {
     const index = (b.z < 0 ? 0 : 3) + (ax < .1 ? 1 : b.x < 0 ? 0 : 2)

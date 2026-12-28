@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { glassHeight } from '../room/paint.ts'
 import { HALF_LENGTH, HALF_WIDTH, POCKETS } from '../../game/table.ts'
 
 // Keep transparent shadows on the cloth when a ball runs into a pocket.
@@ -24,11 +25,11 @@ export function ballShadows(spheres: THREE.InstancedMesh) {
       varying float height;
       void main() {
         vec4 centre = instanceMatrix[3];
-        float r = instanceMatrix[0].x;
+        float r = length(instanceMatrix[0].xyz);
         height = centre.y / r;
         local = position.xz;
         cloth = centre.xz + local * r;
-        shift = centre.xz * height / max(1.5 - centre.y, 0.5);
+        shift = centre.xz * height / max(${glassHeight} - centre.y, 0.5);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(cloth.x, 0.00028, cloth.y, 1.0);
       }
     `,
@@ -42,10 +43,11 @@ export function ballShadows(spheres: THREE.InstancedMesh) {
         // Separate narrow contact and broad cast shadows for jumping balls.
         float lift = max(height - 1.0, 0.0);
         float r2 = dot(local, local);
-        vec2 penumbra = (local - shift * 0.68) / (vec2(1.42, 1.16) + lift * vec2(0.65, 0.38));
-        float core = 0.94 * exp(-1.75 * r2 - lift * 2.5);
-        float diffuse = 0.43 * exp(-dot(penumbra, penumbra)) / (1.0 + lift * 0.6);
-        float shade = core + (1.0 - core) * diffuse;
+        vec2 penumbra = (local - shift * 0.44) / (vec2(1.36, 1.03) + lift * vec2(0.65, 0.38));
+        float core = 0.96 * exp(-4.8 * r2 - 3.8 * lift);
+        float ambient = 0.60 * exp(-1.08 * r2 - 1.7 * lift);
+        float diffuse = 0.37 * exp(-dot(penumbra, penumbra)) / (1.0 + lift * 0.6);
+        float shade = 1.0 - (1.0 - core) * (1.0 - ambient) * (1.0 - diffuse);
         shade *= smoothstep(-0.15, 0.75, height) * (1.0 - smoothstep(9.0, 16.0, r2));
         gl_FragColor = vec4(0.005, 0.022, 0.015, shade);
       }

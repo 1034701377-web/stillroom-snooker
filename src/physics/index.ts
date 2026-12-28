@@ -6,6 +6,37 @@ import { nextHit } from './sweep.ts'
 
 export { cueSpeed, initialDirection, powerForSpeed, rollingDistance, speedForDistance, SLIDE_DECEL, VERTICAL_SPIN_GAIN } from './contact.ts'
 
+export function rotationsFor(balls: readonly Ball[]) {
+  const q = new Float32Array(4 * balls.length)
+  for (const [i, b] of balls.entries()) {
+    const x = b.qx ?? 0, y = b.qy ?? 0, z = b.qz ?? 0, w = b.qw ?? 1
+    const norm = Math.hypot(x, y, z, w)
+    if (norm) q.set([x / norm, y / norm, z / norm, w / norm], i * 4)
+    else q[i * 4 + 3] = 1
+  }
+  return q
+}
+
+// Angular velocity is in world space, so delta multiplies on the left.
+// Integrate each free flight separately when an impulse divides a tick.
+function rotate(q: Float32Array, i: number, b: Body, seconds: number) {
+  const speed = Math.hypot(b.sx, b.sy, b.sz)
+  if (!speed || !seconds) return
+  const angle = speed * seconds / (2 * b.r)
+  const scale = Math.sin(angle) / speed, c = Math.cos(angle)
+  const u = b.sx * scale, v = b.sy * scale, a = b.sz * scale
+  const x = q[i], y = q[i + 1], z = q[i + 2], w = q[i + 3]
+  const X = c * x + u * w + v * z - a * y
+  const Y = c * y + v * w + a * x - u * z
+  const Z = c * z + a * w + u * y - v * x
+  const W = c * w - u * x - v * y - a * z
+  const inv = 1 / Math.hypot(X, Y, Z, W)
+  q[i] = X * inv
+  q[i + 1] = Y * inv
+  q[i + 2] = Z * inv
+  q[i + 3] = W * inv
+}
+
 const hz = 240
 const dt = 1 / hz
 
@@ -13,7 +44,9 @@ const dt = 1 / hz
  * identical dynamics, with recording optional to avoid trajectory allocation. */
 export function simulate(balls: readonly Ball[], shot: Shot, options?: { record?: boolean }): Simulation {
   const record = options?.record !== false
-  const all: Body[] = balls.map(b => ({
+  const rotation = record ? rotationsFor(balls) : undefined
+  const all: Body[] = balls.map((b, index) => ({
+    index,
     i: b.i, n: b.n, x: b.x, y: b.active ? b.y : -.15, z: b.z, r: b.r,
     active: b.active, awake: false, pocket: -1, restedAt: 0,
     vx: 0, vy: 0, vz: 0, sx: 0, sy: 0, sz: 0
@@ -33,7 +66,7 @@ export function simulate(balls: readonly Ball[], shot: Shot, options?: { record?
       xyz[3 * i + 1] = all[i].y
       xyz[3 * i + 2] = all[i].z
     }
-    sim.frames.push({ t, xyz })
+    sim.frames.push({ t, xyz, rot: rotation!.slice() })
   }
   function wake(b: Body) {
     if (b.awake) return
@@ -59,6 +92,7 @@ export function simulate(balls: readonly Ball[], shot: Shot, options?: { record?
         clearance = gap
         stroke.flight(t)
         for (const body of moving) {
+          if (rotation) rotate(rotation, 4 * (body.index ?? body.i), body, t)
           body.x += body.vx * t
           body.y += body.vy * t
           body.z += body.vz * t
@@ -87,19 +121,27 @@ export function simulate(balls: readonly Ball[], shot: Shot, options?: { record?
       }
       for (let i = moving.length - 1; i >= 0; i--) {
         const b = moving[i]
-        bed(b, end, sim)
+        bed(b, end, sim, dt)
         if (b.pocket >= 0) clearance = 0
-        if (b.active ? b.vx || b.vy || b.vz || b.sx || b.sz || b.pocket >= 0 : b.y > -.15) continue
+        if (b.active ? b.vx || b.vy || b.vz || b.sx || b.sy || b.sz || b.pocket >= 0 : b.y > -.15) continue
         b.restedAt = end
         b.awake = false
         moving.splice(i, 1)
       }
       stroke.tick(end)
       sim.duration = end
-      if ((tick + 1) % 4 === 0) sample(end)
+      // Keep the arc below a half-turn even on hard screws and breaks.
+      if (rotation && ((tick + 1) % 4 === 0 || moving.some(b =>
+        Math.hypot(b.sx, b.sy, b.sz) * (end - sim.frames.at(-1)!.t + dt) > 3 * b.r))) sample(end)
     }
   }
   sample(sim.duration)
   sim.balls = all.map(({ i, n, x, y, z, r, active }) => ({ i, n, x, y, z, r, active }))
+  if (rotation) sim.balls.forEach((b, i) => {
+    b.qx = rotation[i * 4]
+    b.qy = rotation[i * 4 + 1]
+    b.qz = rotation[i * 4 + 2]
+    b.qw = rotation[i * 4 + 3]
+  })
   return sim
 }

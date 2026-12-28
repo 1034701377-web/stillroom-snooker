@@ -12,7 +12,6 @@
 <body>
   <main id="stage" data-page="home">
     <canvas id="table" aria-label="Snooker table" tabindex="0"></canvas>
-    <div class="shade"></div>
     <div id="loading" role="status">
       <img src="/mark.svg" width="54" height="54" alt="">
       <div>Stillroom</div>
@@ -21,40 +20,50 @@
     <section id="home" hidden>
       <div class="home-tools">
         <button data-do="audio" class="icon" aria-label="Mute sound"></button>
+        <button data-do="settings" data-icon="settings" class="icon" aria-label="Settings"></button>
+        <button data-do="controls" data-icon="controls" class="icon" aria-label="Controls"></button>
         <button data-do="fullscreen" class="icon" aria-label="Full screen"></button>
       </div>
-      <div class="lobby">
-        <header>
-          <h1>Stillroom</h1>
-          <div class="brand"><b></b>SNOOKER<b></b></div>
-        </header>
-        <nav id="menu" aria-label="Play"></nav>
-      </div>
-      <footer>
-        <button data-do="controls" data-icon="controls">Controls</button>
-        <button data-do="settings" data-icon="settings">Settings</button>
-        <button data-do="about" class="about">About</button>
-      </footer>
+      <nav id="menu" aria-label="Play">
+        <button data-do="single">Single Play</button>
+        <button data-do="duo">Duo Play</button>
+        <button data-do="practice">Practice</button>
+        <button data-do="private">Private Room</button>
+        <button data-do="about">About</button>
+      </nav>
+      <button id="record" data-do="record">Record shots <i></i><span></span></button>
     </section>
     <section id="game" hidden>
-      <button id="pause" data-do="menu" data-icon="menu" aria-label="Game menu" class="icon"></button>
-      <div id="score-panel">
-        <div id="scores"></div>
-        <div class="indicators">
-          <div id="ball-on"></div>
-          <div id="rule-banner" role="status" hidden></div>
+      <button id="pause" data-do="menu" data-icon="pause" aria-label="Pause" class="icon"></button>
+      <div id="scores"></div>
+      <div id="rule-banner" class="rule-banner" role="status" hidden></div>
+      <div id="turn" role="status" hidden></div>
+      <div id="foul" class="message-box" role="status" hidden></div>
+      <div id="placement" hidden><b>Place cue ball</b> · <span>Click in the “D” area to place. Press Esc to cancel.</span><span>Tap inside the D</span></div>
+      <div id="readout" hidden></div>
+      <div id="reticle" hidden><i></i></div>
+      <div id="table-tools">
+        <section id="more" hidden></section>
+        <div id="desk" hidden></div>
+        <div class="actions">
+          <button data-do="retry">Retry Shot</button>
+          <button data-do="edit" data-icon="edit">Edit</button>
+          <button data-do="nominate">Nominate</button>
+          <button data-do="more" aria-label="Table options" aria-expanded="false">•••</button>
         </div>
       </div>
-      <div class="camera">
-        <button data-do="view" class="icon" aria-label="Change camera"></button>
-        <button data-do="guides" data-icon="guide" class="icon" aria-label="Aiming guide"></button>
-      </div>
-      <div id="practice-tools" hidden>
-        <button data-do="retry" data-icon="retry">Retry Shot</button>
-        <button data-do="edit" data-icon="edit">Edit</button>
-      </div>
-      <div id="desk" hidden></div>
       <div id="editor" hidden></div>
+      <aside id="chat" hidden>
+        <button data-do="chat" aria-expanded="false">Chat</button>
+        <div id="conversation" hidden>
+          <div id="messages" role="log"></div>
+          <form id="send"><input id="words" maxlength="280" placeholder="Message for next turn" aria-label="Your message" autocomplete="off"><button>Send</button></form>
+        </div>
+      </aside>
+      <div id="shortcuts"></div>
+      <div id="stances">
+        <button data-do="table">Stand</button><button data-do="cue">Aim</button><button data-do="top">Top</button>
+      </div>
       <div id="dock" hidden>
         <div id="spin-panel" hidden>
           <div class="cap">Cue ball</div>
@@ -69,10 +78,6 @@
           </div>
         </div>
         <button data-do="spin" aria-label="Spin and elevation"><span id="cue-dot"><i></i></span></button>
-        <div id="trim">
-          <button data-do="left" data-icon="left" class="icon" aria-label="Aim left"></button>
-          <button data-do="right" data-icon="right" class="icon" aria-label="Aim right"></button>
-        </div>
         <div class="power">
           <label for="power">Power <output id="strength">50%</output></label>
           <input id="power" aria-label="Stroke power" type="range" min="1" max="100" step="0.1" value="50">

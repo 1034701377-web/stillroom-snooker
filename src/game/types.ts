@@ -8,6 +8,11 @@ export interface Ball extends Point {
   y: number
   r: number
   active: boolean
+  /** World-space orientation retained between recorded strokes. Defaults to identity. */
+  qx?: number
+  qy?: number
+  qz?: number
+  qw?: number
 }
 export interface Shot {
   direction: Point
@@ -31,6 +36,8 @@ export interface Sample {
   t: number
   /** x, y, z for each ball in order, with y below -0.1 after leaving the table. */
   xyz: Float32Array
+  /** Unit quaternions in rack order, xyzw. Absent on legacy recordings. */
+  rot?: Float32Array
 }
 export interface Simulation {
   balls: Ball[]

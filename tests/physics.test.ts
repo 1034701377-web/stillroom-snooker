@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, RADIUS as R, rack } from '../src/game/table.ts'
 import type { Ball, Shot } from '../src/game/types.ts'
+import { cushion, type Body } from '../src/physics/contact.ts'
+import { bed } from '../src/physics/bed.ts'
+import { Replay } from '../src/game/replay.ts'
+import { newFrame } from '../src/rules/index.ts'
 import { cushionPaths, railDistance } from '../src/physics/geometry.ts'
 import { cueSpeed, initialDirection, powerForSpeed, rollingDistance, simulate, speedForDistance, SLIDE_DECEL } from '../src/physics/index.ts'
 
@@ -54,12 +58,11 @@ test('running side changes the rebound and the reflected stroke is symmetric', (
     const s = simulate([ball(0, 1.3)], stroke(powerForSpeed(1.05), 1, 0, { side }))
     assert.equal(s.events[0].kind, 'cushion')
     const end = s.balls[0]
-    // A strong running side spends more of this rebound on lateral travel.
-    // The no-side ball rolls past its starting point; the others stop short.
-    assert.ok(A - R - end.x > .40)
+    // On a softer cushion this stroke finishes short of the starting line.
+    assert.ok(A - R - end.x > .35 && end.x > 1.3)
     return end
   })
-  assert.ok(ends[1].x < 1.3 && ends[2].x > 1.3)
+  assert.ok(ends[1].x < ends[2].x)
   assert.equal(ends[1].z, 0)
   assert.ok(ends[2].z > .12)
   assert.ok(Math.abs(ends[0].z + ends[2].z) < 1e-7)
@@ -114,7 +117,9 @@ test('small weight changes at the side-pocket lip separate a hanger from a drop'
   assert.ok(short.balls[0].active && short.balls[0].z > .87)
   assert.deepEqual(over.potted, [0])
   assert.ok(over.duration > short.duration)
-  const wide = simulate([ball(0, .04, .55)], stroke(powerForSpeed(.9), 0, 1))
+  const rattle = simulate([ball(0, .04, .55)], stroke(powerForSpeed(.9), 0, 1))
+  assert.deepEqual(rattle.events.map(e => e.kind), ['cushion', 'cushion', 'pot'])
+  const wide = simulate([ball(0, .043, .55)], stroke(powerForSpeed(.9), 0, 1))
   assert.equal(wide.events[0].kind, 'cushion')
   assert.ok(wide.balls[0].active && wide.balls[0].z < B - R)
 })
@@ -185,7 +190,8 @@ test('a full-power break is repeatable with or without frames and leaves no over
   const shot = stroke(1, 2.09, -.09, { elevation: .035 })
   const s = simulate(layout, shot)
   assert.deepEqual(layout, rack())
-  assert.deepEqual(simulate(layout, shot, { record: false }), { ...s, frames: [] })
+  const trial = simulate(layout, shot, { record: false })
+  assert.deepEqual(trial, { ...s, frames: [], balls: s.balls.map(({ qx, qy, qz, qw, ...b }) => b) })
   assert.ok(s.events.length > 10 && s.duration < 20)
   assert.equal(s.frames[0].t, 0)
   assert.equal(s.frames.at(-1)?.t, s.duration)
@@ -198,4 +204,78 @@ test('a full-power break is repeatable with or without frames and leaves no over
       if (b.active && b.i > a.i) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= 2 * R - 1e-6)
     }
   }
+})
+
+function body(): Body {
+  return { ...ball(0), vx: 0, vy: 0, vz: 0, sx: 0, sy: 0, sz: 0,
+    pocket: -1, awake: true, restedAt: 0 }
+}
+
+test('normal restitution softens with impact and a spinning contact widens or checks the rebound', () => {
+  const ratios = [.1, 1, 3, 8].map(speed => {
+    const b = { ...body(), vx: speed }
+    cushion(b, -1, 0)
+    return -b.vx / speed
+  })
+  assert.ok(ratios.every((e, i) => e >= .78 && e <= .86 && (!i || e < ratios[i - 1])))
+  const [check, plain, running] = [-1.6, 0, 1.6].map(sy => {
+    const b = { ...body(), vx: 2, vz: .8, sy }
+    cushion(b, -1, 0)
+    return b
+  })
+  assert.ok(check.vz < plain.vz && plain.vz < .8 && running.vz > .8)
+  assert.ok(check.vx === running.vx && running.sy < 1.6 && check.sy > -1.6)
+  for (const sz of [-2, 2]) {
+    const b = { ...body(), vx: 2, sz }
+    cushion(b, -1, 0)
+    assert.ok(b.sz * sz > 0 && Math.abs(b.sz) < 2)
+  }
+})
+
+test('cloth damps a pure spinner without translating it, including the last fraction of a tick', () => {
+  const b = { ...body(), sy: -.1 }
+  const sim = simulate([ball(0)], stroke(0))
+  bed(b, 1 / 240, sim)
+  assert.ok(b.sy > -.1 && b.sy < 0)
+  for (let i = 2; i <= 240; i++) bed(b, i / 240, sim)
+  assert.equal(Math.abs(b.sy), 0)
+  assert.equal(b.x, 0)
+  assert.equal(b.z, 0)
+})
+
+test('world-space rolling, draw and side use the correct quaternion axes and preserve orientation at rest', () => {
+  for (const sign of [-1, 1]) {
+    const spin = simulate([ball(0)], stroke(.3, 1, 0, { side: sign }))
+    assert.ok(spin.frames[1].rot![1] * sign > 0)
+    const alongX = simulate([ball(0)], stroke(.3, 1, 0, { vertical: sign }))
+    const alongZ = simulate([ball(0)], stroke(.3, 0, 1, { vertical: sign }))
+    assert.ok(alongX.frames[1].rot![2] * sign < 0)
+    assert.ok(alongZ.frames[1].rot![0] * sign > 0)
+    for (const f of spin.frames) {
+      assert.equal(f.rot?.length, 4)
+      assert.ok(Math.abs(Math.hypot(...f.rot!) - 1) < 1e-6)
+    }
+    const next = simulate(spin.balls, stroke(0))
+    assert.deepEqual(next.frames[0].rot, spin.frames.at(-1)!.rot)
+  }
+})
+
+test('replay follows the short quaternion arc, can seek back, and reads legacy samples', () => {
+  const before = newFrame()
+  before.balls = [ball(0)]
+  const shot = stroke(.4, 1, 0, { vertical: 1 })
+  const sim = simulate(before.balls, shot)
+  const a = sim.frames[0], b = sim.frames[1]
+  const replay = new Replay({ before, after: before, shot, sim, elapsed: 0 })
+  assert.deepEqual([...replay.rotations], [0, 0, 0, 1])
+  b.rot = b.rot!.map(x => -x)
+  replay.at(sim.duration, () => {})
+  replay.at(b.t / 2, () => {})
+  assert.ok(Math.abs(Math.hypot(...replay.rotations) - 1) < 1e-6)
+  assert.ok(Math.abs(replay.rotations[2] + Math.sin(Math.acos(-b.rot[3]) / 2)) < 1e-6)
+  assert.ok(Math.abs(replay.balls[0].x - (a.xyz[0] + b.xyz[0]) / 2) < 1e-7)
+  for (const f of sim.frames) delete f.rot
+  const legacy = new Replay({ before, after: before, shot, sim, elapsed: 0 })
+  legacy.at(b.t, () => {})
+  assert.deepEqual([...legacy.rotations], [0, 0, 0, 1])
 })

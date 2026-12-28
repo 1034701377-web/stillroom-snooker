@@ -96,20 +96,58 @@ function texture(w: number, h: number, draw: (x: number, y: number, noise: () =>
   return map
 }
 
-// A short sheared pile. The fibres run down the table, independent of the
-// cutting direction of each separate strip on the cushions.
-export function wool() {
-  let fibre = 0
-  return texture(384, 288, (x, y, noise) => {
-    fibre = .66 * fibre + 58 * noise()
-    return 217 + fibre + 35 * noise() + 4 * Math.sin((x + y * 3) * Math.PI / 4)
-  })
+// Central differences wrap around the tile. Sample the same height field
+// for normal and roughness so the tips of the fibres catch a softer light.
+function relief(map: DataTexture, gain: number) {
+  const { width: w, height: h, data } = map.image
+  const at = (x: number, y: number) => data[4 * (((y + h) % h) * w + (x + w) % w)]
+  const normals = texture(w, h, () => 0)
+  const pixels = normals.image.data
+  for (let y = 0, k = 0; y < h; ++y) {
+    for (let x = 0; x < w; ++x, k += 4) {
+      const dx = (at(x - 1, y) - at(x + 1, y)) * gain
+      const dy = (at(x, y - 1) - at(x, y + 1)) * gain
+      const scale = 127 / Math.sqrt(1 + dx * dx + dy * dy)
+      pixels[k] = 128 + scale * dx
+      pixels[k + 1] = 128 + scale * dy
+      pixels[k + 2] = 128 + scale
+    }
+  }
+  return normals
 }
 
-export function hide() {
-  return texture(128, 128, (x, y, noise) => {
-    return 225 + noise() * 38 + 6 * Math.cos(x + .5 * Math.sin(y)) * Math.sin(y * 1.1)
+export function wool() {
+  const w = 768, h = 576
+  const seeds = texture(w, h, (_x, _y, noise) => 128 + noise() * 254).image.data
+  const map = texture(w, h, (x, y) => {
+    let fibre = 0
+    for (let i = 0; i < 6; i++) fibre += seeds[4 * (y * w + (x + i) % w)] - 128
+    const twill = Math.sin((x + 3 * y) * TAU / 12) * Math.cos(y * TAU / 8)
+    return 210 + .122 * fibre + twill * 17 + .21 * (seeds[4 * (y * w + x)] - 128)
   })
+  const roughnessMap = texture(w, h, (x, y) => 240 - .38 * (map.image.data[4 * (y * w + x)] - 210))
+  return { map, normalMap: relief(map, .0038), roughnessMap, roughness: .97 }
+}
+
+// Irregular embossed cells in the hide. The nearest two seeds determine
+// the crease width across each boundary, including the repeat seam.
+export function hide() {
+  const cells = 32
+  const seeds = texture(cells * 2, cells, (_x, _y, noise) => 128 + 205 * noise()).image.data
+  const height = texture(256, 256, (x, y, noise) => {
+    const u = x / 8, v = y / 8
+    let first = 9, second = 9
+    for (let i = Math.floor(u) - 1; i <= Math.floor(u) + 1; i++) {
+      for (let j = Math.floor(v) - 1; j <= Math.floor(v) + 1; j++) {
+        const k = 8 * (((j + cells) % cells) * cells + (i + cells) % cells)
+        const d = (u - i - seeds[k] / 255) ** 2 + (v - j - seeds[k + 4] / 255) ** 2
+        if (d < first) { second = first; first = d }
+        else second = Math.min(d, second)
+      }
+    }
+    return 218 - 97 * Math.exp((first - second) * 8) + noise() * 25
+  })
+  return relief(height, .0044)
 }
 
 export function brushed() {
@@ -133,7 +171,8 @@ export function walnut() {
     const curl = sin(depth * 5 + sin(4 * u)) + .6 * cos(u + 3 * v)
     if (noise() > .34) pore = noise() ** 3 * 69
     return curl * 7 + ring * 9 + sin(2 * wave) * 3 + sin(5 * wave) * 2.5 + pore + noise() * 6
-  }, [70, 34, 21], [1, .74, .51])
+  }, [67, 29, 16], [1, .59, .37])
   map.colorSpace = SRGBColorSpace
-  return map
+  const roughnessMap = texture(768, 256, (x, y) => 204 - (map.image.data[4 * (y * 768 + x)] - 67))
+  return { map, roughnessMap, bumpMap: roughnessMap, bumpScale: .00022 }
 }

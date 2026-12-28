@@ -1,7 +1,7 @@
 import type { Frame, Response, Statistics } from '../src/game/frame.ts'
 import { RADIUS } from '../src/game/table.ts'
 import { validateShot } from '../src/rules/index.ts'
-import { TOKEN, type Action } from '../src/net/protocol.ts'
+import { TOKEN, type Action, type Aim } from '../src/net/protocol.ts'
 
 const responses: Response[] = [
   'play-on', 'play-again', 'replace', 'call-miss', 'no-miss', 'award-free', 'no-free', 'take', 'pass'
@@ -22,6 +22,9 @@ export function validFrame(f: Frame, nested = false): boolean {
   return !!f && (f.player === 0 || f.player === 1) && Number.isSafeInteger(f.seed)
     && Array.isArray(f.balls) && f.balls.length === 22 && f.balls.every((b, i) =>
       b && b.i === i && b.n === (i > 15 ? i - 14 : i ? 1 : 0)
+      && (b.qx === undefined && b.qy === undefined && b.qz === undefined && b.qw === undefined ||
+        [b.qx, b.qy, b.qz, b.qw].every(Number.isFinite) &&
+        Math.abs(Math.hypot(b.qx!, b.qy!, b.qz!, b.qw!) - 1) < .0001)
       && b.r === RADIUS && typeof b.active === 'boolean'
       && bounded(b.x, 10) && bounded(b.z, 10) && bounded(b.y, 10))
     && Array.isArray(f.scores) && f.scores.length === 2 && f.scores.every(count)
@@ -40,6 +43,13 @@ export function validFrame(f: Frame, nested = false): boolean {
       && (f.last.pendingMiss === undefined || ['full', 'thin', 'review'].includes(f.last.pendingMiss))))
     && Array.isArray(f.actions) && f.actions.length <= responses.length && f.actions.every(a => responses.includes(a))
     && (f.previous === undefined || (!nested && validFrame(f.previous, true)))
+}
+
+export function validAim(a: Aim): boolean {
+  const { direction: d, power, side, vertical, elevation } = a
+  return count(a.seq) && !!d && bounded(d.x, 10) && bounded(d.z, 10) && Math.hypot(d.x, d.z) > 1e-9
+    && bounded(power, 1) && power >= 0 && bounded(side, 1) && bounded(vertical, 1)
+    && bounded(elevation, Math.PI / 2) && elevation >= 0 && elevation < Math.PI / 2
 }
 
 /** Friends score their own shots. The room controls seats, ordering and the starting position. */

@@ -9,30 +9,29 @@ interface Motion {
 }
 
 export interface Body extends Ball, Motion {
+  index?: number
   pocket: number
   awake: boolean
   restedAt: number
 }
 
 export const G = 9.81
-export const SLIDE_DECEL = 2.83
+export const SLIDE_DECEL = 2.85
 /** Ratio R*omega/speed at maximum follow. The cue tip's geometric reach
  * exceeds the effective lever once tip compression and slip are included. */
 export const VERTICAL_SPIN_GAIN = 1
 const roll = .105
 const drag = .172
-const spinDrag = .22
-const clamp = (x: number, limit: number) => Math.min(limit, Math.max(-limit, x))
 
 /** Progressive stroke response with finer control around pocket weight. */
 export function cueSpeed(power: number) {
   const p = Math.min(1, Math.max(0, power))
-  return p * (4 + 5 * p)
+  return p * (4.1 + 4.9 * p)
 }
 
 export function powerForSpeed(speed: number) {
   const v = Math.max(0, Math.min(9, speed))
-  return 2 * v / (4 + Math.sqrt(16 + 20 * v))
+  return 2 * v / (4.1 + Math.sqrt(4.1 ** 2 + 19.6 * v))
 }
 
 /** Travel in natural roll under dv/dt = -roll - drag*v. */
@@ -71,7 +70,6 @@ export function kick(b: Body, dt: number) {
     b.vy -= G * dt
     return
   }
-  if (b.sy !== 0) b.sy -= clamp(b.sy, spinDrag * dt)
   const sliding = slip(b, SLIDE_DECEL * dt)
   if (sliding >= SLIDE_DECEL * dt) return
   const speed = Math.sqrt(b.vx * b.vx + b.vz * b.vz)
@@ -105,7 +103,7 @@ function launch(b: Motion, shot: Shot) {
   const sideSpin = speed * shot.side * scale
   // Squirt is opposite to tip offset. With an elevated cue, the horizontal
   // spin component subsequently curves the path back across the initial line.
-  const squirt = side * .14
+  const squirt = side * .06
   const v = speed * c / Math.sqrt(1 + squirt * squirt)
   b.vx = v * (x + squirt * z)
   b.vz = v * (z - squirt * x)
@@ -140,9 +138,6 @@ export function strike(b: Body, shot: Shot) {
 /** The normal impulse transfers momentum. Tangential friction couples the
  * two spins; its effective inverse mass is 1 + 1 + 5/2 + 5/2. */
 export function collide(a: Body, b: Body, at: number, impulse?: number) {
-  // A stopped ball can still be spinning when hit again. Decay its side
-  // lazily, so a pure spinner need not extend the shot or the active set.
-  if (!b.awake && b.sy) b.sy -= clamp(b.sy, spinDrag * (at - b.restedAt))
   const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z
   const distance = Math.sqrt(x * x + y * y + z * z)
   const nx = x / distance, ny = y / distance, nz = z / distance
@@ -218,24 +213,27 @@ export function splitHit(a: Body, b: Body, all: Body[], at: number) {
 
 export function cushion(b: Body, nx: number, nz: number) {
   const speed = -(b.vx * nx + b.vz * nz)
-  // Empirical sharing of the rail's friction impulse. More of the contact
-  // goes into a sideways skid when the equator is spinning quickly.
-  const side = Math.min(1, Math.abs(b.sy) / Math.hypot(b.vx, b.vy, b.vz))
-  const restitution = .974 - .026 * speed / (1 + speed)
+  if (speed <= 0) return 0
+  // A firm impact compresses more rubber and loses more normal velocity.
+  const restitution = .86 - .08 * speed / (1.5 + speed)
   const normal = speed * (1 + restitution)
   // The rail nose is above centre. Project the contact patch's slip onto
   // the rail, including running side and the tilted horizontal spin axis.
-  const h = .33, l = Math.sqrt(1 - h * h)
+  const h = .34, l = Math.sqrt(1 - h * h)
   const travel = -b.vx * nz + b.vz * nx
   const spinNormal = b.sx * nx + b.sz * nz
-  const tangential = clamp(-(travel + h * spinNormal + l * b.sy) / 3.5, .17 * normal)
+  const spinAlong = -b.sx * nz + b.sz * nx
+  // Horizontal and vertical slip share one Coulomb friction budget. The
+  // slate constrains vertical motion, leaving a torque about the rail.
+  const slipT = travel + h * spinNormal + l * b.sy
+  const slipY = b.vy - l * spinAlong
+  const friction = .19 * normal
+  const scale = Math.min(1 / 3.5, friction / (Math.hypot(slipT, slipY) || 1))
+  const tangential = -slipT * scale
   b.vx += normal * nx - tangential * nz
   b.vz += normal * nz + tangential * nx
   b.sy += 2.5 * l * tangential
-  // Vertical slip is damped by compression against the cloth. Cap the
-  // torque for glancing hits to preserve follow and screw along the rail.
-  const spinAlong = -b.sx * nz + b.sz * nx
-  const turn = clamp(-(.62 - .28 * side) * spinAlong, 2.5 * h * normal)
+  const turn = 2.5 * l * slipY * scale
   b.sx += 2.5 * h * tangential * nx - turn * nz
   b.sz += 2.5 * h * tangential * nz + turn * nx
   if (b.y > b.r) b.vy -= Math.min(speed * .12, .18)

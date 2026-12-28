@@ -10,11 +10,18 @@ export interface Pose {
   azimuth: number
   tilt: number
   zoom: number
+  follow?: Point
+  peek?: number
+  anchor?: Point
 }
 export interface Picture {
   pose: Pose
   balls: readonly Ball[]
   shot: Shot | null
+  /** World-space xyzw quaternions in stable rack order, including potted balls. */
+  rotations?: Float32Array
+  cueDots?: boolean
+  showPower3D?: boolean
   pullback: number
   guides: boolean
   movingCue: boolean
@@ -22,7 +29,7 @@ export interface Picture {
 }
 export interface View {
   threeD: boolean
-  draw(picture: Picture): void
+  draw(picture: Picture, now: number): boolean | void
   resize(): void
   project(p: Point, height?: number): { x: number; y: number }
   point(x: number, y: number, height?: number): Point | null
