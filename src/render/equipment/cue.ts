@@ -7,7 +7,7 @@ const length = 1.455
 const tipCurve = 0.0095
 
 function timber() {
-  const material = new THREE.MeshPhysicalMaterial({ roughness: .32, clearcoat: .92, clearcoatRoughness: .21 })
+  const material = new THREE.MeshPhysicalMaterial({ roughness: .16, clearcoat: .96, clearcoatRoughness: .12 })
   material.onBeforeCompile = shader => {
     shader.vertexShader = `varying vec3 wood;
       ${shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nwood = position;')}`
@@ -25,7 +25,7 @@ function timber() {
         float a = atan(radial.x, -radial.y);
         float grain = sin(59.0*a + 0.9*sin(10.0*t)) * sin(23.0*a - t*21.0);
         grain *= 1.0 - smoothstep(0.014, 0.090, fwidth(a));
-        vec3 rosewood = mix(vec3(.112, .033, .013), vec3(.039, .009, .004), .61*late);
+        vec3 rosewood = mix(vec3(.066, .017, .007), vec3(.021, .004, .002), .61*late);
         rosewood *= 1.0 + grain*0.14 + sin(6.283*growth) * 0.055 * (1.0 - smoothstep(0.1, 0.4, blur));
 
         // Four hand-spliced points with a fine maple veneer and rosewood border.
@@ -35,6 +35,14 @@ function timber() {
         vec3 butt = mix(vec3(0.154, 0.031, 0.010), vec3(0.81, 0.55, 0.25), smoothstep(0.018-edge, 0.018+edge, seam));
         butt = mix(butt, ebony, smoothstep(0.025-edge, 0.025+edge, seam));
         diffuseColor.rgb = mix(rosewood, butt, smoothstep(-edge, edge, seam));
+      `)
+      .replace('#include <opaque_fragment>', `
+        // The long diffuser forms a narrow line in the curved lacquer.
+        vec3 reflection = inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix);
+        float stripe = abs(wood.x / length(wood.xz) - .21);
+        float spine = (1. - smoothstep(.018, .12, stripe)) * smoothstep(.04, .28, reflection.y);
+        outgoingLight += vec3(.25, .22, .18) * spine * spine;
+        #include <opaque_fragment>
       `)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.23, smoothstep(0.0, 0.04, seam));')
   }
@@ -57,16 +65,15 @@ export function createCue() {
   }
   const brass = new THREE.MeshStandardMaterial({ color: 0xc59653, metalness: 0.70, roughness: 0.25 })
   const leather = new THREE.MeshStandardMaterial({ color: 0x201d21, roughness: 0.76 })
-  turn('Blue chalk', new THREE.MeshStandardMaterial({ color: 0x458fcd, roughness: 0.88 }), [
+  turn('Blue chalk', new THREE.MeshStandardMaterial({ color: 0x386287, roughness: 0.88 }), [
     [0, 0], [1, 0.053], [2, 0.213], [3, 0.486], [4, 0.883], [4.42, 1.09], [4.57, 1.28], [4.61, 1.71]
   ])
   turn('Pressed leather', leather, [[4.61, 1.71], [4.65, 2.6], [4.65, 4.4]])
-  turn('Brass ferrule', brass, [[4.65, 4.4], [4.71, 4.56], [4.72, 6.3], [4.71, 6.5]])
-  turn('Ivory ferrule', new THREE.MeshStandardMaterial({ color: 0xf3e5c5, roughness: .29 }), [
-    [4.71, 6.5], [4.72, 12.8], [4.68, 13]
+  turn('Ivory ferrule', new THREE.MeshStandardMaterial({ color: 0xf3e5c5, roughness: .24 }), [
+    [4.65, 4.4], [4.72, 4.55], [4.72, 16.2], [4.68, 16.4]
   ])
   turn('Rosewood and ebony', timber(), [
-    [4.68, 13], [4.81, 110], [5.21, 330], [6.33, 600], [8.87, 857],
+    [4.68, 16.4], [4.81, 110], [5.21, 330], [6.33, 600], [8.87, 857],
     [11.7, 1050], [13.1, 1200], [14.34, 1370], [14.5, 1446]
   ])
   turn('Joint', brass, [[11.90, 1078], [12.06, 1078.4], [12.1, 1081.6], [11.94, 1082]])
@@ -92,18 +99,18 @@ export function createCue() {
       uniform vec3 cyan;
       varying vec2 st;
       void main() {
-        float edge = abs(st.x - .38);
-        float aa = max(.012, .55 * fwidth(st.x));
-        float track = 1. - smoothstep(.28 - aa, .28 + aa, edge);
+        // The plane includes the glow. The actual filament is 2.3 mm wide.
+        float x = abs(st.x - .5) * .010;
+        float aa = max(.00006, .55 * fwidth(x));
+        float track = 1. - smoothstep(.00068 - aa, .00068 + aa, x);
+        float core = 1. - smoothstep(.00115 - aa, .00115 + aa, x);
         float feather = max(.001, .55 * fwidth(st.y));
         float ink = 1. - smoothstep(power - feather, power + feather, st.y);
-        float stepDist = abs(fract(st.y * 10. + .5) - .5) * .1;
-        float tick = 1. - smoothstep(.004 - feather, .004 + feather, stepDist);
-        tick *= smoothstep(.69 - aa, .69 + aa, st.x);
-        float glow = exp(-12. * edge * edge) * ink;
-        vec3 colour = mix(vec3(.82, .87, .91), cyan, ink);
-        float alpha = max(track * (.33 + .65 * ink), .35 * glow);
-        gl_FragColor = vec4(mix(colour, vec3(.90,.96,1.), tick), max(alpha, .86 * tick));
+        float tip = smoothstep(power - .052, power, st.y);
+        float glow = .30 * exp(-x * x / .000006);
+        vec3 activeInk = mix(cyan, vec3(.85,.97,1.), tip);
+        gl_FragColor = vec4(mix(vec3(.75,.82,.87), activeInk, ink),
+                            mix(.22 * track, max(core, glow), ink));
         #include <colorspace_fragment>
       }`
   }))
@@ -133,21 +140,23 @@ export function createCue() {
     strip.visible = showPower
     if (showPower) {
       power.value = shot.power
-      let start = .065, span = .54, width = .022
-      const offset = .031 + Math.max(0, -lateral)
+      // At neutral spin the filament begins level with the white. Pull its
+      // start back when the shaft moves left, clearing the ball silhouette.
+      const offset = .032
+      const gap = Math.sqrt(Math.max(0, (ball.r + .004) ** 2 - (offset + lateral) ** 2))
+      const start = gap - axial - pullback
+      let span = .34
       if (vp) {
         // Intersect the shaft with the lower screen margin in clip space.
         // Keep the scale steady when pulling back or applying screw.
         base.copy(cue.position).addScaledVector(right, offset).addScaledVector(back, -pullback)
         origin.set(base.x, base.y, base.z, 1).applyMatrix4(vp)
         axis.set(back.x, back.y, back.z, 0).applyMatrix4(vp)
-        const visible = (origin.y + .88 * origin.w) / Math.max(.01, -axis.y - .88 * axis.w)
-        start = .032 - pullback
-        span = Math.max(.024, Math.min(.42, visible - .032))
-        width = Math.min(.016, .032 * origin.w)
+        const visible = (origin.y + .91 * origin.w) / Math.max(.01, -axis.y - .91 * axis.w)
+        span = Math.max(.024, Math.min(span, visible - (gap - axial)))
       }
       strip.position.set(offset, start + span / 2, -.001)
-      strip.scale.set(width, span, 1)
+      strip.scale.set(.010, span, 1)
     }
     shadow.position.set(cue.position.x, 0.00029, cue.position.z)
     shadow.rotation.y = Math.atan2(back.x, back.z)

@@ -13,6 +13,17 @@ export async function openTable(canvas: HTMLCanvasElement): Promise<View> {
   return createScene(canvas, context)
 }
 
+// Integral of a smoothstep velocity ramp after the 80 ms tap window.
+// Subtract two samples to get the same turn on a fast or a slow display.
+export function heldTurn(seconds: number, crouched: boolean, fine: boolean) {
+  const t = Math.max(0, seconds - .08)
+  if (fine) return .007 * t
+  const start = crouched ? .028 : .28, max = crouched ? .38 : 1.35
+  const u = Math.min(1, t / .55)
+  const ramp = .55 * u ** 3 * (1 - u / 2) + Math.max(0, t - .55)
+  return start * t + (max - start) * ramp
+}
+
 /** One draw per visible change. The idle table and menus never poll the renderer. */
 export class Director {
   mode: CameraMode = 'home'

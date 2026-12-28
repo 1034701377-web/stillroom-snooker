@@ -1,6 +1,6 @@
 import {
   BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter,
-  LinearMipmapLinearFilter, Mesh, RepeatWrapping, SRGBColorSpace
+  LinearMipmapLinearFilter, Mesh, RepeatWrapping, SRGBColorSpace, Vector2
 } from 'three'
 import type { Group, Material } from 'three'
 import type { Point } from '../../game/types.ts'
@@ -117,7 +117,7 @@ function relief(map: DataTexture, gain: number) {
 }
 
 export function wool() {
-  const w = 768, h = 576
+  const w = 384, h = 192
   const seeds = texture(w, h, (_x, _y, noise) => 128 + noise() * 254).image.data
   // Tease the pile along the length of the cloth, with a finer cross-grain
   // beneath it. Vary the direction slightly from tuft to tuft.
@@ -126,15 +126,15 @@ export function wool() {
     const bias = at(x - x % 8, y - y % 4) / 320
     let strand = 0
     for (let i = -3; i <= 3; i++) strand += at(x + i, y + Math.round(i * bias))
-    const weave = Math.sin((x + 3 * y) * TAU / 12 + .004 * strand) * Math.cos(y * TAU / 8)
-    return 128 + .14 * strand + .24 * at(x, y) + 17 * weave
+    const weave = Math.sin((x + 2 * y) * TAU / 8 + .002 * strand) * Math.cos(y * TAU / 4)
+    return 128 + .085 * strand + .065 * at(x, y) + 22 * weave
   })
   const map = texture(w, h, (x, y) => 199 + .6 * (pile.image.data[4 * (y * w + x)] - 128))
   const roughnessMap = texture(w, h, (x, y) => 238 - .32 * (map.image.data[4 * (y * w + x)] - 199))
   // Without vertex tangents Three builds the cotangent frame from dFdx/dFdy.
   const normalMap = relief(pile, .0078)
   normalMap.anisotropy = map.anisotropy = 8
-  return { map, normalMap, roughnessMap, roughness: .98 }
+  return { map, normalMap, normalScale: new Vector2(.6, .6), roughnessMap, roughness: .98 }
 }
 
 // Irregular embossed cells in the hide. The nearest two seeds determine

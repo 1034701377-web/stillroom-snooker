@@ -1,10 +1,11 @@
 import * as THREE from 'three'
-import { clamp, guide } from '../game/aim.ts'
+import { clamp, contactOpacity, guide } from '../game/aim.ts'
 import { initialDirection } from '../physics/contact.ts'
 import { HALF_LENGTH, HALF_WIDTH, RADIUS as R } from '../game/table.ts'
 import type { Point } from '../game/types.ts'
 import type { Picture, Pose, View } from './view.ts'
 import { createEquipment } from './equipment.ts'
+import { keyHeight } from './table/bed.ts'
 import { createTable } from './table.ts'
 import { createRoom, environment } from './room.ts'
 import { glassHeight } from './room/paint.ts'
@@ -17,10 +18,13 @@ function sight() {
     const t = 2 * Math.PI * i / sides
     return [Math.cos(t), Math.sin(t)]
   })
-  const capacity = sides * 4 + 9
+  const capacity = sides * 4 + 24
+  const reach = { value: 0 }
   const pos = new THREE.BufferAttribute(new Float32Array(capacity * 12), 3).setUsage(THREE.DynamicDrawUsage)
   const rgba = new THREE.BufferAttribute(new Float32Array(capacity * 16), 4).setUsage(THREE.DynamicDrawUsage)
+  const style = new THREE.BufferAttribute(new Uint8Array(capacity * 4), 1).setUsage(THREE.DynamicDrawUsage)
   const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('style', style)
   geometry.setAttribute('position', pos)
   geometry.setAttribute('color', rgba)
   geometry.setIndex(Array.from({ length: capacity }, (_, i) => {
@@ -28,33 +32,40 @@ function sight() {
     return [j, j + 1, j + 2, j, j + 2, j + 3]
   }).flat())
   const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
-    vertexColors: true, transparent: true, depthWrite: false,
+    vertexColors: true, transparent: true, depthWrite: false, uniforms: { reach },
     vertexShader: `
+      attribute float style;
       varying vec4 ink;
-      varying float across;
-      flat varying int corridor;
+      varying float across, along;
+      flat varying int kind;
       void main() {
         int corner = gl_VertexID % 4;
         across = (corner == 0 || corner == 3) ? -1.0 : 1.0;
-        // Negative alpha tags the corridor without an extra vertex attribute.
-        corridor = color.a < 0. ? 1 : 0;
+        along = corner < 2 ? 0. : 1.;
+        kind = int(style);
         ink = color;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }`,
     fragmentShader: `
       varying vec4 ink;
-      flat varying int corridor;
-      varying float across;
+      uniform float reach;
+      flat varying int kind;
+      varying float across, along;
       void main() {
         float aa = max(.008, .5 * fwidth(across));
         float coverage = clamp((.48 - abs(across)) / (2. * aa) + .5, 0., min(1., .48 / aa));
-        if (corridor == 1) {
+        if (kind == 1) {
           float u = abs(across);
-          float fill = (1. - smoothstep(.55, .86, u)) * (.08 + .08 * (1. - u));
-          float edge = clamp((.042 - abs(u - .8)) / (2. * aa) + .5, 0., min(1., .042 / aa));
-          coverage = fill + .88 * edge;
+          float fill = .145 * (1. - smoothstep(.65, .92, u));
+          float sigma = .066 + .45 * aa;
+          float edge = exp(-pow(abs(u - .8) / sigma, 2.)) * .066 / sigma;
+          float fade = 1. - smoothstep(.04, ${HALF_LENGTH}, along * reach);
+          coverage = (fill + .49 * edge) * fade * smoothstep(0., .022, reach * along)
+                   * (1. - smoothstep(.86, 1., along));
+        } else if (kind == 2) {
+          coverage = 1.;
         }
-        gl_FragColor = vec4(ink.rgb, abs(ink.a) * coverage);
+        gl_FragColor = vec4(ink.rgb, ink.a * coverage);
         #include <colorspace_fragment>
       }`
   }))
@@ -63,8 +74,9 @@ function sight() {
   mesh.frustumCulled = false
   const neutral = new THREE.Color(0xfffef7), brass = new THREE.Color(0xffd68b)
   const amber = new THREE.Color(0xffa032)
-  let cursor = 0
+  let cursor = 0, kind = 0
   function vertex(x: number, y: number, z: number, ink: THREE.Color, opacity: number) {
+    style.setX(cursor, kind)
     pos.setXYZ(cursor, x, y, z)
     rgba.setXYZW(cursor++, ink.r, ink.g, ink.b, opacity)
   }
@@ -103,23 +115,44 @@ function sight() {
       }
     }
     if (shot && guides && balls[0].active) {
-      const { end, object, target, tangent } = guide(balls, initialDirection(shot))
-      // The antialiased edges sit at .8 of the quad half-width, exactly ±R.
+      const direction = initialDirection(shot)
+      const { end, object, target } = guide(balls, direction)
       const start = balls[0]
-      const length = Math.hypot(end.x - start.x, end.z - start.z)
-      const inset = Math.min(.35, R / length)
-      const from = { x: start.x + (end.x - start.x) * inset, z: start.z + (end.z - start.z) * inset }
-      line(from, end, 2.5 * R, neutral, -.91, object ? -.49 : -.22)
-      if (object) {
-        ring(end, R, neutral, thick * .8, .63)
-        line(object, target, thick * 2, brass, .87, .3)
-        line(end, tangent, thick * 1.5, neutral, .55, .14)
+      const distance = Math.hypot(end.x - start.x, end.z - start.z)
+      reach.value = Math.min(distance, HALF_LENGTH)
+      const stop = { x: start.x + direction.x * reach.value, z: start.z + direction.z * reach.value }
+      kind = 1
+      // The feather beyond each rail occupies the outer fifth of the quad.
+      const inset = Math.min(R, reach.value)
+      const from = { x: start.x + direction.x * inset, z: start.z + direction.z * inset }
+      line(from, stop, 2.5 * R, neutral, .92)
+      kind = 0
+      const alpha = contactOpacity(distance)
+      if (object && alpha) {
+        ring(end, R, neutral, thick * .8, .63 * alpha)
+        // Fill the signed cut angle between the launch and contact normals.
+        const dx = object.x - end.x, dz = object.z - end.z
+        const cut = Math.atan2(direction.x * dz - direction.z * dx, direction.x * dx + direction.z * dz)
+        // Across-table cuts foreshorten the stroke to a fraction of a pixel.
+        line(object, target, thick * (2.4 + 3 * Math.abs(Math.sin(cut))), amber, .88 * alpha, 0)
+        const axis = Math.atan2(direction.z, direction.x) + Math.max(cut, 0)
+        const steps = Math.ceil(Math.abs(cut) * 10)
+        kind = 2
+        for (let i = 0; i < steps; i++) {
+          vertex(end.x, .00065, end.z, amber, .46 * alpha)
+          for (const j of [i, i + 1]) {
+            const a = axis - j * Math.abs(cut) / steps
+            vertex(end.x + R * Math.cos(a), .00065, end.z + R * Math.sin(a), amber, .23 * alpha)
+          }
+          vertex(end.x, .00065, end.z, amber, .46 * alpha)
+        }
+        kind = 0
       }
     }
     mesh.visible = cursor > 0
     if (mesh.visible) {
       geometry.setDrawRange(0, cursor * 1.5)
-      pos.needsUpdate = rgba.needsUpdate = true
+      pos.needsUpdate = rgba.needsUpdate = style.needsUpdate = true
     }
   }
   return { group: mesh, draw }
@@ -164,17 +197,17 @@ function cameraRig(camera: THREE.PerspectiveCamera) {
       goal.set(follow.x * .32, R, follow.z * .32)
       fov = tall ? 73 : 51
     } else if (mode === 'cue') {
-      const eye = .46 / zoom
+      const eye = .47 / zoom
       const anchor = pose.anchor ?? cue
-      const rise = Math.max(clamp(.095 + .119 * tilt, .109, .134), eye * Math.tan(tilt + .044))
+      const rise = Math.max(clamp(.155 - R + .18 * (tilt - .213), .107, .16), eye * Math.tan(tilt + .044))
       // Keep the ball below centre as the player zooms. Orbit the eye around
       // the white during a peek, leaving the actual shot axis unchanged.
       az += pose.peek ?? 0
       goal.set(anchor.x, R, anchor.z)
       tilt = Math.atan2(rise, eye)
       length = Math.hypot(eye, rise)
-      fov = 48 + 15 * Math.max(0, 1 - aspect)
-      y = -.19 + .162 * clamp((zoom - 1) / 1.8, 0, 1)
+      fov = 49 + 15 * Math.max(0, 1 - aspect)
+      y = -.125 + .097 * clamp((zoom - 1) / 1.8, 0, 1)
     } else {
       az += pose.azimuth
       const anchor = pose.anchor ?? cue
@@ -248,13 +281,10 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   const room = createRoom(), table = createTable()
   scene.environment = environment(renderer, room)
   scene.environmentIntensity = .34
-  // Two broad overlapping pools at the quarter points of the diffuser.
-  scene.add(new THREE.HemisphereLight(0xfff8ec, 0xad886e, .64))
-  for (const x of [-.88, .88]) {
-    const key = new THREE.PointLight(0xfff8eb, 2.55, 4.6, 2)
-    key.position.set(x, glassHeight, 0)
-    scene.add(key)
-  }
+  scene.add(new THREE.HemisphereLight(0xfff8ec, 0xad886e, .36))
+  const key = new THREE.SpotLight(0xfff7e9, 43, 0, Math.PI / 3, .28, 2)
+  key.position.set(0, keyHeight, 0)
+  scene.add(key, key.target)
   const equipment = createEquipment(), guides = sight()
   // The opaque bed hides most of the floor. Draw the interior after the
   // equipment and bed so covered fragments fail the depth test early.

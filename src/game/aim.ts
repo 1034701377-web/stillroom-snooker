@@ -1,4 +1,4 @@
-import { RADIUS as R, TIP_OFFSET } from './table.ts'
+import { HALF_LENGTH, RADIUS as R, TIP_OFFSET } from './table.ts'
 import { railDistance } from '../physics/geometry.ts'
 import type { Ball, Point, Shot } from './types.ts'
 
@@ -33,6 +33,13 @@ export function cueLift(balls: readonly Ball[], shot: Shot) {
     }
   }
   return Math.min(Math.PI / 3, angle)
+}
+
+/** Fade only the aiming annotation. Rules still need the true first contact. */
+export function contactOpacity(distance: number) {
+  if (distance > HALF_LENGTH) return 0
+  const t = clamp((HALF_LENGTH - distance) / .45, 0, 1)
+  return .04 + .96 * t * t * (3 - 2 * t)
 }
 
 /** A geometric aiming aid only. Spin, throw and rebounds are solved at strike time. */

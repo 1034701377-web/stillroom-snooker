@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { HALF_LENGTH, HALF_WIDTH } from '../../game/table.ts'
+import { keyHeight } from '../table/bed.ts'
 import { glassHeight, height } from '../room/paint.ts'
 
 // The PMREM is captured at the bed origin. Sample the point where the
@@ -25,17 +26,17 @@ const room = /* glsl */ `
     #endif
     float lampT = (${glassHeight} - p.y) / max(ray.y, .01);
     vec2 panel = p.xz + ray.xz * lampT;
-    vec2 blur = clamp(.48 * fwidth(panel), vec2(.012), vec2(1.4));
+    vec2 blur = clamp(.4 * fwidth(panel), vec2(.008), vec2(1.4));
     float bank = strip(panel.x, 1.57, blur.x);
     float glass = bank * strip(panel.y, .53, blur.y);
     float core = bank * strip(panel.y, .335, blur.y);
     float visible = step(lampT, exitT);
-    vec3 light = vec3(1., .964, .884) * (2.8 * glass + 14.5 * core);
+    vec3 light = vec3(1., .964, .884) * (6.5 * glass + 30. * core);
     ambience = mix(ambience, vec3(.012), visible * glass) + visible * light;
     vec2 bed = p.xz + ray.xz * max(0., p.y) / max(-ray.y, .0001);
     vec2 border = vec2(${HALF_LENGTH}, ${HALF_WIDTH}) - abs(bed);
     float fabric = smoothstep(-.045, .025, min(border.x, border.y)) * smoothstep(0., .14, -ray.y);
-    return mix(ambience, vec3(.016, .185, .061) * (1. - .32 * ray.y), fabric);
+    return mix(ambience, vec3(.009, .076, .021) * (1. - .24 * ray.y), fabric);
   }
 `
 
@@ -80,29 +81,35 @@ const gloss = /* glsl */ `
   float contact = .035 + .965 * smoothstep(.0, .31, height);
   float ao = contact * (1.0 - 0.88 * min(blocked, 1.0));
   float rim = 1.0 - clamp(dot(eye, n), 0.0, 1.0);
-  float fresnel = 0.053 + 0.87 * pow(rim, 5.0);
+  float fresnel = 0.04 + 0.96 * pow(rim, 5.0);
   // Soft side fill from the two end walls and cool spill from the blinds.
   vec3 warm = vec3(1., .87, .73);
   vec3 west = normalize(vec3(-4.9, 1.12, .4) - p);
   vec3 east = normalize(vec3(4.9, 1.12, -.4) - p);
   float wrap = .5 + .21 * dot(n, west) * (1. - .35 * p.x)
                   + .21 * dot(n, east) * (1. + .35 * p.x);
-  vec3 fill = warm * (.14 + .27 * wrap) + vec3(.055, .069, .09) * (.5 - .5 * n.z);
-  float under = smoothstep(.22, 1., .47 - .53 * n.y);
-  vec3 bounce = vec3(.043, .245, .084) * under;
-  vec3 body = totalDiffuse * .94 + diffuseColor.rgb * (fill + bounce);
-  body += bounce * (.024 + .055 * max3(diffuseColor.rgb));
+  vec3 fill = warm * (.032 + .084 * wrap) + vec3(.013, .018, .026) * (.5 - .5 * n.z);
+  float under = smoothstep(.04, .68, -n.y);
+  vec3 bounce = vec3(.012, .074, .023) * under;
+  // Round the point-light terminator over the angular size of the diffuser.
+  vec3 toKey = vec3(0., ${keyHeight}, 0.) - p;
+  float nl = dot(n, normalize(toKey));
+  float soft = max(.0, .36 - abs(nl));
+  vec3 spill = vec3(1., .94, .84) * (soft * soft / 1.44) * (13.69 / dot(toKey, toKey));
+  vec3 body = reflectedLight.directDiffuse + .44 * reflectedLight.indirectDiffuse
+            + diffuseColor.rgb * (fill + bounce + spill);
+  body += bounce * .016;
   // Keep headroom for the clear reflections on the ivory cue ball.
   float peak = max3(body);
   if (peak > .76) body *= (1.33 - .57 * exp((.76 - peak) / .57)) / peak;
-  body *= .63 + .37 * smoothstep(.0, 1.6, height);
+  body *= .32 + .68 * smoothstep(.08, 1.55, height);
   vec3 lacquer = 0.035 * reflectedLight.indirectSpecular;
   outgoingLight = (body * (1.0 - fresnel) + lacquer * (1.0 - coverage)) * ao
                 + fresnel * mix(reflection, neighbour, coverage) * contact;
 `
 
 export function ballMaterial(centres: THREE.Vector4[], colours: THREE.Color[], count: { value: number }, dots: { value: boolean }) {
-  const material = new THREE.MeshStandardMaterial({ roughness: 0.17 })
+  const material = new THREE.MeshStandardMaterial({ roughness: .09 })
   material.onBeforeCompile = shader => {
     shader.uniforms.ballCentres = { value: centres }
     shader.uniforms.ballColours = { value: colours }

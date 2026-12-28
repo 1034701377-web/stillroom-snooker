@@ -19,8 +19,8 @@
   --pc-amber: rgba(255, 174, 47, 0.94);
   --pc-amber-soft: rgba(255, 174, 47, 0.14);
   --pc-amber-rim: rgba(255, 174, 47, 0.42);
-  --pc-key: #d5d5d5;
-  --pc-on-key: #111;
+  --pc-key: #e4e1d8;
+  --pc-on-key: #14120b;
   --pc-foul: #c00;
   --pc-danger: #ff6e6e;
   --pc-warn: #f93;
@@ -65,7 +65,9 @@ button.primary, button[aria-pressed=true] {
 button.key, button.primary:hover { background: var(--pc-key); color: var(--pc-on-key) }
 button.key:enabled:hover { background: var(--pc-on-key); color: var(--pc-key) }
 button.icon { padding: 0; width: var(--target) }
-button svg { flex: none }
+button svg { display: block; flex: none }
+button.icon svg { width: 24px; height: 24px }
+button.key { font-weight: 700; box-shadow: inset 0 1px #fffc, inset 0 -2px #a29e92 }
 a { color: var(--pc-amber) }
 #menu { position: absolute; left: 0; top: 50%; transform: translateY(-50%); display: grid; gap: 4px }
 #menu button {
@@ -91,6 +93,18 @@ dialog {
 }
 dialog[open], #more, #desk, #announcement, #conversation, #spin-panel { animation: appear .18s ease-out }
 dialog::backdrop { background: #08060052 }
+.basic { font-weight: 600; text-transform: uppercase; line-height: 1.2; color: var(--pc-text-strong) }
+.basic h2 { font-size: 28px; margin-bottom: 15px }
+.guide-keys { display: grid; grid-template-columns: repeat(3, 62px); gap: 11px 3px; justify-content: center;
+  border-block: 1px solid var(--pc-line-soft); padding: 16px 0; margin-bottom: 10px }
+.guide-keys span { display: grid; justify-items: center; gap: 7px; font-size: 15px }
+.guide-keys span:first-child { grid-column: 1/-1 }
+.basic kbd { width: 38px; height: 35px; font-size: 23px }
+.guide-look { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 16px; min-height: 38px }
+.guide-look .mouse { width: 42px; height: 42px }
+.guide-look kbd { width: 24px; height: 23px; font-size: 17px }
+.basic p { font-size: 16px; font-weight: 500; text-transform: none; color: var(--pc-soft); margin: 12px auto 16px }
+.basic .key { min-width: 112px }
 dialog .close { position: absolute; top: 8px; right: 8px; background: none; color: var(--pc-soft) }
 h2, .cap, .eyebrow { text-transform: uppercase; color: var(--pc-text-strong); margin: 0; line-height: 1.12; letter-spacing: .08em }
 h2 { font-size: 34px; padding-inline: 12px; margin-bottom: 20px; overflow-wrap: anywhere }
@@ -111,8 +125,8 @@ dialog > .key { min-width: 112px }
 .matched { --level: #b69530 }
 .challenge { --level: #843424 }
 .level:has(.rating) { box-shadow: inset 3px 0 var(--level) }
-.rating { display: flex; gap: 4px }
-.rating i { width: 9px; height: 9px; border-radius: 50%; background: linear-gradient(to right, var(--level) var(--fill), var(--pc-line-soft) var(--fill)) }
+.rating { display: inline-flex; flex: none; align-items: center; gap: 4px }
+.rating i { width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(to right, var(--level) var(--fill), var(--pc-line-soft) var(--fill)) }
 .choice, .options button, #more button { display: flex; align-items: center; justify-content: space-between; gap: 12px }
 .choice { text-transform: uppercase; font-weight: 600; padding-left: 12px; margin-top: 4px }
 .choice select, .choice input { width: 56% }

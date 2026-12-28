@@ -13,12 +13,12 @@ import type { Ball, Point, Shot } from './game/types.ts'
 import { AIM_INTERVAL_MS } from './net/protocol.ts'
 import { RoomClient, type RoomEvent } from './net/room.ts'
 import { initialDirection, simulate } from './physics/index.ts'
-import { Director, openTable } from './render/director.ts'
+import { Director, heldTurn, openTable } from './render/director.ts'
 import { pick, type CameraMode } from './render/view.ts'
 import { canPlaceCue, concede, inspect, newFrame, nominate, placeCue, respond, settle, targets, validateShot } from './rules/index.ts'
 import { gestures, grabCue, spinPad } from './ui/gestures.ts'
 import { decisionCard, labels } from './ui/hud.ts'
-import { board, breakAward, button, dialog, editor, icon, levels, toggle,
+import { basicControls, board, breakAward, button, dialog, editor, icon, levels, shortcuts, toggle,
   type Mode, type Driver, type Preferences, type Sheet } from './ui/markup.ts'
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -28,8 +28,10 @@ const power = el<HTMLInputElement>('power'), lift = el<HTMLInputElement>('lift')
 const foley = new Foley()
 const room = new RoomClient(online)
 const prefKey = 'stillroom.options.v1'
+let showHelp = true
 const prefs: Preferences = { audio: true, guides: true, record: true, dots: false, clock: 0, bestOf: 1, difficulty: 'matched' }
 try {
+  showHelp = !localStorage.getItem('stillroom.controls.v1')
   const saved = JSON.parse(localStorage.getItem(prefKey) || '{}')
   for (const key of ['audio', 'guides', 'record', 'dots'] as const) {
     if (typeof saved[key] === 'boolean') prefs[key] = saved[key]
@@ -156,6 +158,7 @@ function announce(text: string) {
   celebrationTimer = window.setTimeout(() => { banner.hidden = true }, 2500)
 }
 function releaseControls() {
+  stopTurning()
   releasePointers()
   activeGesture = null
   pulling = null
@@ -230,6 +233,16 @@ function start(kind: Mode, nextFrame = false, received?: Frame) {
   el('game').hidden = false
   director.camera('table', true)
   enterTurn()
+  if (showHelp && !editing && kind !== 'online' && director.view.threeD &&
+      matchMedia('(pointer: fine) and (min-width: 950px) and (min-height: 580px)').matches) {
+    el('first-help').innerHTML = basicControls(true)
+    el('first-help').hidden = false
+    rememberHelp()
+  }
+}
+function rememberHelp() {
+  showHelp = false
+  try { localStorage.setItem('stillroom.controls.v1', 'seen') } catch { /* Once per tab. */ }
 }
 function icons() {
   const sound = control('audio')
@@ -247,12 +260,7 @@ function icons() {
   el('skip').hidden = !director.canSkip || !!modal
   el('stances').hidden = !director.view.threeD || editing || director.moving
   for (const b of el('stances').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.do === director.mode))
-  const hints = director.cueView
-    ? ['S Stand', 'Space Shot', 'Alt+Mouse Spin', 'C Clear spin', 'Wheel Power', 'Alt+Wheel Elevation']
-    : placing ? ['W Aim', 'Esc Cancel']
-    : director.mode === 'top' ? ['W Aim', 'S Stand', 'T Return', 'Click Target']
-    : ['W Aim', 'X Crouch', 'T Top', 'Drag Look', 'Click Target']
-  replaceHtml(el('shortcuts'), hints.map(h => h.replace(/^(\S+)/, '<kbd>$1</kbd>')).map(h => '<span>' + h + '</span>').join(''))
+  replaceHtml(el('shortcuts'), shortcuts(director.mode, !!placing))
   el('shortcuts').hidden = !director.view.threeD || editing || director.moving || !mine()
 }
 
@@ -600,6 +608,8 @@ function reviewFoul() {
 }
 
 function show(page: Sheet, verdict?: string) {
+  if (page === 'controls') rememberHelp()
+  el('first-help').hidden = true
   stopClock()
   el('announcement').hidden = el('rule-banner').hidden = el('more').hidden = true
   el('turn').hidden = el('foul').hidden = el('instant-replay').hidden = el('skip').hidden = el('readout').hidden = true
@@ -840,6 +850,7 @@ function action(id: string) {
     case 'settings': case 'controls': case 'about': case 'menu': case 'layouts':
     case 'leave': case 'restart': case 'concede': return show(id)
     case 'home': return home()
+    case 'dismiss-help': el('first-help').hidden = true; return
     case 'close': return closeModal()
     case 'next':
       if (mode === 'online') {
@@ -916,6 +927,51 @@ function action(id: string) {
   }
 }
 
+const aimingKeys = new Set<string>()
+let turnFrame = 0, turnStart = 0, turnElapsed = 0, turnSign = 0, fineAim = false
+
+function stopTurning() {
+  if (turnFrame) cancelAnimationFrame(turnFrame)
+  turnFrame = turnSign = 0
+  aimingKeys.clear()
+}
+
+function advanceTurning(now: number) {
+  const seconds = Math.max(turnElapsed, (now - turnStart) / 1000)
+  const angle = heldTurn(seconds, director.cueView, fineAim) - heldTurn(turnElapsed, director.cueView, fineAim)
+  if (angle) turn(turnSign * angle)
+  turnElapsed = seconds
+}
+
+function animateTurning(now: number) {
+  if (!mayShoot()) return stopTurning()
+  advanceTurning(now)
+  turnFrame = requestAnimationFrame(animateTurning)
+}
+
+function changeTurning(e: KeyboardEvent) {
+  const key = e.key.toLowerCase(), down = e.type === 'keydown'
+  if (e.repeat || (!down && !aimingKeys.has(key) && key !== 'shift')) return
+  const now = performance.now()
+  if (turnSign) advanceTurning(now)
+  fineAim = e.shiftKey
+  if (key === 'shift') return
+  if (down) aimingKeys.add(key)
+  else aimingKeys.delete(key)
+  const right = aimingKeys.has('d') || aimingKeys.has('arrowright')
+  const left = aimingKeys.has('a') || aimingKeys.has('arrowleft')
+  const sign = Number(right) - Number(left)
+  if (turnSign === sign) return
+  if (turnFrame) cancelAnimationFrame(turnFrame)
+  turnFrame = 0
+  turnSign = sign
+  if (!sign) return
+  turnStart = now
+  turnElapsed = 0
+  if (down) turn(sign * (fineAim ? .0001 : director.cueView ? .00035 : .005))
+  turnFrame = requestAnimationFrame(animateTurning)
+}
+
 function keyboard(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey || modal || !mode) return
   const key = e.key.toLowerCase()
@@ -925,7 +981,8 @@ function keyboard(e: KeyboardEvent) {
   }
   if (e.target instanceof HTMLButtonElement && (e.key === 'Enter' || e.key === ' ')) return
   if (e.target instanceof HTMLInputElement && key.startsWith('arrow')) return
-  if (e.repeat && !key.startsWith('arrow') && key !== 'a' && key !== 'd') return
+  if (key === 'shift') return changeTurning(e)
+  if (e.repeat && !key.startsWith('arrow')) return
   switch (key) {
     case 'escape':
       if (!el('more').hidden) action('more')
@@ -945,7 +1002,9 @@ function keyboard(e: KeyboardEvent) {
       if (!placing && !editing) director.crouch()
       break
     case 's': camera('table'); break
-    case 'a': case 'd': turn((key === 'a' ? -1 : 1) * (e.shiftKey ? .0001 : director.cueView ? .0014 : .018)); break
+    case 'a': case 'd':
+      if (mayShoot()) changeTurning(e)
+      break
     case 'p':
       if (frame.inHand && mayShoot()) {
         placing ??= frame.balls[0]
@@ -974,7 +1033,7 @@ function keyboard(e: KeyboardEvent) {
       const horizontal = key === 'arrowleft' || key === 'arrowright'
       if (document.activeElement === el('tip')) {
         setSpin(aim.side + (horizontal ? sign * .04 : 0), aim.vertical + (horizontal ? 0 : sign * .04))
-      } else if (horizontal) turn(sign * (e.shiftKey ? .0001 : director.cueView ? .00055 : .018))
+      } else if (horizontal) changeTurning(e)
       else updatePower(aim.power * 100 + sign * (e.shiftKey ? .1 : .5))
       break
     }
@@ -1031,7 +1090,8 @@ function placeAt({ x, y }: { x: number, y: number }, confirm: boolean) {
 function bind(canvas: HTMLCanvasElement) {
   const view = director.view
   for (const b of document.querySelectorAll<HTMLButtonElement>('button[data-icon]')) b.insertAdjacentHTML('afterbegin', icon(b.dataset.icon!))
-  const unlock = () => {
+  const unlock = (event: Event) => {
+    if (!(event.target instanceof Element && event.target.closest('#first-help'))) el('first-help').hidden = true
     if (!el('turn').hidden) el('turn').classList.add('leaving')
     if (mode || modal === 'private') foley.unlock()
   }
@@ -1049,6 +1109,8 @@ function bind(canvas: HTMLCanvasElement) {
   document.addEventListener('pointerdown', unlock, true)
   document.addEventListener('keydown', unlock, true)
   document.addEventListener('keydown', keyboard)
+  document.addEventListener('keyup', changeTurning)
+  window.addEventListener('blur', stopTurning)
   document.addEventListener('fullscreenchange', () => {
     icons()
     if (modal === 'menu') show('menu')

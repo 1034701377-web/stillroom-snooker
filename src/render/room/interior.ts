@@ -56,28 +56,31 @@ export function interior(plan: Wall) {
   box(0, .064, .016, plan.half * 2, .128, .032, dark, polished, .004)
   for (const s of [-1, 1]) {
     const x = s * plan.lamp
-    box(x, lampY, .026, .085, .21, .045, 0x1c1714)
-    turn(x, lampY, .096, .079, .079, .256, 0x261f1b, .16, 0, 24)
+    box(x, lampY, .026, .12, .23, .045, 0x1c1714)
+    turn(x, lampY, .126, .108, .108, .29, 0x36281f, .085, 0, 24)
     for (const t of [-1, 1]) {
-      turn(x, lampY + t * .129, .096, .073, .073, .006, 0xffb567, -1, 0, 24)
+      turn(x, lampY + t * .146, .126, .098, .098, .007, 0xe5ab68, -1, 0, 24)
     }
   }
-  if (plan.name === 'window') {
-    // Deep black reveal, recessed glass, and the cool leading edges of
-    // tilted aluminium slats. Only the sill catches the full sky.
-    box(0, 1.82, .012, 3.26, 1.91, .022, 0x293948, -1)
+  if (plan.name === 'window' || plan.name === 'bar') {
+    // A recessed night window. Leave one narrow slit below the last slat.
+    const bar = plan.name === 'bar'
+    const w = bar ? 2.69 : 3.226, base = bar ? 1.177 : .863
+    const count = bar ? 25 : 36, h = .052 * count + .024
+    const mid = base + h / 2
+    box(0, mid, .012, w, h, .022, 0x24303b, -1)
     for (const s of [-1, 1]) {
-      box(s * 1.649, 1.82, .083, .075, 1.96, .165, dark)
-      box(0, 1.82 + s * .97, .081, 3.372, .064, .162, dark)
+      box(s * (w / 2 + .041), mid, .083, .082, h + .128, .165, dark)
+      box(0, mid + s * (h / 2 + .032), .081, w, .064, .162, dark)
     }
-    box(0, .834, .123, 3.43, .054, .246, 0x30373e, polished, .008)
-    box(0, .863, .143, 3.23, .005, .192, 0x435968, -1)
-    for (let i = 0; i < 36; i++) {
-      const y = .903 + i * .052
-      add(new THREE.BoxGeometry(3.226, .006, .073).rotateX(.61), 0, y, .072, 0x20272d, -1)
-      box(0, y - .02, .103, 3.226, .004, .004, 0x384650, -1)
+    if (!bar) box(0, base - .029, .123, w + .20, .054, .246, 0x30373e, polished, .008)
+    box(0, base + .015, .026, w, .03, .004, 0x4b6473, -1)
+    for (let i = 0; i < count; i++) {
+      const y = base + .052 + i * .052
+      add(new THREE.BoxGeometry(w, .006, .073).rotateX(.61), 0, y, .072, 0x1c2229, -1)
+      box(0, y - .02, .103, w, .004, .004, 0x323e47, -1)
     }
-    for (const x of [-1.28, 0, 1.28]) box(x, 1.82, .109, .017, 1.89, .007, 0x111519, -1)
+    for (const x of [-.4, 0, .4]) box(x * w, mid, .109, .017, h, .007, 0x111519, -1)
   }
   if (plan.name === 'bench') {
     box(0, .121, .46, 2.84, .21, .71, dark)
@@ -89,8 +92,11 @@ export function interior(plan: Wall) {
     }
   }
   if (plan.name === 'bar') {
-    box(0, 1.066, .191, 3.2, .059, .382, 0x603d2b, polished, .009)
-    box(0, .986, .115, 3.12, .114, .23, dark)
+    box(0, .514, .034, plan.half * 2, 1.028, .066, 0x38261e)
+    for (let x = -3.85; x < 4; x += .7) box(x, .54, .08, .06, .95, .034, dark)
+    box(0, .993, .115, plan.half * 2, .114, .23, dark)
+    box(0, 1.073, .191, plan.half * 2, .07, .382, 0x462e21, polished, .009)
+    box(0, 1.038, .175, plan.half * 2, .014, .35, 0x71513a)
     for (const x of [-.84, 0, .84]) {
       turn(x, .73, .53, .181, .191, .079, 0x423630, fabric, 0, 32)
       turn(x, .682, .53, .187, .17, .026, dark, .24, 0, 32)
@@ -166,7 +172,9 @@ export function interior(plan: Wall) {
           rgb *= .93 + texture2D(patina, p * vec2(.099,1.)).r * .14;
         }
         if (painted.z < -1.5) rgb *= vec3(1.03, 1.012, .994);
-        rgb += grain * .016;
+        rgb *= 1. - .39 * smoothstep(2.25, 3.5, point.y)
+                 - .20 * smoothstep(.28, .50, abs(painted.x - .5));
+        rgb += grain * .012;
         // Above the ceiling line the cornice recedes into the scene background.
         float above = smoothstep(3.48, 4.17, view.y + point.y);
         float start = mix(.77, 2.68, smoothstep(.05, 1.68, view.z + point.z));

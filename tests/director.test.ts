@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { Foley } from '../src/audio/foley.ts'
 import { firstAim } from '../src/game/aim.ts'
 import { simulate } from '../src/physics/index.ts'
-import { Director } from '../src/render/director.ts'
+import { Director, heldTurn } from '../src/render/director.ts'
 import type { Picture, View } from '../src/render/view.ts'
 import { newFrame, settle, targets } from '../src/rules/index.ts'
 
@@ -74,4 +74,17 @@ test('delivery, pause, stand-up, delayed skip and short shots use the same impac
   assert.equal(director.moving, false)
   assert.equal(director.canSkip, false)
   assert.equal(finished, 2)
+})
+
+test('held aim leaves taps alone, accelerates smoothly and clamps to precision speed', () => {
+  for (const cue of [false, true]) {
+    const turn = (time: number) => heldTurn(time, cue, false)
+    const speed = (time: number) => (turn(time + .00001) - turn(time)) / .00001
+    assert.equal(turn(.08), 0)
+    assert.ok(Math.abs(speed(.08) - (cue ? .028 : .28)) < .00001)
+    assert.ok(speed(.15) < speed(.35) && speed(.35) < speed(.60))
+    assert.ok(Math.abs(speed(.63) - (cue ? .38 : 1.35)) < .00001)
+    assert.equal(heldTurn(1.08, cue, true), .007)
+    assert.ok(Math.abs(turn(.63) - .55 * (cue ? .204 : .815)) < 1e-10)
+  }
 })

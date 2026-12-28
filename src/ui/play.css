@@ -64,12 +64,20 @@
 #announcement, .award { padding: 6px 38px; color: var(--pc-amber); border-block: 2px solid var(--pc-amber-rim);
   text-transform: uppercase; font-size: 32px; font-weight: 700; letter-spacing: .1em }
 .award { margin-bottom: 12px; font-size: 22px; padding-inline: 0 }
-#shortcuts { display: flex; align-items: center; gap: 12px; position: absolute; bottom: var(--bottom); right: var(--right);
-  color: var(--pc-text); font-size: 15px; letter-spacing: .05em; text-transform: uppercase; text-shadow: 0 1px 3px black }
-#shortcuts span { white-space: nowrap }
-#game[data-stance="cue"] #shortcuts { max-width: 45vw; justify-content: flex-end; flex-wrap: wrap; gap: 5px 10px }
-kbd { display: inline-block; padding: 4px 7px; margin-right: 3px; font: inherit; color: var(--pc-text-strong);
-  background: var(--pc-slab); border-radius: 3px; box-shadow: inset 0 -2px var(--pc-line-soft) }
+#shortcuts { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap;
+  gap: 6px 16px; position: absolute; bottom: calc(var(--bottom) + 3px); right: var(--right);
+  color: var(--pc-text-strong); font-size: 16px; font-weight: 600; letter-spacing: .05em;
+  text-transform: uppercase; text-shadow: 0 1px 3px black, 0 0 6px #000a }
+#shortcuts span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap }
+#game[data-stance="cue"] #shortcuts { max-width: 47vw }
+#shortcuts .mouse { width: 29px; height: 29px; margin-inline: -3px; filter: drop-shadow(0 1px 2px #000a) }
+kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding-inline: 6px;
+  font: inherit; font-weight: 700; line-height: 1; color: var(--pc-on-key); text-shadow: none; letter-spacing: .03em;
+  background: var(--pc-key); border-radius: 4px; box-shadow: inset 0 1px #fffc, 0 2px #9b988e, 0 3px 4px #0009 }
+#first-help { position: absolute; top: calc(var(--top) + 62px); left: var(--left); width: 300px;
+  padding: 18px; border-radius: 5px; box-shadow: var(--shadow); background: var(--pc-slab-solid); text-align: center;
+  pointer-events: none; animation: appear .18s ease-out }
+#first-help button { pointer-events: auto }
 #readout { left: auto; right: var(--right); translate: none; bottom: calc(var(--bottom) + 60px);
   font-size: 16px; padding: 3px 9px; animation: dissolve .85s ease forwards }
 @keyframes dissolve { 0%, 82% { opacity: .88 } 100% { opacity: 0 } }
@@ -108,6 +116,12 @@ kbd { display: inline-block; padding: 4px 7px; margin-right: 3px; font: inherit;
   background: #a31515; box-shadow: 0 0 0 1px #fff8 }
 #tip::before { content: ''; position: absolute; inset: 7%; border-radius: 50%; border: 1px solid #1115;
   background: linear-gradient(#1114,#1114) center/1px 100% no-repeat, linear-gradient(#1114,#1114) center/100% 1px no-repeat }
+@media (pointer: fine) and (min-width: 651px) and (max-width: 1420px) {
+  #game[data-stance="cue"] #shortcuts { display: grid; grid-template-columns: repeat(3, max-content); column-gap: 14px }
+}
+@media (pointer: fine) and (min-width: 651px) and (max-width: 940px) {
+  #game[data-stance="cue"] #shortcuts { grid-template-columns: repeat(2, max-content) }
+}
 @media (pointer: fine) and (min-width: 1250px) {
   #placement { bottom: var(--bottom) }
 }
@@ -138,7 +152,7 @@ kbd { display: inline-block; padding: 4px 7px; margin-right: 3px; font: inherit;
   #rack > button { font-size: 15px }
 }
 @media (pointer: coarse), (any-pointer: coarse) and (max-width: 900px) {
-  #shortcuts, #readout, #placement span:first-of-type { display: none }
+  #shortcuts, #game[data-stance="cue"] #shortcuts, #readout, #placement span:first-of-type { display: none }
   #placement span:last-child { display: inline }
   #game:has(#spin-panel:not([hidden])) :is(#placement, #stances) { visibility: hidden }
   #game:not([data-waiting]) { --rail: calc(var(--bottom) + 65px) }

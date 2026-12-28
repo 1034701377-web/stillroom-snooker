@@ -3,7 +3,7 @@ import { interior } from './room/interior.ts'
 import { height, lampY, glassHeight, paintCeiling, paintFloor, type Wall } from './room/paint.ts'
 
 const plans: Wall[] = [
-  { name: 'bar', half: 4.2, lamp: 1.94 },
+  { name: 'bar', half: 4.2, lamp: 2.04 },
   { name: 'window', half: 5.2, lamp: 2.76 },
   { name: 'end', half: 4.2, lamp: 1.94 },
   { name: 'bench', half: 5.2, lamp: 2.76 },
@@ -91,10 +91,10 @@ export function environment(renderer: THREE.WebGLRenderer, room: THREE.Group) {
   card(emitter(.012, .16, .043), 3.57, 1.78, -.19).rotation.x = -Math.PI / 2
   card(emitter(1.8, 1.73, 1.59), 3.14, 1.06, glassHeight).rotation.x = Math.PI / 2
   card(emitter(12.3, 11.87, 10.95), 3.14, .67, glassHeight - .001).rotation.x = Math.PI / 2
-  const amber = emitter(2.1, .86, .26)
+  const amber = emitter(1.55, .68, .22)
   plans.forEach((wall, i) => {
     for (const s of [-1, 1]) {
-      const light = card(amber, .16, .28, lampY - .84)
+      const light = card(amber, .216, .30, lampY - .84)
       light.rotation.y = (i - 1) * Math.PI / 2
       light.translateZ(wall.half === 4.2 ? -4.99 : -3.99)
       light.translateX(s * wall.lamp)
