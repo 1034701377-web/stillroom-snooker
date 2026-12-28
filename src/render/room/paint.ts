@@ -40,19 +40,20 @@ export function paintWall(plan: Wall) {
     const dy = Math.abs(v - lampY)
     const spread = .14 + .47 * dy
     const cone = (1 - Math.exp(-dy * dy * 32)) / (1 + 3.1 * dy * dy)
-    const occlusion = 1 - .62 * Math.exp(-v * 4) - .47 * Math.exp((v - height) * 6)
+    const occlusion = 1 - .39 * Math.exp(-v * 3.6) - .25 * Math.exp((v - height) * 6)
     for (let x = 0; x < width; ++x) {
       const u = Math.abs((2 * x / width - 1) * plan.half)
       const d = (u - plan.lamp) ** 2
-      const edge = occlusion * (1 - .59 * Math.exp((u - plan.half) * 2.2))
-      const wash = 106 * cone * Math.exp(-d / (spread * spread))
-        + 37 * Math.exp(-d * 1.24 - dy * dy * .63)
+      const edge = occlusion * (1 - .27 * Math.exp((u - plan.half) * 2.8))
+      const wash = 98 * cone * Math.exp(-d / (spread * spread))
+        + 41 * Math.exp(-d * .93 - dy * dy * .57)
         + 24 * Math.exp(-d * 12 - dy * dy * 5)
       const grain = ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 24) / 85 - 1.5
-      const base = 24 + 10 * Math.exp(-.17 * u * u - .47 * (v - 1.24) ** 2)
+      const bounce = 11 * Math.exp(-.13 * u * u - 2.1 * (v - 3.15) ** 2)
+      const base = 53 + bounce + 14 * Math.exp(-.17 * u * u - .47 * (v - 1.24) ** 2)
       image.data[k++] = (base + wash) * edge + grain
-      image.data[k++] = (.83 * base + .67 * wash) * edge + grain
-      image.data[k++] = (.73 * base + .39 * wash) * edge + grain
+      image.data[k++] = (.742 * base + .69 * wash) * edge + grain
+      image.data[k++] = (.586 * base + .408 * wash) * edge + grain
       image.data[k++] = 255
     }
   }
@@ -65,7 +66,7 @@ export function paintWall(plan: Wall) {
 
 export function paintFloor() {
   const c = surface(10.4, 8.4, 144)
-  c.fillStyle = '#100e0e'
+  c.fillStyle = '#211d1c'
   c.fillRect(-5.2, 0, 10.4, 8.4)
   for (const s of [-1, 1]) {
     for (const side of [-1, 1]) {
@@ -98,8 +99,9 @@ export function paintFloor() {
 
 export function paintCeiling() {
   const c = surface(10.4, 8.4, 48)
-  c.fillStyle = '#120f0e'
+  c.fillStyle = '#32251f'
   c.fillRect(-5.2, 0, 10.4, 8.4)
+  pool(c, 0, 4.2, 4.1, 3.3, '#634a3880')
   for (const s of [-1, 1]) {
     for (const t of [-1, 1]) {
       pool(c, s * 2.76, 4.2 + t * 4.2, 1.45, 1.2, '#5637219e')

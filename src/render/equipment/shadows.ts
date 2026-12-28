@@ -9,8 +9,8 @@ const bed = /* glsl */ `
     vec2 a = abs(cloth);
     if (a.x > ${HALF_LENGTH} || a.y > ${HALF_WIDTH}) discard;
     if (a.y > ${HALF_WIDTH - 0.06}) {
-      if (distance(a, vec2(${HALF_LENGTH + .021}, ${HALF_WIDTH + .021})) < ${POCKETS[0].r}) discard;
-      if (distance(a, vec2(0.0, ${HALF_WIDTH + .037})) < ${POCKETS[1].r}) discard;
+      if (distance(a, vec2(${POCKETS[2].x}, ${POCKETS[5].z})) < ${POCKETS[0].r}) discard;
+      if (distance(a, vec2(0.0, ${POCKETS[4].z})) < ${POCKETS[1].r}) discard;
     }
   }
 `
@@ -43,17 +43,18 @@ export function ballShadows(spheres: THREE.InstancedMesh) {
         // Separate narrow contact and broad cast shadows for jumping balls.
         float lift = max(height - 1.0, 0.0);
         float r2 = dot(local, local);
-        vec2 penumbra = (local - shift * 0.44) / (vec2(1.36, 1.03) + lift * vec2(0.65, 0.38));
-        float core = 0.96 * exp(-4.8 * r2 - 3.8 * lift);
-        float ambient = 0.60 * exp(-1.08 * r2 - 1.7 * lift);
-        float diffuse = 0.37 * exp(-dot(penumbra, penumbra)) / (1.0 + lift * 0.6);
-        float shade = 1.0 - (1.0 - core) * (1.0 - ambient) * (1.0 - diffuse);
-        shade *= smoothstep(-0.15, 0.75, height) * (1.0 - smoothstep(9.0, 16.0, r2));
+        vec2 penumbra = (local - shift * .48) / (vec2(1.84, 1.43) + lift * vec2(.65, .38));
+        float core = .96 * exp(-5.6 * r2 - 3.8 * lift);
+        float ambient = .55 * exp(-.96 * r2 - 1.7 * lift);
+        float diffuse = .31 * exp(-dot(penumbra, penumbra)) / (1. + lift * .6);
+        float ballAO = .105 * exp(-.15 * r2 - .87 * lift);
+        float shade = 1. - (1. - core) * (1. - ambient) * (1. - diffuse) * (1. - ballAO);
+        shade *= smoothstep(-0.15, 0.75, height) * (1.0 - smoothstep(14., 25., r2));
         gl_FragColor = vec4(0.005, 0.022, 0.015, shade);
       }
     `
   })
-  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(8, 8).rotateX(-Math.PI / 2), material, spheres.count)
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2), material, spheres.count)
   mesh.instanceMatrix = spheres.instanceMatrix
   mesh.name = 'Contact shadows'
   return mesh

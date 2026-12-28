@@ -65,7 +65,7 @@ export function interior(plan: Wall) {
   if (plan.name === 'window') {
     // Deep black reveal, recessed glass, and the cool leading edges of
     // tilted aluminium slats. Only the sill catches the full sky.
-    box(0, 1.82, .012, 3.26, 1.91, .022, 0x324658, -1)
+    box(0, 1.82, .012, 3.26, 1.91, .022, 0x293948, -1)
     for (const s of [-1, 1]) {
       box(s * 1.649, 1.82, .083, .075, 1.96, .165, dark)
       box(0, 1.82 + s * .97, .081, 3.372, .064, .162, dark)
@@ -74,8 +74,8 @@ export function interior(plan: Wall) {
     box(0, .863, .143, 3.23, .005, .192, 0x435968, -1)
     for (let i = 0; i < 36; i++) {
       const y = .903 + i * .052
-      add(new THREE.BoxGeometry(3.226, .006, .073).rotateX(.61), 0, y, .072, 0x1c232b, -1)
-      box(0, y - .02, .103, 3.226, .004, .004, 0x384a59, -1)
+      add(new THREE.BoxGeometry(3.226, .006, .073).rotateX(.61), 0, y, .072, 0x20272d, -1)
+      box(0, y - .02, .103, 3.226, .004, .004, 0x384650, -1)
     }
     for (const x of [-1.28, 0, 1.28]) box(x, 1.82, .109, .017, 1.89, .007, 0x111519, -1)
   }
@@ -89,7 +89,7 @@ export function interior(plan: Wall) {
     }
   }
   if (plan.name === 'bar') {
-    box(0, 1.066, .191, 3.2, .059, .382, 0x513323, polished, .009)
+    box(0, 1.066, .191, 3.2, .059, .382, 0x603d2b, polished, .009)
     box(0, .986, .115, 3.12, .114, .23, dark)
     for (const x of [-.84, 0, .84]) {
       turn(x, .73, .53, .181, .191, .079, 0x423630, fabric, 0, 32)
@@ -140,12 +140,12 @@ export function interior(plan: Wall) {
           float light = 1. / (1. + 2.65 * dot(L,L));
           L = normalize(L);
           vec3 tint = vec3(1., .73, .4);
-          float diffuse = .253 + .306 * max(0., dot(normal, K)) + .167 * normal.y;
+          float diffuse = .41 + .317 * max(0., dot(normal, K)) + .167 * normal.y;
           colour *= diffuse + tint * light * (.47+.62*max(0.,dot(normal,L)));
           float shine = pow(max(0.,dot(normal,normalize(K+V))), 36.);
           float glint = pow(max(0.,dot(normal,normalize(L+V))), 12.);
           colour += finish.w * (vec3(1.,.87,.68) * shine*.28 + tint * light * glint*.7);
-          colour *= .68+.32*smoothstep(0.,.42,position.y);
+          colour *= .76+.24*smoothstep(0.,.42,position.y);
           colour *= 1.-.68*smoothstep(2.65,3.45,position.y);
         }
       }`,
@@ -170,7 +170,7 @@ export function interior(plan: Wall) {
         // Above the ceiling line the cornice recedes into the scene background.
         float above = smoothstep(3.48, 4.17, view.y + point.y);
         float start = mix(.77, 2.68, smoothstep(.05, 1.68, view.z + point.z));
-        rgb = mix(rgb, vec3(15.,18.,17.) / 255., above * smoothstep(start,3.49,point.y));
+        rgb = mix(rgb, vec3(36.,27.,23.) / 255., above * smoothstep(start,3.49,point.y));
         gl_FragColor = sRGBTransferEOTF(vec4(rgb,1.));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

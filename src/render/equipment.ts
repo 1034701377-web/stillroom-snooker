@@ -5,8 +5,8 @@ import { ballMaterial } from './equipment/phenolic.ts'
 import { ballShadows } from './equipment/shadows.ts'
 
 const pigments = [
-  0xf6efda, 0xba0016, 0xf2ac06, 0x005026,
-  0x773319, 0x073ab4, 0xf37092, 0x08090c
+  0xfff5dc, 0xcb001b, 0xffbd0a, 0x006838,
+  0x904020, 0x0945c6, 0xfa7596, 0x090a0e
 ].map(hex => new THREE.Color(hex))
 const capacity = 22
 

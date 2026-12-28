@@ -39,7 +39,7 @@ function diffuser() {
   const lamp = new THREE.Group()
   lamp.name = 'Suspended opal table light'
   lamp.position.y = .84 + glassHeight
-  const black = new THREE.MeshStandardMaterial({ color: 0x101012, roughness: .82, metalness: .68 })
+  const black = new THREE.MeshStandardMaterial({ color: 0x202022, roughness: .69, metalness: .38 })
   const shell = new THREE.BoxGeometry(3.32, .167, 1.265)
   const p = shell.attributes.position
   for (let i = 0; i < p.count; i++) {
@@ -48,17 +48,21 @@ function diffuser() {
   shell.computeVertexNormals()
   lamp.add(new THREE.Mesh(shell.translate(0, .084, 0), black))
   for (const s of [-1, 1]) {
-    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(3.32, .022, .102).translate(0, -.007, s * .581), black))
-    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(.09, .022, 1.06).translate(s * 1.615, -.007, 0), black))
+    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(3.32, .052, .102).translate(0, -.022, s * .581), black))
+    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(.09, .052, 1.06).translate(s * 1.615, -.022, 0), black))
     const reach = height - .84 - glassHeight - .16
     for (const t of [-1, 1]) {
       const cable = new THREE.CylinderGeometry(.006, .006, reach, 8)
       lamp.add(new THREE.Mesh(cable.translate(s * 1.19, .16 + reach / 2, t * .32), black))
     }
   }
+  // Recess the opal panels behind a black perimeter and cross-baffles.
+  for (const x of [-.79, 0, .79]) {
+    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(.023, .038, 1.06).translate(x, -.019, 0), black))
+  }
   const glass = new THREE.PlaneGeometry(3.14, 1.06).rotateX(Math.PI / 2)
   lamp.add(new THREE.Mesh(glass, new THREE.MeshBasicMaterial({
-    color: new THREE.Color(3.4, 3.06, 2.54)
+    color: new THREE.Color(2.42, 2.20, 1.87)
   })))
   lamp.traverse(part => part.layers.set(1))
   return lamp
