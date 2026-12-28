@@ -13,6 +13,8 @@ export interface Pose {
   follow?: Point
   peek?: number
   anchor?: Point
+  /** Low standing inspection crouch without showing the cue stick. */
+  crouchInspect?: boolean
 }
 export interface Picture {
   pose: Pose
@@ -22,6 +24,8 @@ export interface Picture {
   rotations?: Float32Array
   cueDots?: boolean
   showPower3D?: boolean
+  /** Cloth hover target ring when standing or placing the cue ball. */
+  hoverPoint?: Point | null
   pullback: number
   guides: boolean
   movingCue: boolean
