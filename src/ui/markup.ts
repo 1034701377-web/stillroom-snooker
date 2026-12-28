@@ -10,14 +10,39 @@ const paths: Record<string, string> = {
   muted: 'M3 9h4l5-4v14l-5-4H3z M16 10l5 5 M21 10l-5 5',
   fullscreen: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
   exit: 'M9 4v5H4 M20 9h-5V4 M15 20v-5h5 M4 15h5v5',
-  pause: 'M9 5v14H7V5z M17 5v14h-2V5z',
+  pause: 'M6 4h4v16H6z M14 4h4v16h-4z',
+  replay: 'M4 5h10q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2M7 8v8l6-4z M18 9l5-3v12l-5-3z',
   close: 'M5 5l14 14 M5 19 19 5',
   edit: 'M4 16 16 4q1-1 2 0l2 2q1 1 0 2L8 20l-5 1z M14 6l4 4 M12 20h9',
   skip: 'M4 5l10 7-10 7z M18 5v14',
   rack: 'M12 3 2 20h20z M12 10v.1 M9 15v.1 M15 15v.1',
 }
 
-export const icon = (key: string) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`
+export const icon = (key: string) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}" ${key === 'pause' || key === 'replay' ? 'fill="currentColor" fill-rule="evenodd" stroke="none"' : ''}/></svg>`
+function mouse(kind: 'spin' | 'wheel' | 'drag' | 'click') {
+  const spin = kind === 'spin', wheel = kind === 'wheel'
+  return `<svg class="mouse" role="img" aria-label="${spin ? 'Move mouse' : wheel ? 'Mouse wheel' : kind === 'drag' ? 'Left drag' : 'Left click'}"
+      viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8">
+    <rect x="9" y="6" width="14" height="20" rx="7"/>
+    ${wheel ? '<rect x="14.5" y="9" width="3" height="7" rx="1.5" fill="currentColor" stroke="none"/><path d="M27 9v13m-3-10 3-3 3 3m-6 7 3 3 3-3"/>'
+      : '<path d="M9 15h14M16 6v9"/>'}
+    ${spin || kind === 'drag' ? '<path d="M6 13l-3 3 3 3m20-6 3 3-3 3"/>' : ''}
+    ${spin ? '<path d="M13 4l3-3 3 3m-6 24 3 3 3-3"/>' : ''}
+    ${!spin && !wheel ? '<path d="M10 14v-1a6 6 0 0 1 5-6v7z" stroke="none" fill="currentColor"/>' : ''}
+  </svg>`
+}
+
+export function shortcuts(stance: string, placing: boolean) {
+  const key = (text: string) => `<kbd>${text}</kbd>`
+  const hints = stance === 'cue'
+    ? [[key('S'), 'Stand'], [key('Space'), 'Shot'], [key('Alt') + ' + ' + mouse('spin'), 'Add spin'],
+      [key('C'), 'Clear spin'], [mouse('wheel'), 'Set power'], [key('Alt') + ' + ' + mouse('wheel'), 'Elevation']]
+    : placing ? [[key('W'), 'Aim'], [key('Esc'), 'Cancel']]
+    : stance === 'top' ? [[key('W'), 'Aim'], [key('S'), 'Stand'], [key('T'), 'Return'], [mouse('click'), 'Target']]
+    : [[key('W'), 'Aim'], [key('X'), 'Crouch'], [key('T'), 'Top'], [mouse('drag'), 'Look'], [key('R'), 'Reset']]
+  return hints.map(([input, label]) => `<span>${input} ${label}</span>`).join('')
+}
+
 export const button = (act: string, text: string, cls = '') => `<button data-do="${act}" class="${cls}">${text}</button>`
 export const names = ['White', 'Red', 'Yellow', 'Green', 'Brown', 'Blue', 'Pink', 'Black']
 export const levels: Record<Difficulty, string> = { easy: 'Easy', matched: 'Matched', challenge: 'Challenge' }
@@ -66,7 +91,7 @@ function setup(panel: Panel, prefs: Preferences, driver: Driver) {
       const rows = Object.entries(levels).map(([id, name], i) => {
         const dots = Array.from({length: 10}, (_, j) =>
           `<i style="--fill:${Math.min(1, Math.max(0, [3.5, 6.5, 9][i] - j)) * 100}%"></i>`).join('')
-        return button('level-' + id, `<span>${name}<small>${subtitles[i]}</small></span><span class="rating">${dots}</span>`, 'level ' + id)
+        return button('level-' + id, `<span>${name}<small>${subtitles[i]}</small></span><span class="rating" aria-hidden="true">${dots}</span>`, 'level ' + id)
       })
       return sheet('Select level', `<section>${rows.join('')}${format}${clock}</section>${cancel}`,
         driver === 'local' ? 'Single Play' : driver === 'demo' ? 'Simulated LLM' : 'LLM opponent', false)
@@ -91,15 +116,30 @@ export function sheet(title: string, content: string, kicker = '', closable = tr
     `<h2 id="sheet-title">${title}</h2>${content}`
 }
 
+export function basicControls(first = false) {
+  return `<div class="basic">
+    <h2 ${first ? '' : 'id="sheet-title"'}>Basic Controls</h2>
+    <div class="guide-keys">
+      <span><kbd>W</kbd>Aiming mode</span>
+      <span><kbd>A</kbd>Left</span><span><kbd>S</kbd>Stand</span><span><kbd>D</kbd>Right</span>
+    </div>
+    <div class="guide-look">${mouse('drag')} Mouse drag to look around</div>
+    <div class="guide-look"><kbd>R</kbd> Reset view</div>
+    <p>More controls appear at bottom right as you aim.</p>
+    ${button(first ? 'dismiss-help' : 'close', 'Close', 'key')}
+  </div>`
+}
+
 export function controls(threeD: boolean) {
+  if (threeD && matchMedia('(pointer: fine) and (min-width: 651px)').matches) return basicControls()
   return sheet('Controls', `<dl>
-    ${threeD ? '<dt>Stand</dt><dd>S to stand. Drag to walk around, scroll to zoom. R resets the camera.</dd><dt>Aim</dt><dd>W to aim, X for a low stance. Drag to aim, right-drag to lean. T toggles overhead. V cycles views.</dd>' : '<dt>Aim</dt><dd>Click or drag on the cloth to aim.</dd>'}
+    ${threeD ? '<dt>Stand</dt><dd>S to stand. Drag to look around, click a target, scroll to zoom. X to crouch. R resets the camera.</dd><dt>Aim</dt><dd>W to aim. Drag to aim, right-drag to lean. T toggles overhead. V cycles views.</dd>' : '<dt>Aim</dt><dd>Click or drag on the cloth to aim.</dd>'}
     <dt>Turn</dt><dd>A / D or ← / →. Hold Shift for precision.</dd>
     <dt>Shot</dt><dd>Scroll while aiming or use ↑ / ↓ for power. Space to strike${threeD ? ', or pull and release the shaft' : ''}.</dd>
     <dt>Spin</dt><dd>Alt + move for side, top or screw. C to centre. Alt + scroll for elevation.</dd>
-    <dt>In hand</dt><dd>Click or drag inside the D. P to reposition.</dd>
-    <dt>Retry</dt><dd>Backspace or Shift + R when enabled. R also retries the last shot in practice.</dd>
-    <dt>Touch</dt><dd>Drag to aim. Use two fingers to orbit or pinch. Tap the white for spin.</dd>
+    <dt>In hand</dt><dd>Click inside the D to place. P to reposition, Esc to cancel.</dd>
+    <dt>Retry</dt><dd>Backspace or Shift + R when enabled.</dd>
+    <dt>Touch</dt><dd>Tap a target or drag in Aim. Use two fingers to orbit or pinch. Tap the white button for spin.</dd>
     </dl>${button('close', 'Back', 'key')}`)
 }
 

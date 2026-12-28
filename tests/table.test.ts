@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cueLift, firstAim, guide, towards } from '../src/game/aim.ts'
+import { contactOpacity, cueLift, firstAim, guide, towards } from '../src/game/aim.ts'
 import { arrange, freeResult, layout, legalPoint } from '../src/game/practice.ts'
 import { Replay } from '../src/game/replay.ts'
-import { HALF_WIDTH, POCKETS, RADIUS as R, rack, SPOTS } from '../src/game/table.ts'
+import { HALF_LENGTH, HALF_WIDTH, POCKETS, RADIUS as R, rack, SPOTS } from '../src/game/table.ts'
 import type { Shot } from '../src/game/types.ts'
 import { initialDirection, simulate } from '../src/physics/index.ts'
 import { inspect, newFrame, settle, targets, validateShot } from '../src/rules/index.ts'
@@ -87,4 +87,17 @@ test('a ball behind the tip raises the cue, and spin guides use the launch direc
   assert.equal(guide(f.balls, d).object?.i, 19)
   assert.equal(inspect(f, d).inferredColour, 5)
   assert.equal(validateShot(f, shot), null)
+})
+
+test('contact hints fade at half-table without hiding the actual first hit from the rules', () => {
+  const balls = layout('empty')
+  Object.assign(balls[0], { x: -1, z: 0 })
+  const shot = arrange(balls, 1, { x: 1, z: 0 })
+  const hit = guide(shot, { x: 1, z: 0 })
+  assert.equal(hit.object?.i, 1)
+  assert.equal(contactOpacity(hit.end.x - shot[0].x), 0)
+  assert.equal(contactOpacity(1), 1)
+  assert.ok(contactOpacity(1.6) > contactOpacity(HALF_LENGTH))
+  assert.ok(contactOpacity(HALF_LENGTH) > 0)
+  assert.equal(contactOpacity(HALF_LENGTH + .000001), 0)
 })

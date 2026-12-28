@@ -26,7 +26,7 @@ function framePart(surface: Surface, x: number, z: number, sx: number, sz: numbe
 
 const apron: Profile = [
   [0, -.048, .19], [.018, -.061, .39], [.018, -.081, .61], [.008, -.09, .42],
-  [.008, -.196, .55], [.005, -.205, .58], [-.004, -.214, .41], [-.024, -.225, .23]
+  [.008, -.196, .55], [.005, -.205, .58], [-.004, -.214, .41], [-.012, -.218, .34], [-.024, -.225, .23]
 ]
 const leg: Profile = [
   [.012, -.063, .24], [.012, -.215, .51], [.009, -.229, .49], [0, -.234, .3],
@@ -53,9 +53,9 @@ function contactMap() {
 
 export function frame(group: Group, stock: Stock) {
   const contact = new Surface()
-  framePart(stock.walnut, 0, 0, A - .08, B - .08, .052, apron)
+  framePart(stock.walnut, 0, 0, A + .072, B + .072, .083, apron)
   stock.walnut.grid(1, 1, (i, j) => [
-    (2 * i - 1) * (A - .09), -.225, (2 * j - 1) * (B - .09), i, j, .32
+    (2 * i - 1) * (A + .048), -.225, (2 * j - 1) * (B + .048), i, j, .32
   ])
   const aboveLegs = { walnut: stock.walnut.indexCount, brass: stock.brass.indexCount }
   for (const x of [-1.59, -.53, .53, 1.59]) {

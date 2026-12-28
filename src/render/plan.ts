@@ -1,6 +1,6 @@
 import { BAULK, D_RADIUS, HALF_LENGTH as X, HALF_WIDTH as Z, POCKETS, RADIUS as R, SPOTS, TIP_OFFSET } from '../game/table.ts'
 import type { Point } from '../game/types.ts'
-import { clamp, guide } from '../game/aim.ts'
+import { clamp, contactOpacity, guide } from '../game/aim.ts'
 import { initialDirection } from '../physics/contact.ts'
 import type { Picture, View } from './view.ts'
 
@@ -19,7 +19,7 @@ export function createPlan(canvas: HTMLCanvasElement): View {
       ctx.stroke()
     }
   }
-  function line(a: Point, b: Point, color: string, width: number) {
+  function line(a: Point, b: Point, color: string | CanvasGradient, width: number) {
     ctx.lineWidth = width
     ctx.strokeStyle = color
     ctx.beginPath()
@@ -81,12 +81,22 @@ export function createPlan(canvas: HTMLCanvasElement): View {
       circle(p, p.r, '#0a0909')
     }
     if (shot && guides) {
-      const g = guide(balls, initialDirection(shot))
-      line(balls[0], g.end, '#fffbeb9a', .005)
-      if (g.object) {
+      const d = initialDirection(shot), start = balls[0]
+      const g = guide(balls, d)
+      const distance = Math.hypot(g.end.x - start.x, g.end.z - start.z)
+      const reach = Math.min(distance, X)
+      const end = { x: start.x + reach * d.x, z: start.z + reach * d.z }
+      const band = ctx.createLinearGradient(start.x, start.z, end.x, end.z)
+      band.addColorStop(0, '#fff4')
+      band.addColorStop(1, '#fff0')
+      line(start, end, band, 2 * R)
+      const opacity = contactOpacity(distance)
+      if (g.object && opacity) {
+        ctx.globalAlpha = opacity
         line(g.object, g.target, '#ffdf96ea', .006)
         line(g.end, g.tangent, '#fffc', .004)
         circle(g.end, R, 'transparent', '#fff9')
+        ctx.globalAlpha = 1
       }
     }
     if (shot) {

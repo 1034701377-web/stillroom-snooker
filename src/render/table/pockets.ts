@@ -4,8 +4,6 @@ import { mix, offset, radial, TAU } from './stock.ts'
 import type { Profile, Stock } from './stock.ts'
 import type { RailEnd } from './rails.ts'
 
-type Pocket = typeof POCKETS[number]
-
 function sweep(p: Point, a: Point, b: Point) {
   const start = Math.atan2(a.z - p.z, a.x - p.x)
   const finish = Math.atan2(b.z - p.z, b.x - p.x)
@@ -70,46 +68,5 @@ export function pocket(stock: Stock, a: RailEnd, b: RailEnd) {
     const [s, y, l] = lip[j]
     const q = mix(jaw, edge, s)
     return [q.x, y, q.z, u, y * 30, l]
-  })
-  net(stock, p)
-}
-
-// Opposite helical strands meet on each course. Drift the bottom outward a
-// little so the softly gathered cotton bag hangs clear of the frame.
-function net(stock: Stock, p: Pocket) {
-  const strands = 11, courses = 10
-  const bottom = { x: Math.sign(p.x) * .022, z: Math.sign(p.z) * .025 }
-  const point = (k: number, hand: number, row: number) => {
-    const t = row / courses
-    const n = radial((2 * k + row * hand) * Math.PI / strands)
-    const r = p.r - .006 - .008 * Math.sin(t * Math.PI * 1.75) - (p.r - .008) * t ** 6
-    const q = offset(offset(p, bottom, t), n, r)
-    return { ...q, y: -.055 - .208 * t + .003 * Math.sin(k * 2 + row) * t, n }
-  }
-  for (let k = 0; k < strands; k++) {
-    for (const hand of [-1, 1]) {
-      const sections = Array.from({ length: courses + 1 }, (_, row) => {
-        const { x, z, y, n } = point(k, hand, row)
-        const before = point(k, hand, Math.max(0, row - 1)), after = point(k, hand, Math.min(courses, row + 1))
-        const dy = after.y - before.y
-        const by = n.z * (after.x - before.x) - n.x * (after.z - before.z)
-        const size = .00185 / Math.hypot(dy, by)
-        return { x, z, y, n, bx: -n.z * dy * size, by: by * size, bz: n.x * dy * size }
-      })
-      stock.cord.grid(courses, 4, (i, j) => {
-        const { x, y, z, n, bx, by, bz } = sections[i]
-        const s = Math.sin(j * Math.PI / 2), d = Math.cos(j * Math.PI / 2) * .00185
-        const light = .24 + .62 * Math.min(i / 3, 1) - .22 * (i / courses) ** 4
-        return [x + n.x * d + bx * s, y + by * s, z + n.z * d + bz * s, i, j, light]
-      })
-    }
-  }
-  const cuff: Profile = [
-    [p.r - .009, -.058, .19], [p.r - .005, -.056, .32],
-    [p.r - .002, -.058, .63], [p.r - .003, -.064, .59], [p.r - .008, -.067, .48]
-  ]
-  stock.cord.grid(28, cuff.length - 1, (i, j) => {
-    const [r, y, l] = cuff[j], q = offset(p, radial(TAU * i / 28), r)
-    return [q.x, y, q.z, i, j, l]
   })
 }

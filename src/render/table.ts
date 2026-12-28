@@ -23,7 +23,7 @@ export function createTable() {
     color: 0x09080a, vertexColors: true
   }))
   const timber = parts.walnut.add(group, 'French polish', new MeshPhysicalMaterial({
-    ...walnut(), roughness: .43, clearcoat: .85, clearcoatRoughness: .13, vertexColors: true,
+    ...walnut(), roughness: .39, clearcoat: .96, clearcoatRoughness: .215, vertexColors: true,
     // Keep steep, subpixel faces on the leg blocks behind the cloth under MSAA.
     polygonOffset: true, polygonOffsetFactor: .65
   }))
@@ -34,7 +34,7 @@ export function createTable() {
     map: brushed(), color: 0xcf9e61, metalness: .77, roughness: .265, vertexColors: true
   }))
   const leather = parts.leather.add(group, 'Pocket leathers', new MeshStandardMaterial({
-    normalMap: hide(), color: 0x141314, roughness: .44, vertexColors: true
+    normalMap: hide(), color: 0x191819, roughness: .52, vertexColors: true
   }))
   // Correct the central probe's parallax on the rail. In the overhead view
   // the diffuser is inside the cushion rectangle, not directly above the wood.
@@ -47,13 +47,10 @@ export function createTable() {
           float upper = smoothstep(.1, .44, reflectVec.y);
           vec3 lookup = mix(reflectVec, normalize(plane), upper);
           vec4 envMapColor = textureCubeUV(envMap, envMapRotation * lookup, roughness);
-          envMapColor.rgb *= mix(.22, .86, upper) * (1. - .74 * smoothstep(.22, .44, roughness));
+          envMapColor.rgb *= mix(.30, 1.14, upper) * (1. - .80 * smoothstep(.235, .44, roughness));
         `))
     }
   }
-  parts.cord.add(group, 'Woven cotton', new MeshLambertMaterial({
-    color: 0x827465, vertexColors: true
-  }))
   // Project the bounds of all eight legs up to the bed. If every
   // projection fits under solid cloth, skip their indices in both batches.
   function setEye(eye: Vector3) {

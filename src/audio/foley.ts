@@ -1,4 +1,4 @@
-import type { Impact, Shot } from '../game/types.ts'
+import type { Impact, Sample, Shot } from '../game/types.ts'
 
 type Sound = 'cue' | Impact['kind']
 type Mode = [hz: number, amplitude: number, decayMs: number]
@@ -53,23 +53,29 @@ function synthesize(ctx: AudioContext, kind: Sound) {
 
   switch (kind) {
     case 'cue':
-      // Leather tip, then the shaft and ferrule.
-      rub(0, 1.33, 450, 7400, .13, 1.52)
-      knock(.23, 1, [[191, .18, 22], [364, .28, 15], [711, -.37, 7.5], [1120, .51, 5.4],
-        [1565, .4, 3.1], [2360, -.34, 2.2], [3980, .31, 1.3], [6050, .15, .68]])
-      rub(.8, .65, 360, 3000, .3, 6.2)
+      // A dusty scrape, compression of leather, then the wood flexing.
+      rub(0, 1.62, 860, 8100, .08, .84)
+      rub(.23, 1.55, 220, 3150, .29, 4.8)
+      knock(.16, 1, [[354, .41, 7], [727, -.43, 4.6], [1187, .51, 3.2],
+        [1731, .35, 2.5], [2655, -.28, 1.8], [3962, .27, 1.13], [5604, .12, .63]])
+      knock(1.1, .8, [[157, .33, 16], [236, -.26, 12], [478, .26, 8], [893, -.12, 6]])
+      rub(1.8, .89, 100, 1220, 1.3, 10)
       break
     case 'ball':
-      knock(0, 1, [[780, .25, 3.3], [1220, -.32, 2.8], [2060, .52, 2.2],
-        [3090, .74, 1.75], [4330, .51, .94], [5870, -.46, .73], [8460, .31, .46], [12430, .19, .23]])
-      rub(0, 1.9, 1120, 13400, .05, .92)
-      rub(.12, .8, 920, 6800, .2, 3.5)
-      knock(.67, 1, [[267, -.095, 11], [579, .14, 6]])
+      // Two slightly detuned bodies share a brief, hard contact.
+      knock(0, 1, [[910, .3, 2.7], [1543, -.38, 2.6], [2411, .49, 2.4],
+        [3587, .59, 2.15], [4823, .45, 1.65], [6754, -.31, .89], [9267, .24, .44]])
+      knock(.12, .68, [[2348, .5, 2.6], [3672, -.48, 2.05], [5097, .36, 1.47], [7572, .32, .68]])
+      rub(0, 1.6, 1060, 11700, .045, .79)
+      rub(.15, 1.15, 690, 5300, .22, 2.95)
+      knock(.73, .9, [[264, -.18, 8], [571, .17, 5]])
       break
     case 'cushion':
-      rub(0, 1.55, 130, 2510, .47, 5.7)
-      knock(.25, 1, [[124, .57, 17], [220, .56, 11], [389, -.36, 9],
-        [628, .23, 5], [1030, .17, 3], [1920, -.1, 1.4]])
+      rub(0, 1.58, 180, 2420, .25, 3.9)
+      rub(.7, 2.18, 64, 735, .9, 13)
+      knock(.34, 1, [[96, .49, 19], [154, .52, 13], [267, -.45, 8.6],
+        [457, .21, 6.4], [814, .16, 3.8], [1605, -.12, 1.65]])
+      knock(3.8, .34, [[113, .6, 15], [316, -.31, 8], [766, .14, 3]])
       break
     case 'cloth':
       rub(0, 1.4, 160, 3500, .2, 3.2)
@@ -89,12 +95,12 @@ function synthesize(ctx: AudioContext, kind: Sound) {
       rub(14, .46, 120, 1450, 2, 13)
       rub(45, .39, 80, 1700, 6, 18)
       rub(71, .22, 160, 2400, 8, 17)
-      knock(103, 1, drop)
-      rub(103, 1.25, 330, 4900, .3, 4)
-      rub(104, .41, 140, 2050, 8, 32)
-      knock(184, .58, lip)
-      rub(184, .88, 245, 4100, .2, 3.1)
-      knock(239, .22, drop)
+      knock(117, .86, drop)
+      rub(117, 1.43, 125, 2850, .6, 6.2)
+      rub(120, .82, 92, 1610, 6, 38)
+      knock(196, .38, lip)
+      rub(196, .76, 183, 2700, .2, 4.1)
+      knock(246, .16, drop)
       break
     }
   }
@@ -107,7 +113,6 @@ function synthesize(ctx: AudioContext, kind: Sound) {
 }
 
 // A short stereo impulse response keeps the sharpest contacts in the room.
-// Only triggered sounds pass through it. There is no running noise source.
 function room(ctx: AudioContext) {
   const rate = ctx.sampleRate
   const impulse = ctx.createBuffer(2, Math.ceil(rate * .31), rate)
@@ -139,6 +144,9 @@ export class Foley {
   private voices = new Set<AudioBufferSourceNode>()
   private burstStart = -1
   private burstSize = 0
+  private baize?: AudioBuffer
+  private rolling?: { source: AudioBufferSourceNode, gain: GainNode, pan: StereoPannerNode }
+  private sample = 0
 
   /** Call from a pointer or key gesture, including when turning sound back on. */
   unlock(): void {
@@ -178,7 +186,58 @@ export class Foley {
     if (shot.power <= 0) return
     this.burstStart = -1
     const force = Math.sqrt(shot.power)
-    this.play('cue', .055 + .48 * force, .87 + .21 * force, pan)
+    this.play('cue', .055 + .48 * force, .89 + .16 * force, pan)
+  }
+
+  // Drive a single fabric bed from the fastest ball still on the cloth.
+  // Samples have irregular intervals near collisions. Use simulation time,
+  // so pitch and level are independent of display refresh rate.
+  roll(frames: Sample[], time: number, pan: number) {
+    if (!this.enabled || !this.audio) return
+    while (this.sample + 1 < frames.length && frames[this.sample + 1].t <= time) this.sample++
+    const a = frames[this.sample], b = frames[this.sample + 1]
+    if (!b) return this.silenceRoll()
+    let speed = 0
+    for (let i = 0; i < a.xyz.length; i += 3) {
+      if (a.xyz[i + 1] < .025 || a.xyz[i + 1] > .028 || b.xyz[i + 1] < .025) continue
+      speed = Math.max(speed, Math.hypot(b.xyz[i] - a.xyz[i], b.xyz[i + 2] - a.xyz[i + 2]) / (b.t - a.t))
+    }
+    const { ctx, input } = this.audio
+    if (!this.rolling) {
+      if (speed < .06) return
+      if (!this.baize) {
+        this.baize = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
+        const data = this.baize.getChannelData(0), random = noise(819)
+        let low = 0, mid = 0, high = 0
+        for (let i = 0; i < data.length; i++) {
+          const grain = random()
+          low += .012 * (grain - low)
+          mid += .07 * (grain - mid)
+          high += .29 * (grain - high)
+          data[i] = (mid - low + .18 * (high - mid)) * Math.min(1, i / 512, (data.length - i - 1) / 512)
+        }
+      }
+      const source = ctx.createBufferSource(), gain = ctx.createGain(), stereo = ctx.createStereoPanner()
+      source.buffer = this.baize
+      source.loop = true
+      gain.gain.value = 0
+      source.connect(gain).connect(stereo).connect(input)
+      source.start()
+      this.rolling = { source, gain, pan: stereo }
+      this.audio.output.gain.setTargetAtTime(1, ctx.currentTime, .003)
+    }
+    const level = Math.sqrt(Math.min(1, speed / 3.8))
+    this.rolling.gain.gain.setTargetAtTime(.046 * level, ctx.currentTime, .045)
+    this.rolling.source.playbackRate.setTargetAtTime(.46 + .77 * level, ctx.currentTime, .06)
+    this.rolling.pan.pan.setTargetAtTime(pan * .44, ctx.currentTime, .075)
+  }
+
+  silenceRoll() {
+    if (!this.rolling || !this.audio) return
+    const now = this.audio.ctx.currentTime
+    this.rolling.gain.gain.setTargetAtTime(0, now, .006)
+    this.rolling.source.stop(now + .035)
+    this.rolling = undefined
   }
 
   impact(event: Impact, pan: number): void {
@@ -200,7 +259,7 @@ export class Foley {
     }
     if (this.burstSize >= 6) return
     const n = this.burstSize++
-    const peak = kind === 'ball' ? .68 : kind === 'cushion' ? .35 : .27
+    const peak = kind === 'ball' ? .58 : kind === 'cushion' ? .41 : .22
     const delay = n === 0 ? 0 : n * .003 + Math.random() * .0018
     this.play(kind, peak * force / (1 + n * .48), .83 + .25 * force, pan, delay)
   }
@@ -233,6 +292,8 @@ export class Foley {
   }
 
   stop(): void {
+    this.sample = 0
+    this.silenceRoll()
     if (!this.audio) return
     const { ctx, output } = this.audio
     const now = ctx.currentTime

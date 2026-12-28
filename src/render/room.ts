@@ -3,7 +3,7 @@ import { interior } from './room/interior.ts'
 import { height, lampY, glassHeight, paintCeiling, paintFloor, type Wall } from './room/paint.ts'
 
 const plans: Wall[] = [
-  { name: 'bar', half: 4.2, lamp: 1.94 },
+  { name: 'bar', half: 4.2, lamp: 2.04 },
   { name: 'window', half: 5.2, lamp: 2.76 },
   { name: 'end', half: 4.2, lamp: 1.94 },
   { name: 'bench', half: 5.2, lamp: 2.76 },
@@ -39,7 +39,7 @@ function diffuser() {
   const lamp = new THREE.Group()
   lamp.name = 'Suspended opal table light'
   lamp.position.y = .84 + glassHeight
-  const black = new THREE.MeshStandardMaterial({ color: 0x101012, roughness: .82, metalness: .68 })
+  const black = new THREE.MeshStandardMaterial({ color: 0x202022, roughness: .69, metalness: .38 })
   const shell = new THREE.BoxGeometry(3.32, .167, 1.265)
   const p = shell.attributes.position
   for (let i = 0; i < p.count; i++) {
@@ -48,17 +48,21 @@ function diffuser() {
   shell.computeVertexNormals()
   lamp.add(new THREE.Mesh(shell.translate(0, .084, 0), black))
   for (const s of [-1, 1]) {
-    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(3.32, .022, .102).translate(0, -.007, s * .581), black))
-    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(.09, .022, 1.06).translate(s * 1.615, -.007, 0), black))
+    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(3.32, .052, .102).translate(0, -.022, s * .581), black))
+    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(.09, .052, 1.06).translate(s * 1.615, -.022, 0), black))
     const reach = height - .84 - glassHeight - .16
     for (const t of [-1, 1]) {
       const cable = new THREE.CylinderGeometry(.006, .006, reach, 8)
       lamp.add(new THREE.Mesh(cable.translate(s * 1.19, .16 + reach / 2, t * .32), black))
     }
   }
+  // Recess the opal panels behind a black perimeter and cross-baffles.
+  for (const x of [-.79, 0, .79]) {
+    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(.023, .038, 1.06).translate(x, -.019, 0), black))
+  }
   const glass = new THREE.PlaneGeometry(3.14, 1.06).rotateX(Math.PI / 2)
   lamp.add(new THREE.Mesh(glass, new THREE.MeshBasicMaterial({
-    color: new THREE.Color(3.4, 3.06, 2.54)
+    color: new THREE.Color(2.42, 2.20, 1.87)
   })))
   lamp.traverse(part => part.layers.set(1))
   return lamp
@@ -87,10 +91,10 @@ export function environment(renderer: THREE.WebGLRenderer, room: THREE.Group) {
   card(emitter(.012, .16, .043), 3.57, 1.78, -.19).rotation.x = -Math.PI / 2
   card(emitter(1.8, 1.73, 1.59), 3.14, 1.06, glassHeight).rotation.x = Math.PI / 2
   card(emitter(12.3, 11.87, 10.95), 3.14, .67, glassHeight - .001).rotation.x = Math.PI / 2
-  const amber = emitter(2.1, .86, .26)
+  const amber = emitter(1.55, .68, .22)
   plans.forEach((wall, i) => {
     for (const s of [-1, 1]) {
-      const light = card(amber, .16, .28, lampY - .84)
+      const light = card(amber, .216, .30, lampY - .84)
       light.rotation.y = (i - 1) * Math.PI / 2
       light.translateZ(wall.half === 4.2 ? -4.99 : -3.99)
       light.translateX(s * wall.lamp)

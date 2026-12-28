@@ -8,17 +8,17 @@ import { applyClockTimeout, clockStatus, finishFrame, newMatch, validBestOf, typ
 import { cancelTurn, opponent, prepare, resetOpponent, think } from './game/player.ts'
 import { arrange, freeResult, layout, type Layout } from './game/practice.ts'
 import type { Stroke } from './game/replay.ts'
-import { HALF_LENGTH, HALF_WIDTH } from './game/table.ts'
-import type { Point, Shot } from './game/types.ts'
+import { BAULK, D_RADIUS, HALF_LENGTH, HALF_WIDTH, RADIUS } from './game/table.ts'
+import type { Ball, Point, Shot } from './game/types.ts'
 import { AIM_INTERVAL_MS } from './net/protocol.ts'
 import { RoomClient, type RoomEvent } from './net/room.ts'
 import { initialDirection, simulate } from './physics/index.ts'
-import { Director, openTable } from './render/director.ts'
+import { Director, heldTurn, openTable } from './render/director.ts'
 import { pick, type CameraMode } from './render/view.ts'
 import { canPlaceCue, concede, inspect, newFrame, nominate, placeCue, respond, settle, targets, validateShot } from './rules/index.ts'
 import { gestures, grabCue, spinPad } from './ui/gestures.ts'
 import { decisionCard, labels } from './ui/hud.ts'
-import { board, breakAward, button, dialog, editor, icon, levels, toggle,
+import { basicControls, board, breakAward, button, dialog, editor, icon, levels, shortcuts, toggle,
   type Mode, type Driver, type Preferences, type Sheet } from './ui/markup.ts'
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -28,8 +28,10 @@ const power = el<HTMLInputElement>('power'), lift = el<HTMLInputElement>('lift')
 const foley = new Foley()
 const room = new RoomClient(online)
 const prefKey = 'stillroom.options.v1'
+let showHelp = true
 const prefs: Preferences = { audio: true, guides: true, record: true, dots: false, clock: 0, bestOf: 1, difficulty: 'matched' }
 try {
+  showHelp = !localStorage.getItem('stillroom.controls.v1')
   const saved = JSON.parse(localStorage.getItem(prefKey) || '{}')
   for (const key of ['audio', 'guides', 'record', 'dots'] as const) {
     if (typeof saved[key] === 'boolean') prefs[key] = saved[key]
@@ -45,7 +47,6 @@ function savePreferences() {
 let modal: Sheet | null = null
 let driver: Driver = 'local'
 let nominating = false
-let placementStart: Frame | null = null
 let rackOpen = true
 let remoteAim: Shot | null = null
 let previewTimer = 0
@@ -68,7 +69,7 @@ let lastLift = 0
 let jump: Stroke | null = null
 let editing = false
 let previousStance: CameraMode = 'table'
-let placing = false
+let placing: Ball | null = null
 let selection: number | null = null
 let appeal = false
 let offerConcede = true
@@ -157,10 +158,10 @@ function announce(text: string) {
   celebrationTimer = window.setTimeout(() => { banner.hidden = true }, 2500)
 }
 function releaseControls() {
+  stopTurning()
   releasePointers()
   activeGesture = null
   pulling = null
-  placementStart = null
 }
 function clearDesk() {
   stopClock()
@@ -172,13 +173,15 @@ function clearDesk() {
   el('conversation').hidden = true
   el<HTMLInputElement>('words').value = ''
   el('more').hidden = true
-  for (const id of ['turn', 'foul', 'readout', 'reticle']) el(id).hidden = true
+  for (const id of ['turn', 'foul', 'readout']) el(id).hidden = true
   notify('')
   el('announcement').hidden = true
   el('spin-panel').hidden = true
   selection = null
   releaseControls()
-  appeal = editing = placing = false
+  appeal = editing = false
+  placing = null
+  previousStance = 'table'
   jump = last = null
   review?.terminate()
   review = null
@@ -230,6 +233,16 @@ function start(kind: Mode, nextFrame = false, received?: Frame) {
   el('game').hidden = false
   director.camera('table', true)
   enterTurn()
+  if (showHelp && !editing && kind !== 'online' && director.view.threeD &&
+      matchMedia('(pointer: fine) and (min-width: 950px) and (min-height: 580px)').matches) {
+    el('first-help').innerHTML = basicControls(true)
+    el('first-help').hidden = false
+    rememberHelp()
+  }
+}
+function rememberHelp() {
+  showHelp = false
+  try { localStorage.setItem('stillroom.controls.v1', 'seen') } catch { /* Once per tab. */ }
 }
 function icons() {
   const sound = control('audio')
@@ -243,13 +256,11 @@ function icons() {
   el('record').querySelector('span')!.textContent = prefs.record ? 'On' : 'Off'
   director.cueDots = prefs.dots
   el('game').dataset.stance = director.mode
+  el('instant-replay').hidden = !last || director.moving || !!modal
+  el('skip').hidden = !director.canSkip || !!modal
   el('stances').hidden = !director.view.threeD || editing || director.moving
   for (const b of el('stances').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.do === director.mode))
-  const hints = director.cueView
-    ? ['S Stand', 'Space Shot', 'Alt+Drag Spin', 'C Clear spin', 'Wheel Power', 'Alt+Wheel Elevation']
-    : ['W Aim', 'A/D Turn', 'Drag Look', 'T Top view', 'R Reset']
-  if (practice() && last && !director.cueView) hints[hints.length - 1] = 'R Retry'
-  replaceHtml(el('shortcuts'), hints.map(h => h.replace(/^(\S+)/, '<kbd>$1</kbd>')).map(h => '<span>' + h + '</span>').join(''))
+  replaceHtml(el('shortcuts'), shortcuts(director.mode, !!placing))
   el('shortcuts').hidden = !director.view.threeD || editing || director.moving || !mine()
 }
 
@@ -295,12 +306,16 @@ function updatePosition() {
   const pullback = pulling ? .044 + .245 * aim.power : .016 + .018 * aim.power
   const preview = mode === 'online' && room.peerOnline && !mine() ? remoteAim : null
   el('game').toggleAttribute('data-preview', !!preview)
-  director.show(frame.balls, preview ?? aim, pullback, ready || !!preview, ready && prefs.guides,
-    ready && placing, editing ? selection : frame.freeBallNominee, placementStart?.balls[0])
-  if (mode === 'online' && ready && !frame.actions.length) {
+  const showCue = (director.cueView || !director.view.threeD) && !placing && (ready || !!preview)
+  director.show(frame.balls, preview ?? aim, pullback, showCue, showCue && ready && prefs.guides, {
+    anchor: ready && placing ? placing : undefined,
+    selected: editing ? selection : frame.freeBallNominee,
+    showPower3D: director.cueView && mayShoot() && !placing
+  })
+  if (mode === 'online' && ready && !placing && !frame.actions.length) {
     clearTimeout(previewTimer)
     if (!room.sendAim(aim)) previewTimer = window.setTimeout(() => {
-      if (mode === 'online' && mayShoot()) room.sendAim(aim)
+      if (mode === 'online' && mayShoot() && !placing) room.sendAim(aim)
     }, AIM_INTERVAL_MS + 1)
   }
 }
@@ -342,7 +357,7 @@ function aimUI() {
   power.value = String(Math.round(aim.power * 1000) / 10)
   el('strength').textContent = power.value + '%'
   lift.value = String(Math.round(manualLift * 180 / Math.PI))
-  for (const item of document.querySelectorAll<HTMLElement>('#tip span, #cue-dot i, #reticle i')) {
+  for (const item of document.querySelectorAll<HTMLElement>('#tip span, #cue-dot i')) {
     item.style.left = 50 + aim.side * 43 + '%'
     item.style.top = 50 - aim.vertical * 43 + '%'
   }
@@ -365,9 +380,8 @@ function refresh() {
   control('retry').hidden = !retryEnabled()
   control('retry').disabled = !last
   control('edit').hidden = mode !== 'free'
-  el('skip').hidden = !moving
-  el('editor').hidden = !editing
-  if (editing) {
+  el('editor').hidden = !editing || moving
+  if (editing && !moving) {
     el('editor').innerHTML = editor(frame.balls, selection)
     el('rack').hidden = !rackOpen
     control('rack').setAttribute('aria-expanded', String(rackOpen))
@@ -390,7 +404,8 @@ function enterTurn(resetAim = true) {
   cancelTurn()
   stopClock()
   shotMs = 0
-  placing = frame.inHand && !director.cueView && mine() && !frame.actions.length
+  placing = frame.inHand && mine() && !frame.actions.length && frame.winner === null ? frame.balls[0] : null
+  if (placing) director.camera('table', true)
   nominating = frame.freeBall && !frame.freeBallDeclined
   el('more').hidden = true
   el('turn').hidden = el('foul').hidden = true
@@ -451,7 +466,7 @@ function play(stroke: Stroke, finish: () => void, drawn = false) {
   releaseControls()
   el('spin-panel').hidden = true
   stopClock()
-  for (const id of ['foul', 'turn', 'readout', 'reticle', 'more']) el(id).hidden = true
+  for (const id of ['foul', 'turn', 'readout', 'more']) el(id).hidden = true
   director.start(stroke, finish, drawn)
   refresh()
 }
@@ -481,6 +496,7 @@ function strike(selected?: Shot, drawn = false) {
   beforeFrameMs = frameMs
   lastLift = manualLift
   last = stroke
+  placing = null
   play(stroke, () => {
     if (sim.jumpReview && mode !== 'free' && mode !== 'online') {
       frame = { ...before, balls: sim.balls }
@@ -592,9 +608,11 @@ function reviewFoul() {
 }
 
 function show(page: Sheet, verdict?: string) {
+  if (page === 'controls') rememberHelp()
+  el('first-help').hidden = true
   stopClock()
   el('announcement').hidden = el('rule-banner').hidden = el('more').hidden = true
-  el('turn').hidden = el('foul').hidden = el('reticle').hidden = el('readout').hidden = true
+  el('turn').hidden = el('foul').hidden = el('instant-replay').hidden = el('skip').hidden = el('readout').hidden = true
   if (!modal) {
     if (pulling) aim.power = pulling.power
     releaseControls()
@@ -605,7 +623,7 @@ function show(page: Sheet, verdict?: string) {
   modal = page
   sheetEl.innerHTML = dialog(page, {
     mode, frame, match, players: players(), prefs, verdict, threeD: director.view.threeD,
-    canReplay: !!last && !director.moving && mode !== 'online',
+    canReplay: !!last && !director.moving,
     canRetry: retryEnabled() && !!last && !editing && !director.moving,
     driver,
     canConcede: !director.moving && mine() && inspect(frame).canConcede
@@ -671,6 +689,8 @@ function online(event: RoomEvent) {
   } else if (event.type === 'shot') {
     frame = event.frame
     const stroke: Stroke = { before: frame, shot: event.shot, sim: simulate(frame.balls, event.shot), after: event.result, elapsed: 0 }
+    last = stroke
+    placing = null
     play(stroke, () => complete(stroke))
   } else {
     frame = event.frame
@@ -698,12 +718,15 @@ function copyInvite() {
 }
 
 function camera(next?: CameraMode) {
-  if (!mode || !director.view.threeD) return
+  if (!mode || !director.view.threeD || director.moving || (editing && next === 'cue')) return
+  if (pulling) aim.power = pulling.power
+  releaseControls()
   if (director.mode !== 'top') previousStance = director.mode
   director.camera(next ?? (director.mode === 'table' ? 'cue' : director.mode === 'cue' ? 'top' : 'table'), true)
-  if (director.cueView) {
-    placing = false
+  if (director.cueView && placing) {
+    placing = null
     el('placement').hidden = true
+    notify('')
   }
   icons()
   updatePosition()
@@ -711,7 +734,6 @@ function camera(next?: CameraMode) {
 function setSpin(x: number, y: number) {
   const len = Math.max(1, Math.hypot(x, y))
   aim = { ...aim, side: x / len, vertical: y / len }
-  flash('reticle', '')
   aimUI()
 }
 function adjust(direction: Point) {
@@ -724,13 +746,14 @@ function adjust(direction: Point) {
   }
 }
 function turn(delta: number) {
+  if (director.mode === 'table' && mayShoot()) delta += director.align()
   const d = aim.direction
   adjust(heading(Math.atan2(d.z, d.x) + delta))
 }
 function updatePower(percent: number) {
   aim = { ...aim, power: clamp(Math.round(percent * 10), 10, 1000) / 1000 }
   aimUI()
-  flash('readout', 'Power · ' + power.value + '%')
+  if (!director.view.threeD) flash('readout', 'Power · ' + power.value + '%')
 }
 
 function chooseBall(n: number) {
@@ -827,6 +850,7 @@ function action(id: string) {
     case 'settings': case 'controls': case 'about': case 'menu': case 'layouts':
     case 'leave': case 'restart': case 'concede': return show(id)
     case 'home': return home()
+    case 'dismiss-help': el('first-help').hidden = true; return
     case 'close': return closeModal()
     case 'next':
       if (mode === 'online') {
@@ -903,6 +927,51 @@ function action(id: string) {
   }
 }
 
+const aimingKeys = new Set<string>()
+let turnFrame = 0, turnStart = 0, turnElapsed = 0, turnSign = 0, fineAim = false
+
+function stopTurning() {
+  if (turnFrame) cancelAnimationFrame(turnFrame)
+  turnFrame = turnSign = 0
+  aimingKeys.clear()
+}
+
+function advanceTurning(now: number) {
+  const seconds = Math.max(turnElapsed, (now - turnStart) / 1000)
+  const angle = heldTurn(seconds, director.cueView, fineAim) - heldTurn(turnElapsed, director.cueView, fineAim)
+  if (angle) turn(turnSign * angle)
+  turnElapsed = seconds
+}
+
+function animateTurning(now: number) {
+  if (!mayShoot()) return stopTurning()
+  advanceTurning(now)
+  turnFrame = requestAnimationFrame(animateTurning)
+}
+
+function changeTurning(e: KeyboardEvent) {
+  const key = e.key.toLowerCase(), down = e.type === 'keydown'
+  if (e.repeat || (!down && !aimingKeys.has(key) && key !== 'shift')) return
+  const now = performance.now()
+  if (turnSign) advanceTurning(now)
+  fineAim = e.shiftKey
+  if (key === 'shift') return
+  if (down) aimingKeys.add(key)
+  else aimingKeys.delete(key)
+  const right = aimingKeys.has('d') || aimingKeys.has('arrowright')
+  const left = aimingKeys.has('a') || aimingKeys.has('arrowleft')
+  const sign = Number(right) - Number(left)
+  if (turnSign === sign) return
+  if (turnFrame) cancelAnimationFrame(turnFrame)
+  turnFrame = 0
+  turnSign = sign
+  if (!sign) return
+  turnStart = now
+  turnElapsed = 0
+  if (down) turn(sign * (fineAim ? .0001 : director.cueView ? .00035 : .005))
+  turnFrame = requestAnimationFrame(animateTurning)
+}
+
 function keyboard(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey || modal || !mode) return
   const key = e.key.toLowerCase()
@@ -912,15 +981,14 @@ function keyboard(e: KeyboardEvent) {
   }
   if (e.target instanceof HTMLButtonElement && (e.key === 'Enter' || e.key === ' ')) return
   if (e.target instanceof HTMLInputElement && key.startsWith('arrow')) return
-  if (e.repeat && !key.startsWith('arrow') && key !== 'a' && key !== 'd') return
+  if (key === 'shift') return changeTurning(e)
+  if (e.repeat && !key.startsWith('arrow')) return
   switch (key) {
     case 'escape':
       if (!el('more').hidden) action('more')
       else if (placing && !el('placement').hidden) {
-        if (placementStart) frame = placementStart
-        releaseControls()
-        placing = false
-        refresh()
+        frame = placeCue(frame, placing)
+        finishPlacement()
       }
       else if (!el('spin-panel').hidden) action('spin')
       else if (editing) action('done')
@@ -931,13 +999,15 @@ function keyboard(e: KeyboardEvent) {
     case 'c': if (mayShoot()) setSpin(0, 0); break
     case 'w': camera('cue'); break
     case 'x':
-      if (director.view.threeD && director.cueView) director.crouch()
+      if (!placing && !editing) director.crouch()
       break
     case 's': camera('table'); break
-    case 'a': case 'd': turn((key === 'a' ? -1 : 1) * (e.shiftKey ? .0001 : director.cueView ? .0014 : .018)); break
+    case 'a': case 'd':
+      if (mayShoot()) changeTurning(e)
+      break
     case 'p':
       if (frame.inHand && mayShoot()) {
-        placing = true
+        placing ??= frame.balls[0]
         camera('top')
         refresh()
       }
@@ -945,7 +1015,7 @@ function keyboard(e: KeyboardEvent) {
     case 'g': action('guides'); break
     case 'm': action('audio'); break
     case 'r':
-      if (last && !editing && (practice() || (e.shiftKey && retryEnabled()))) retry()
+      if (e.shiftKey && retryEnabled()) retry()
       else camera('table')
       break
     case 'delete': case 'backspace':
@@ -963,7 +1033,7 @@ function keyboard(e: KeyboardEvent) {
       const horizontal = key === 'arrowleft' || key === 'arrowright'
       if (document.activeElement === el('tip')) {
         setSpin(aim.side + (horizontal ? sign * .04 : 0), aim.vertical + (horizontal ? 0 : sign * .04))
-      } else if (horizontal) turn(sign * (e.shiftKey ? .0001 : director.cueView ? .00055 : .018))
+      } else if (horizontal) changeTurning(e)
       else updatePower(aim.power * 100 + sign * (e.shiftKey ? .1 : .5))
       break
     }
@@ -972,10 +1042,56 @@ function keyboard(e: KeyboardEvent) {
   e.preventDefault()
 }
 
+function finishPlacement() {
+  placing = null
+  releaseControls()
+  director.camera('table', true)
+  notify('')
+  refresh()
+}
+
+function placeAt({ x, y }: { x: number, y: number }, confirm: boolean) {
+  if (!placing || !mayShoot()) return
+  const view = director.view
+  // Track the centre of the white, with a cloth hit as a second choice
+  // near the painted boundary. Keep the camera anchored to the starting spot.
+  const white = frame.balls[0]
+  const centre = view.point(x, y)
+  const cloth = view.point(x, y, 0)
+  let target = centre && canPlaceCue(frame, centre) ? centre : cloth && canPlaceCue(frame, cloth) ? cloth : null
+  if (confirm && pick(view, frame.balls, x, y, 0)?.i === 0 && !target) target = white
+  if (confirm && !target) return notify('Choose a clear spot inside the D')
+  if (!target && centre) {
+    const dx = Math.min(0, centre.x - BAULK)
+    const radius = Math.hypot(dx, centre.z)
+    if (centre.x > BAULK + RADIUS || radius > D_RADIUS + RADIUS) return
+    const scale = D_RADIUS / Math.max(D_RADIUS, radius)
+    target = { x: BAULK + dx * scale, z: centre.z * scale }
+    // Slide up to an obstruction, always keeping the preview legal.
+    if (!canPlaceCue(frame, target)) {
+      let low = 0, high = 1
+      for (let i = 0; i < 10; i++) {
+        const k = (low + high) / 2
+        if (canPlaceCue(frame, { x: white.x + (target.x - white.x) * k, z: white.z + (target.z - white.z) * k })) low = k
+        else high = k
+      }
+      target = { x: white.x + (target.x - white.x) * low, z: white.z + (target.z - white.z) * low }
+    }
+  }
+  if (!target) return
+  frame = placeCue(frame, target)
+  if (confirm) finishPlacement()
+  else {
+    updatePosition()
+    director.hover(target)
+  }
+}
+
 function bind(canvas: HTMLCanvasElement) {
   const view = director.view
   for (const b of document.querySelectorAll<HTMLButtonElement>('button[data-icon]')) b.insertAdjacentHTML('afterbegin', icon(b.dataset.icon!))
-  const unlock = () => {
+  const unlock = (event: Event) => {
+    if (!(event.target instanceof Element && event.target.closest('#first-help'))) el('first-help').hidden = true
     if (!el('turn').hidden) el('turn').classList.add('leaving')
     if (mode || modal === 'private') foley.unlock()
   }
@@ -993,6 +1109,8 @@ function bind(canvas: HTMLCanvasElement) {
   document.addEventListener('pointerdown', unlock, true)
   document.addEventListener('keydown', unlock, true)
   document.addEventListener('keydown', keyboard)
+  document.addEventListener('keyup', changeTurning)
+  window.addEventListener('blur', stopTurning)
   document.addEventListener('fullscreenchange', () => {
     icons()
     if (modal === 'menu') show('menu')
@@ -1033,6 +1151,15 @@ function bind(canvas: HTMLCanvasElement) {
   for (const slider of [power, lift]) slider.addEventListener('pointerup', () => slider.blur())
   spinPad(el('tip'), setSpin)
   releasePointers = gestures(canvas, {
+    place: placeAt,
+    hover(cursor) {
+      if (!cursor || !mayShoot()) return director.hover(null)
+      if (placing) return placeAt(cursor, false)
+      if (director.mode !== 'table') return
+      const p = view.point(cursor.x, cursor.y, 0)
+      director.hover(p && Math.abs(p.x) <= HALF_LENGTH && Math.abs(p.z) <= HALF_WIDTH ? p : null)
+    },
+    releasePeek: () => director.releasePeek(),
     begin(x, y, coarse) {
       activeGesture = null
       if (!mode || modal) return 'none'
@@ -1048,19 +1175,15 @@ function bind(canvas: HTMLCanvasElement) {
         return 'edit'
       }
       if (!mayShoot()) return 'orbit'
-      const spot = view.point(x, y, 0)
-      if (frame.inHand && !director.cueView && (b?.i === 0 || (spot && canPlaceCue(frame, spot)))) {
-        placementStart = frame
-        return 'place'
-      }
-      if (!coarse && view.threeD && director.mode === 'table') return 'orbit'
-      if (!b && view.threeD) {
+      if (placing) return 'place'
+      if (director.mode === 'table') return 'look'
+      if (!b && director.cueView) {
         pulling = grabCue(view, frame.balls[0], aim, x, y, coarse)
         if (pulling) return 'pull'
       }
       const cloth = view.point(x, y, 0)
       if (!director.cueView && (!cloth || Math.abs(cloth.x) > HALF_LENGTH || Math.abs(cloth.z) > HALF_WIDTH)) return 'orbit'
-      return director.cueView || director.mode === 'table' ? 'fine' : 'aim'
+      return director.cueView ? 'fine' : 'aim'
     },
     point(kind, x, y, tap, coarse) {
       if (kind === 'pull' && pulling && mayShoot()) {
@@ -1069,7 +1192,7 @@ function bind(canvas: HTMLCanvasElement) {
         updatePower(distance / pulling.travel * 100)
         return
       }
-      const p = view.point(x, y, kind === 'place' ? 0 : undefined)
+      const p = view.point(x, y, kind === 'look' ? 0 : undefined)
       if (director.moving || modal || !p) return
       if (kind === 'edit' && editing) {
         if (activeGesture === null) {
@@ -1079,38 +1202,30 @@ function bind(canvas: HTMLCanvasElement) {
         const hit = pick(view, frame.balls, x, y, coarse ? 11 : 4)
         if (!tap || hit?.i !== activeGesture) positionBall(activeGesture, p, tap)
         if (tap || !hit) refresh()
-      } else if (kind === 'place' && mayShoot()) {
-        const next = placeCue(frame, p)
-        if (next === frame && tap) notify('Choose a clear spot inside the D')
-        frame = next
-        aimUI()
-      } else if ((kind === 'aim' || kind === 'fine') && mayShoot()) {
+      } else if ((kind === 'look' || kind === 'aim' || kind === 'fine') && mayShoot()) {
         const white = frame.balls[0]
         const b = tap ? pick(view, frame.balls, x, y, coarse ? 7 : .6) : null
-        if (Math.hypot(p.x - white.x, p.z - white.z) > .018) adjust(towards(white, b && b.i ? b : p))
+        if (b?.i === 0 || (!b && (Math.abs(p.x) > HALF_LENGTH || Math.abs(p.z) > HALF_WIDTH))) return
+        if (kind === 'look') director.align()
+        if (Math.hypot(p.x - white.x, p.z - white.z) > .018) adjust(towards(white, b ?? p))
       }
-    },
-    placed(cancel) {
-      if (!placementStart) return
-      if (cancel) frame = placementStart
-      if (frame !== placementStart) placing = false
-      placementStart = null
-      refresh()
     },
     wheel(e) {
       if (!mode || modal || !e.deltaY) return
       el('turn').hidden = true
       const step = -Math.sign(e.deltaY)
       if (mayShoot() && e.altKey) {
-        manualLift = clamp(aim.elevation + step * Math.PI / 180, 0, Math.PI / 4)
+        // The requested angle can reach zero. The shaft still clears the rail
+        // and any intervening balls, as on the touch elevation slider.
+        manualLift = clamp((step > 0 ? aim.elevation : manualLift) + step * Math.PI / 180, 0, Math.PI / 4)
         aimUI()
-        flash('readout', 'Elevation · ' + el('lift-value').textContent)
+        flash('readout', el('lift-value').textContent!, 850)
       } else if (mayShoot() && (director.cueView || !view.threeD)) {
-        updatePower(aim.power * 100 + step * (e.shiftKey ? .5 : 2))
+        updatePower(aim.power * 100 + step * (e.shiftKey ? .5 : 3))
       } else director.magnify(Math.exp(step * .1))
     },
     spin(dx, dy) {
-      if (mayShoot() && (dx || dy)) setSpin(aim.side + dx / 120, aim.vertical - dy / 120)
+      if (mayShoot() && !placing && (director.cueView || !view.threeD) && (dx || dy)) setSpin(aim.side + dx / 120, aim.vertical - dy / 120)
     },
     releaseCue(cancel) {
       if (!pulling) return
@@ -1137,7 +1252,7 @@ function bind(canvas: HTMLCanvasElement) {
 async function boot() {
   const canvas = el<HTMLCanvasElement>('table')
   const view = await openTable(canvas)
-  director = new Director(view, foley)
+  director = new Director(view, foley, icons)
   foley.setEnabled(prefs.audio)
   bind(canvas)
   home()

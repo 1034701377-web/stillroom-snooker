@@ -1,30 +1,42 @@
 import * as THREE from 'three'
-import { glassHeight } from '../room/paint.ts'
+import { HALF_LENGTH, HALF_WIDTH } from '../../game/table.ts'
+import { keyHeight } from '../table/bed.ts'
+import { glassHeight, height } from '../room/paint.ts'
 
-// Project the actual softbox at the ball's location. A single environment
-// probe would centre its reflection identically on every ball.
+// The PMREM is captured at the bed origin. Sample the point where the
+// reflected world ray leaves the room box, with the lamp and cloth inside.
 const room = /* glsl */ `
   float strip(float x, float radius, float blur) {
     return clamp((radius + blur - abs(x)) / (2.0 * blur), 0.0, min(radius / blur, 1.0));
   }
 
   vec3 roomReflection(vec3 p, vec3 ray) {
-    vec2 panel = p.xz + ray.xz * ((${glassHeight} - p.y) / max(ray.y, 0.15));
-    vec2 blur = min(0.45 * fwidth(panel), vec2(1.0)) + vec2(0.014);
+    vec3 bounds = mix(vec3(-5.2, -.84, -4.2), vec3(5.2, ${height - .84 - .075}, 4.2), step(vec3(0.), ray));
+    vec3 travel = abs(bounds - p) / max(abs(ray), vec3(.00001));
+    float exitT = min(travel.x, min(travel.y, travel.z));
+    vec3 wall = p + ray * exitT;
+    vec3 lookup = normalize(wall);
+    // The probe also contains the original emitter and bounce cards.
+    // Keep only the room behind them, then project both at their real depths.
+    vec3 ambience = vec3(.048,.031,.022);
+    #ifdef ENVMAP_TYPE_CUBE_UV
+      vec3 club = textureCubeUV(envMap, envMapRotation * lookup, .125).rgb;
+      float walls = 1. - smoothstep(.40, .61, abs(lookup.y));
+      ambience += min(club, vec3(2.4)) * walls;
+    #endif
+    float lampT = (${glassHeight} - p.y) / max(ray.y, .01);
+    vec2 panel = p.xz + ray.xz * lampT;
+    vec2 blur = clamp(.4 * fwidth(panel), vec2(.008), vec2(1.4));
     float bank = strip(panel.x, 1.57, blur.x);
-    float glass = strip(panel.y, 0.53, blur.y);
-    float light = strip(panel.y, 0.335, blur.y) * 10.5 + 1.8 * glass;
-    vec3 ceiling = vec3(1.0, 0.965, 0.89) * light * bank * smoothstep(0.15, 0.32, ray.y);
-
-    vec2 travel = (vec2(5.2, 4.2) - sign(ray.xz) * p.xz) / max(abs(ray.xz), vec2(0.001));
-    vec3 wall = p + ray * min(travel.x, travel.y);
-    vec2 sconce = vec2(travel.x < travel.y ? abs(wall.z) - 1.94 : abs(wall.x) - 2.76, wall.y - 1.10);
-    sconce *= vec2(3.6, 2.6);
-    vec3 lamps = vec3(1.55, 0.67, 0.21) * exp(-dot(sconce, sconce));
-    float windowLight = strip(wall.x, 1.4, 0.3) * strip(wall.y - 1.3, 0.9, 0.22) * step(wall.z, -4.15);
-    vec3 walls = vec3(0.027, 0.018, 0.014) + lamps + windowLight * vec3(0.19, 0.30, 0.43);
-    vec3 felt = vec3(0.012, 0.16, 0.045) * (1.0 - 0.30 * ray.y);
-    return ceiling + mix(felt, walls, smoothstep(-0.065, 0.004, ray.y));
+    float glass = bank * strip(panel.y, .53, blur.y);
+    float core = bank * strip(panel.y, .335, blur.y);
+    float visible = step(lampT, exitT);
+    vec3 light = vec3(1., .964, .884) * (6.5 * glass + 30. * core);
+    ambience = mix(ambience, vec3(.012), visible * glass) + visible * light;
+    vec2 bed = p.xz + ray.xz * max(0., p.y) / max(-ray.y, .0001);
+    vec2 border = vec2(${HALF_LENGTH}, ${HALF_WIDTH}) - abs(bed);
+    float fabric = smoothstep(-.045, .025, min(border.x, border.y)) * smoothstep(0., .14, -ray.y);
+    return mix(ambience, vec3(.009, .076, .021) * (1. - .24 * ray.y), fabric);
   }
 `
 
@@ -66,23 +78,38 @@ const gloss = /* glsl */ `
   }
 
   float height = p.y / ball.w;
-  float contact = 0.023 + 0.977 * smoothstep(0.0, 0.41, height);
+  float contact = .035 + .965 * smoothstep(.0, .31, height);
   float ao = contact * (1.0 - 0.88 * min(blocked, 1.0));
   float rim = 1.0 - clamp(dot(eye, n), 0.0, 1.0);
-  float fresnel = 0.053 + 0.87 * pow(rim, 5.0);
-  vec3 bounce = diffuseColor.rgb * vec3(0.015, 0.084, 0.036) * max(0.0, -n.y);
-  vec3 body = totalDiffuse * 0.88 + diffuseColor.rgb * 0.068 + bounce;
+  float fresnel = 0.04 + 0.96 * pow(rim, 5.0);
+  // Soft side fill from the two end walls and cool spill from the blinds.
+  vec3 warm = vec3(1., .87, .73);
+  vec3 west = normalize(vec3(-4.9, 1.12, .4) - p);
+  vec3 east = normalize(vec3(4.9, 1.12, -.4) - p);
+  float wrap = .5 + .21 * dot(n, west) * (1. - .35 * p.x)
+                  + .21 * dot(n, east) * (1. + .35 * p.x);
+  vec3 fill = warm * (.032 + .084 * wrap) + vec3(.013, .018, .026) * (.5 - .5 * n.z);
+  float under = smoothstep(.04, .68, -n.y);
+  vec3 bounce = vec3(.012, .074, .023) * under;
+  // Round the point-light terminator over the angular size of the diffuser.
+  vec3 toKey = vec3(0., ${keyHeight}, 0.) - p;
+  float nl = dot(n, normalize(toKey));
+  float soft = max(.0, .36 - abs(nl));
+  vec3 spill = vec3(1., .94, .84) * (soft * soft / 1.44) * (13.69 / dot(toKey, toKey));
+  vec3 body = reflectedLight.directDiffuse + .44 * reflectedLight.indirectDiffuse
+            + diffuseColor.rgb * (fill + bounce + spill);
+  body += bounce * .016;
   // Keep headroom for the clear reflections on the ivory cue ball.
   float peak = max3(body);
-  if (peak > 0.64) body *= (1.0 - 0.36 * exp((0.64 - peak) / 0.36)) / peak;
-  body *= 0.69 + 0.31 * smoothstep(0.0, 1.62, height);
+  if (peak > .76) body *= (1.33 - .57 * exp((.76 - peak) / .57)) / peak;
+  body *= .32 + .68 * smoothstep(.08, 1.55, height);
   vec3 lacquer = 0.035 * reflectedLight.indirectSpecular;
   outgoingLight = (body * (1.0 - fresnel) + lacquer * (1.0 - coverage)) * ao
                 + fresnel * mix(reflection, neighbour, coverage) * contact;
 `
 
 export function ballMaterial(centres: THREE.Vector4[], colours: THREE.Color[], count: { value: number }, dots: { value: boolean }) {
-  const material = new THREE.MeshStandardMaterial({ roughness: 0.17 })
+  const material = new THREE.MeshStandardMaterial({ roughness: .09 })
   material.onBeforeCompile = shader => {
     shader.uniforms.ballCentres = { value: centres }
     shader.uniforms.ballColours = { value: colours }
@@ -98,8 +125,8 @@ export function ballMaterial(centres: THREE.Vector4[], colours: THREE.Color[], c
       uniform vec4 ballCentres[${centres.length}];
       uniform vec3 ballColours[${colours.length}];
       uniform int ballCount;
-      ${room}
       ${shader.fragmentShader
+        .replace('void main() {', `${room}\nvoid main() {`)
         .replace('#include <color_fragment>', /* glsl */ `
           diffuseColor.rgb = ballColours[ballIndex];
           // The six inlays are fixed in object space, away from the cue axis at rest.
