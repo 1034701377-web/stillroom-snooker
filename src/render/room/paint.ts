@@ -44,12 +44,12 @@ export function paintWall(plan: Wall) {
     for (let x = 0; x < width; ++x) {
       const u = Math.abs((2 * x / width - 1) * plan.half)
       const d = (u - plan.lamp) ** 2
-      const edge = occlusion * (1 - .61 * Math.exp((u - plan.half) * 2.2))
+      const edge = occlusion * (1 - .59 * Math.exp((u - plan.half) * 2.2))
       const wash = 106 * cone * Math.exp(-d / (spread * spread))
         + 37 * Math.exp(-d * 1.24 - dy * dy * .63)
         + 24 * Math.exp(-d * 12 - dy * dy * 5)
       const grain = ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 24) / 85 - 1.5
-      const base = 22 + 10 * Math.exp(-.17 * u * u - .47 * (v - 1.24) ** 2)
+      const base = 24 + 10 * Math.exp(-.17 * u * u - .47 * (v - 1.24) ** 2)
       image.data[k++] = (base + wash) * edge + grain
       image.data[k++] = (.83 * base + .67 * wash) * edge + grain
       image.data[k++] = (.73 * base + .39 * wash) * edge + grain

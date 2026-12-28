@@ -10,6 +10,9 @@ interface Handlers {
   turn: (delta: number) => void
   orbit: (dx: number, dy: number) => void
   zoom: (factor: number) => void
+  wheel: (e: WheelEvent) => void
+  spin: (dx: number, dy: number) => void
+  placed: (cancel: boolean) => void
   releaseCue: (cancel: boolean) => void
 }
 
@@ -50,7 +53,7 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
   canvas.addEventListener('contextmenu', e => e.preventDefault())
   canvas.addEventListener('wheel', e => {
     e.preventDefault()
-    handlers.zoom(Math.exp(-Math.sign(e.deltaY) * .10))
+    handlers.wheel(e)
   }, { passive: false })
   canvas.addEventListener('pointerdown', e => {
     if (e.pointerType === 'mouse' && e.buttons > 4) return
@@ -58,6 +61,7 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     const p = { x: e.clientX, y: e.clientY }
     points.set(e.pointerId, p)
     if (points.size > 1) {
+      if (active === 'place') handlers.placed(true)
       if (active === 'pull') handlers.releaseCue(true)
       active = 'none'
       pinched = true
@@ -65,11 +69,18 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     }
     start = p
     dragged = pinched = false
-    if (e.button || e.altKey) active = 'orbit'
-    else if (e.shiftKey) active = 'fine'
+    if (e.altKey) active = 'none'
+    else if (e.button) active = 'orbit'
     else active = handlers.begin(p.x, p.y, e.pointerType !== 'mouse')
   })
   canvas.addEventListener('pointermove', e => {
+    if (e.altKey && e.pointerType === 'mouse') {
+      if (active === 'pull') handlers.releaseCue(true)
+      if (active === 'place') handlers.placed(true)
+      active = 'none'
+      handlers.spin(e.movementX, e.movementY)
+      return
+    }
     const prev = points.get(e.pointerId)
     if (!prev) return
     const p = { x: e.clientX, y: e.clientY }
@@ -85,20 +96,22 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     if (!dragged && distance(start, p) < (e.pointerType === 'touch' ? 5 : 2)) return
     dragged = true
     if (active === 'orbit') handlers.orbit(dx, dy)
-    else if (active === 'fine') handlers.turn(dx * (e.shiftKey ? .00011 : .00085))
+    else if (active === 'fine') handlers.turn(dx * (e.shiftKey ? .0001 : .0012))
     else handlers.point(active, p.x, p.y, false, e.pointerType !== 'mouse')
   })
   canvas.addEventListener('pointerup', e => {
     if (!points.delete(e.pointerId) || pinched || active === 'orbit' || active === 'none') return
-    if (active !== 'fine' || (!dragged && !e.shiftKey)) {
+    if (active !== 'fine' || (!dragged && e.pointerType !== 'mouse')) {
       handlers.point(active, e.clientX, e.clientY, !dragged, e.pointerType !== 'mouse')
     }
+    if (active === 'place') handlers.placed(false)
     if (active === 'pull') handlers.releaseCue(!dragged)
     active = 'none'
   })
   function release(e: PointerEvent) {
     points.delete(e.pointerId)
     if (!points.size) {
+      if (active === 'place') handlers.placed(true)
       if (active === 'pull') handlers.releaseCue(true)
       active = 'none'
     }

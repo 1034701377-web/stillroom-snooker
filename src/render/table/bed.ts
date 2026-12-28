@@ -25,7 +25,9 @@ function baize(nap: ReturnType<typeof wool>) {
       px += vec2(.00046);
       vec2 lines = clamp((vec2(width) - d) / px + .5, vec2(0.), min(vec2(1.), 2. * width / px));
       float chalk = max(lines.x, lines.y * step(b.x, 0.));
-      vec3 dye = mix(diffuseColor.rgb, vec3(.63, .69, .54), chalk * (.39 + .38 * pile));
+      float fibre = texture2D(map, vMapUv.yx * vec2(1.73, .81)).r;
+      float deposit = clamp(.456 + .64 * (pile - .824) + .38 * (fibre - .824), .19, .61);
+      vec3 dye = mix(diffuseColor.rgb, vec3(.63, .69, .54), chalk * deposit);
 
       float axis = min(abs(p.x), min(abs(p.x - ${SPOTS[6].x}), abs(p.x - ${SPOTS[7].x})));
       float spot = min(length(vec2(axis, p.y)), length(vec2(b.x, min(abs(p.y), abs(abs(p.y) - ${D_RADIUS})))));

@@ -1,6 +1,7 @@
 import { Replay, type Stroke } from '../game/replay.ts'
 import type { Ball, Shot } from '../game/types.ts'
 import type { Foley } from '../audio/foley.ts'
+import { rotationsFor } from '../physics/index.ts'
 import { clamp } from '../game/aim.ts'
 import type { CameraMode, Picture, View } from './view.ts'
 import { createPlan } from './plan.ts'
@@ -16,12 +17,12 @@ export async function openTable(canvas: HTMLCanvasElement): Promise<View> {
 export class Director {
   mode: CameraMode = 'home'
   zoom = 1
-  private tableAngle = 0
-  private tableTilt = 1.19
-  private eye = .235
-  private angleGoal = 0
-  private tiltGoal = 1.19
-  private lastOrbitFrame = 0
+  cueDots = false
+  private azimuth = 0
+  private tilt = .47
+  private low = false
+  private aimOffsetYaw = 0
+  private aimOffsetPitch = 0
   private frameId = 0
   private replay?: Replay
   private started = 0
@@ -45,29 +46,29 @@ export class Director {
   camera(mode: CameraMode, reset = false) {
     this.mode = !this.view.threeD && mode !== 'home' ? 'top' : mode
     this.zoom = 1
+    this.aimOffsetYaw = this.aimOffsetPitch = 0
     if (reset) {
-      this.tableAngle = 0
-      this.tableTilt = 1.19
-      this.eye = .235
+      this.azimuth = 0
+      this.tilt = .47
+      this.low = false
     }
-    this.angleGoal = this.tableAngle
-    this.tiltGoal = this.tableTilt
-    this.lastOrbitFrame = 0
     this.invalidate()
   }
 
   crouch() {
     this.camera('cue')
-    this.eye = this.eye < .16 ? .235 : .107
+    this.low = !this.low
   }
 
   orbit(dx: number, dy: number) {
     if (!this.view.threeD) return
-    if (this.cueView) this.eye = clamp(this.eye + dy * .004, .075, 1.1)
-    else {
+    if (this.cueView && !this.moving) {
+      this.aimOffsetYaw = clamp(this.aimOffsetYaw + dx * .001, -.18, .18)
+      this.aimOffsetPitch = clamp(this.aimOffsetPitch + dy * .001, -.06, .19)
+    } else {
       if (this.mode === 'top') this.mode = 'table'
-      this.angleGoal -= dx * .006
-      this.tiltGoal = clamp(this.tiltGoal + dy * .005, .075, Math.PI / 2 - .001)
+      this.azimuth -= dx * .006
+      this.tilt = clamp(this.tilt + dy * .004, .14, 1.37)
     }
     this.invalidate()
   }
@@ -78,12 +79,12 @@ export class Director {
   }
 
   show(balls: Ball[], direction: Shot, pullback: number, visible: boolean, guides: boolean, movingCue = false,
-    selected: number | null = null) {
+    selected: number | null = null, anchor?: Ball) {
     if (this.replay) return
     this.angleShot = direction
     this.picture = {
-      pose: { mode: this.mode, direction: direction.direction, cue: balls[0], azimuth: 0, tilt: 0, zoom: this.zoom },
-      balls, shot: visible ? direction : null, pullback, guides, movingCue, selected
+      pose: { mode: this.mode, direction: direction.direction, cue: balls[0], azimuth: 0, tilt: 0, zoom: this.zoom, anchor },
+      balls, rotations: rotationsFor(balls), shot: visible ? direction : null, pullback, guides, movingCue, selected
     }
     this.invalidate()
   }
@@ -133,25 +134,15 @@ export class Director {
     if (!this.picture) return
     const scene = this.picture
     const pose = scene.pose
-    // Smooth irregular mouse / touch batches in time, never the aiming direction.
-    if (this.tableAngle !== this.angleGoal || this.tableTilt !== this.tiltGoal) {
-      const dt = this.lastOrbitFrame ? now - this.lastOrbitFrame : 16
-      const mix = 1 - Math.exp(-dt / 18)
-      this.tableAngle += mix * (this.angleGoal - this.tableAngle)
-      this.tableTilt += mix * (this.tiltGoal - this.tableTilt)
-      if (Math.abs(this.angleGoal - this.tableAngle) + Math.abs(this.tiltGoal - this.tableTilt) < .0003) {
-        this.tableAngle = this.angleGoal
-        this.tableTilt = this.tiltGoal
-        this.lastOrbitFrame = 0
-      } else {
-        this.lastOrbitFrame = now
-        this.invalidate()
-      }
-    }
+    scene.cueDots = this.cueDots
+    scene.showPower3D = this.cueView && !this.moving
     pose.mode = this.mode
     pose.zoom = this.zoom
-    pose.azimuth = this.tableAngle
-    pose.tilt = this.cueView ? Math.max(this.eye, (this.angleShot?.elevation ?? 0) + .076) : this.tableTilt
+    pose.azimuth = this.azimuth
+    pose.peek = this.aimOffsetYaw
+    const lift = this.angleShot?.elevation ?? 0
+    pose.tilt = this.cueView && !pose.follow
+      ? Math.max((this.low ? .124 : .213) + this.aimOffsetPitch, lift + .085) : this.tilt
     if (this.replay) {
       const replay = this.replay
       const { shot, before, sim } = replay.stroke
@@ -169,6 +160,8 @@ export class Director {
           this.sound.impact(event, this.pan(replay.balls[event.i]))
         })
         scene.balls = replay.balls
+        scene.rotations = replay.rotations
+        if (t > (this.cueView ? .38 : .22)) pose.follow = replay.balls[0]
         scene.shot = t < .22 ? shot : null
         if (scene.shot) {
           // Keep the tip in its original stroke space during the follow-through.
@@ -178,6 +171,6 @@ export class Director {
       }
       if (!this.pausedAt) this.invalidate()
     }
-    this.view.draw(scene)
+    if (this.view.draw(scene, now)) this.invalidate()
   }
 }

@@ -165,6 +165,7 @@ export function interior(plan: Wall) {
         } else if (painted.z > .2 && painted.z < .3) {
           rgb *= .93 + texture2D(patina, p * vec2(.099,1.)).r * .14;
         }
+        if (painted.z < -1.5) rgb *= vec3(1.03, 1.012, .994);
         rgb += grain * .016;
         // Above the ceiling line the cornice recedes into the scene background.
         float above = smoothstep(3.48, 4.17, view.y + point.y);

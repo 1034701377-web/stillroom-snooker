@@ -7,7 +7,7 @@ const length = 1.455
 const tipCurve = 0.0095
 
 function timber() {
-  const material = new THREE.MeshPhysicalMaterial({ roughness: .34, clearcoat: .62, clearcoatRoughness: .19 })
+  const material = new THREE.MeshPhysicalMaterial({ roughness: .3, clearcoat: .7, clearcoatRoughness: .17 })
   material.onBeforeCompile = shader => {
     shader.vertexShader = `varying vec3 wood;
       ${shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nwood = position;')}`
@@ -25,7 +25,7 @@ function timber() {
         float a = atan(radial.x, -radial.y);
         float grain = sin(59.0*a + 0.9*sin(10.0*t)) * sin(23.0*a - t*21.0);
         grain *= 1.0 - smoothstep(0.014, 0.090, fwidth(a));
-        vec3 ash = mix(vec3(0.24, 0.082, 0.024), vec3(0.084, 0.026, 0.009), 0.49*late);
+        vec3 ash = mix(vec3(0.176, 0.058, 0.016), vec3(0.084, 0.026, 0.009), 0.49*late);
         ash *= 1.0 + grain*0.14 + sin(6.283*growth) * 0.055 * (1.0 - smoothstep(0.1, 0.4, blur));
 
         // Four hand-spliced points with a fine maple veneer and rosewood border.
@@ -50,7 +50,7 @@ export function createCue() {
 
   // Radius and distance from the chalked face in millimetres.
   function turn(name: string, material: THREE.Material, profile: [number, number][]) {
-    const points = profile.map(([r, d]) => new THREE.Vector2(r / 1000, d / 1000))
+    const points = profile.map(([r, d]) => new THREE.Vector2(r * .89 / 1000, d / 1000))
     const mesh = new THREE.Mesh(new THREE.LatheGeometry(points, 48), material)
     mesh.name = name
     cue.add(mesh)

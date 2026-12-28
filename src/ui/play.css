@@ -1,193 +1,173 @@
-#pause, .camera, #practice-tools, #skip, #dock, #desk, #score-panel, #editor, #spectator {
-  position: absolute; border-radius: 3px
+#game { --rail: var(--bottom); --subtitle: calc(var(--rail) + 56px) }
+#scores, #rule-banner, #turn, #foul, #spectator, #notice, #placement, #announcement, #readout, #shortcuts, #reticle {
+  pointer-events: none;
 }
-#pause, .camera, #practice-tools, #skip, #dock, #desk, #editor, #spectator {
-  background: rgb(12 17 15 / 86%); box-shadow: 0 3px 18px rgb(0 0 0 / 17%)
+#scores { position: absolute; inset: var(--top) var(--right) auto var(--left); text-transform: uppercase; font-size: 22px; font-weight: 600 }
+.player, .middle, .solo-title { position: absolute; display: flex; align-items: center; height: 46px; gap: 16px;
+  background: var(--pc-slab); border-radius: 2px; max-width: 38vw }
+.player.left { left: 0; padding-left: 18px }
+.player.right { right: 0; flex-direction: row-reverse; padding-right: 18px }
+.name { color: var(--pc-text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: .065em }
+.break { white-space: nowrap; color: var(--pc-soft); font-size: 16px }
+.score { display: grid; place-content: center; background: var(--pc-velvet-hover); font-size: 30px; font-weight: 700;
+  min-width: 58px; height: 100%; border-radius: 2px }
+.active .score { background: var(--pc-amber); color: var(--pc-on-key) }
+.middle { left: 50%; translate: -50%; padding: 0 16px; gap: 10px }
+.middle small { color: var(--pc-soft); font-size: .78em }
+.middle time { min-width: 36px; text-align: center }
+.middle small ~ time { padding-left: 12px; border-left: 1px solid var(--pc-line) }
+.urgent { color: var(--pc-amber) }
+.solo-title { padding-inline: 18px }
+#pause, #skip, #chat, #editor, #desk, #more, .actions, #spin-panel, #stances, #dock {
+  position: absolute; background: var(--pc-slab); border-radius: 3px;
 }
-#pause { left: var(--left); top: var(--top) }
-#game .camera { gap: 0 }
-#score-panel { left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); text-align: center;
-  width: min(54vw, 634px); text-transform: uppercase; font-variant-numeric: tabular-nums; line-height: 1 }
-#scores { display: flex; align-items: stretch; background: linear-gradient(112deg, #20241ff5, #101613f5 60%, #191c19f5);
-  border-radius: 3px; height: 40px; box-shadow: 0 4px 12px #0003; overflow: hidden }
-#scores .player { display: flex; flex: 1; justify-content: space-between; align-items: center; font-size: 17px;
-  min-width: 0; color: #e4e0d3; letter-spacing: .075em }
-.player .name { margin: 0 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 9px }
-.player:last-child { flex-direction: row-reverse }
-.player .score { height: 100%; padding: 0 8px; min-width: 58px; font-size: 26px; font-weight: 600; letter-spacing: 0;
-  display: grid; place-items: center; background: #ffffff12 }
-#scores .active { color: #f3d39e }
-.active .score { background: var(--gold); color: #1b1b14 }
-#scores .middle { align-self: center; padding: 0 12px; white-space: pre; color: #e2d8bd; font-size: 17px; font-weight: 600 }
-#scores .middle small { font-size: .75em; opacity: .71; margin: 0 .25em }
-#scores .middle.empty { padding: 0 1px }
-#scores .solo-title { margin: auto; line-height: 1.3; font-size: 16px; color: #ebe2ce; letter-spacing: .11em }
-#score-panel.free { width: max-content; max-width: 48vw }
-.free #scores { padding: 0 20px; height: 36px }
-.indicators { display: flex; justify-content: center; align-items: stretch; width: max-content; max-width: 85vw;
-  position: relative; left: 50%; transform: translateX(-50%); background: #101512e8; border-radius: 0 0 3px 3px }
-#ball-on, #rule-banner {
-  width: max-content; margin: 0; padding: 6px 14px;
-  border-radius: 0 0 3px 3px; line-height: 1; color: #efe9da; letter-spacing: .075em;
-  font-size: 13px; display: flex; align-items: center; gap: 11px
+#pause { top: calc(var(--top) + 52px); right: var(--right) }
+#pause:hover, #skip:hover { background: var(--pc-slab-solid); color: var(--pc-amber) }
+#skip { bottom: var(--bottom); right: var(--right) }
+.ball, #cue-dot, #tip, #reticle {
+  display: inline-block; position: relative; vertical-align: middle; border-radius: 50%;
+  width: 22px; height: 22px; --paint: #f4edda;
+  background: radial-gradient(ellipse 26% 13% at 39% 21%, #fff9, transparent),
+    radial-gradient(circle at 44% 34%, transparent 24%, #0002 50%, #0009 76%, #fff3 94%), var(--paint);
+  box-shadow: inset 0 -2px 3px #0004, 0 2px 4px #0009;
 }
-#ball-on:empty { display: none }
-#ball-on > span { display: flex; gap: 6px; align-items: center }
-#ball-on small { font-size: inherit; color: var(--gold) }
-#ball-on .ball { width: 13px; height: 13px }
-#rule-banner { color: #ffe3b2; white-space: normal; line-height: 1; border-radius: 0; padding-left: 0 }
-.ball { display: inline-block; flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%;
-  background: radial-gradient(circle at 33% 20%, #fff9, transparent 19%), radial-gradient(circle at 42% 36%, var(--ball), var(--ball) 30%, #0009 100%), var(--ball);
-  box-shadow: inset 0 .5px 1px #fff4, 0 1px 4px #0007 }
-.ball[data-n="0"] { --ball: #fff8e9 }
-.ball[data-n="1"] { --ball: #ec2027 }
-.ball[data-n="2"] { --ball: #ffcd19 }
-.ball[data-n="3"] { --ball: #098148 }
-.ball[data-n="4"] { --ball: #a14920 }
-.ball[data-n="5"] { --ball: #1463e8 }
-.ball[data-n="6"] { --ball: #ff7da0 }
-.ball[data-n="7"] { --ball: #20212b }
-#dock { bottom: var(--bottom); left: 50%; transform: translateX(-50%); gap: 8px; display: flex; align-items: center;
-  padding: 8px 9px; background: linear-gradient(104deg, #141a17f5, #101411f5); max-width: calc(100% - var(--left) - var(--right)) }
-#dock > button[data-do=spin] { width: 46px; flex-shrink: 0 }
-#cue-dot, #tip {
-  display: block; position: relative; border-radius: 50%; background: radial-gradient(circle at 29% 19%, #fff 2%, #f6f1e8 17%, #e3ddcb 49%, #aea998 72%, #716e64 94%);
-  box-shadow: 0 2px 5px #0009; width: 35px; height: 35px
+.ball[data-n="1"] { --paint: #c90719 }
+.ball[data-n="2"] { --paint: #ffbf08 }
+.ball[data-n="3"] { --paint: #076838 }
+.ball[data-n="4"] { --paint: #8c471b }
+.ball[data-n="5"] { --paint: #0751ce }
+.ball[data-n="6"] { --paint: #ff88a8 }
+.ball[data-n="7"] { --paint: #161618 }
+.ball[data-n="-1"] { --paint: conic-gradient(#ffbf08,#076838,#8c471b,#0751ce,#ff88a8,#161618,#ffbf08) }
+#rule-banner, #notice, #placement, #turn, #foul, #spectator, #announcement, #readout {
+  position: absolute; left: 50%; translate: -50%; width: max-content; max-width: 82vw; text-align: center;
+  color: var(--pc-text-strong); background: var(--pc-slab); border-radius: 2px; padding: 7px 18px;
 }
-#cue-dot i, #tip span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  background: #ab271e; width: 7px; height: 7px; border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 1px #fffc }
-#trim { display: flex }
-#trim button { width: 35px; color: #d3c9b7; touch-action: none }
-#trim svg { width: 18px }
-.power { width: clamp(126px, 17vw, 250px); margin: 0 15px 0 7px; position: relative; height: 43px }
-.power label, #spin-panel label { font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: #e7e0d1;
-  display: flex; justify-content: space-between; align-items: center; font-variant-numeric: tabular-nums }
-.power output, #spin-panel output { color: var(--gold); font-size: 15px; letter-spacing: .04em }
-input[type=range] { display: block; appearance: none; -webkit-appearance: none; width: 100%; height: 26px;
-  border: none; background: linear-gradient(to right, var(--gold) 0 var(--value, 50%), #fff3 var(--value, 50%) 100%) center / 100% 3px no-repeat;
-  touch-action: none; border-radius: 0 }
-input[type=range]::-webkit-slider-thumb { appearance: none; background: #fae3b8; width: 6px; height: 17px; border-radius: 2px }
-input[type=range]::-moz-range-thumb { background: #fae3b8; width: 6px; height: 17px; border: 0; border-radius: 2px }
-#strike { align-self: stretch; padding: 0 23px; background: #e3bf86; color: #211d16; font-size: 17px;
-  font-weight: 600; letter-spacing: .1em; text-transform: uppercase; border-radius: 2px }
-#strike:hover { background: #f8d59b; color: #151a14 }
-#spin-panel { position: absolute; bottom: calc(100% + 6px); left: 0; background: #111713f7; padding: 18px 21px 8px;
-  width: 200px; border-radius: 3px; box-shadow: 0 5px 25px #0004 }
-#spin-panel .cap { text-align: center }
-#spin-panel .split { margin-top: 3px }
-#spin-panel button { font-size: 15px }
-#spin-panel button:last-child { color: var(--gold) }
-#tip { width: 136px; height: 136px; margin: 14px auto 17px; touch-action: none; cursor: crosshair }
-#tip::before, #tip::after { content: ''; position: absolute; inset: 7%; border-radius: 50%; pointer-events: none }
-#tip::before { background: linear-gradient(#4944366b, #4944366b) center / 1px 100% no-repeat,
-  linear-gradient(#4944366b, #4944366b) center / 100% 1px no-repeat }
-#tip::after { border: 1px solid #45453349 }
-#tip span { width: 14px; height: 14px; box-shadow: 0 0 0 1.5px #fff; z-index: 1 }
-#practice-tools { left: var(--left); bottom: var(--bottom); display: flex; padding: 2px 8px; gap: 4px }
-#practice-tools button, #skip { padding: 0 10px; font-size: 16px }
-#practice-tools svg, #skip svg { width: 18px }
-#skip { right: var(--right); bottom: var(--bottom); color: var(--ink) }
-#desk { left: var(--left); bottom: calc(var(--bottom) + 70px); min-width: 222px;
-  width: max-content; max-width: calc(100% - var(--left) - var(--right)); padding: 14px 18px 9px; background: #101613ed }
-#desk .cap { margin-bottom: 6px }
-#desk p { color: #e1dacc; font-size: 15px; max-width: 330px }
-#desk .foul { color: #efab93 }
-#desk .acts { display: flex; flex-wrap: wrap; margin: 5px -8px 0; gap: 0 4px }
-#desk button { padding: 0 8px; letter-spacing: .018em; font-size: 16px }
-#desk button:first-of-type, #desk .appeal { color: var(--gold) }
-#desk button[aria-pressed=true] { background: #ffe2ac24; border-radius: 2px }
-#game[data-waiting] #desk { bottom: var(--bottom) }
-#game[data-waiting] #practice-tools { right: var(--right); left: auto; bottom: var(--bottom) }
-#dock:has(#spin-panel:not([hidden])) { z-index: 3 }
-#game:has(#spin-panel:not([hidden])) #practice-tools { visibility: hidden }
-#editor { bottom: var(--bottom); left: 50%; transform: translateX(-50%); background: #101613f4; padding: 7px 11px;
-  max-width: calc(100vw - var(--left) - var(--right)); display: flex; width: max-content; align-items: center; gap: 6px }
-#editor .balls { display: flex }
-#editor button { min-width: 39px; font-size: 16px }
-#editor .balls button { gap: 3px; min-width: 38px; padding: 0 3px; border-radius: 2px }
-#editor button[aria-pressed=true] { background: #ffcd7240 }
-#editor .balls small { color: var(--gold); font-variant-numeric: tabular-nums }
-#editor button.primary { padding: 0 15px }
-#spectator { bottom: var(--bottom); left: 50%; transform: translateX(-50%); padding: 11px 22px;
-  max-width: 68%; width: max-content; font-size: 15px; text-align: center; letter-spacing: .055em; color: #eee1c9 }
-@media (max-width: 930px) {
-  #practice-tools { bottom: calc(var(--bottom) + 70px) }
-  #practice-tools button { font-size: 15px; padding: 0 7px }
-  #desk { bottom: calc(var(--bottom) + 128px) }
-  #game:not(:has(#practice-tools:not([hidden]))) #desk { bottom: calc(var(--bottom) + 74px) }
-  #dock { width: max-content }
+#rule-banner { top: calc(var(--top) + 54px); border-top: 2px solid var(--pc-info); display: flex; flex-wrap: wrap; justify-content: center }
+#rule-banner span { display: flex; align-items: center; gap: 9px; padding-inline: 10px }
+#rule-banner span + span { border-left: 1px solid var(--pc-line) }
+#rule-banner b { text-transform: uppercase; color: var(--pc-info) }
+#placement, #spectator, #turn, #foul { bottom: var(--subtitle) }
+#turn, #spectator { text-transform: uppercase; font-size: 21px; letter-spacing: .095em;
+  background: linear-gradient(90deg, transparent, #0f0d05d9 24% 76%, transparent); padding-inline: min(10vw, 104px) }
+#turn { transition: opacity .16s }
+#turn.leaving { opacity: 0 }
+#placement span:last-child { display: none }
+#placement b { text-transform: uppercase; color: var(--pc-amber) }
+#placement:has(~ #table-tools #desk:not([hidden])), #game:has(#foul:not([hidden]), #turn:not([hidden], .leaving)) #placement { display: none }
+#foul { border-top: 2px solid var(--pc-foul) }
+#notice { bottom: 24%; z-index: 3 }
+#announcement { top: 22% }
+#announcement, .award { padding: 6px 38px; color: var(--pc-amber); border-block: 2px solid var(--pc-amber-rim);
+  text-transform: uppercase; font-size: 32px; font-weight: 700; letter-spacing: .1em }
+.award { margin-bottom: 12px; font-size: 22px; padding-inline: 0 }
+#shortcuts { display: flex; align-items: center; gap: 12px; position: absolute; bottom: var(--bottom); right: var(--right);
+  color: var(--pc-text); font-size: 15px; letter-spacing: .05em; text-transform: uppercase; text-shadow: 0 1px 3px black }
+#shortcuts span { white-space: nowrap }
+kbd { display: inline-block; padding: 4px 7px; margin-right: 3px; font: inherit; color: var(--pc-text-strong);
+  background: var(--pc-slab); border-radius: 3px; box-shadow: inset 0 -2px var(--pc-line-soft) }
+#readout, #reticle { position: absolute; left: 60%; translate: -50%; bottom: 22%; animation: dissolve 1.25s ease forwards }
+#readout { font-size: 16px; text-transform: uppercase; padding: 4px 11px; letter-spacing: .08em }
+#reticle { width: 86px; height: 86px; bottom: 30%; opacity: .82 }
+@keyframes dissolve { 0%, 82% { opacity: .88 } 100% { opacity: 0 } }
+#table-tools { position: absolute; bottom: var(--rail); left: var(--left); display: grid; justify-items: start; gap: 5px; z-index: 2 }
+#desk, #more, .actions { position: static }
+#desk, #more, #editor, #chat, #spin-panel { box-shadow: var(--shadow); padding: 12px }
+#desk { max-width: min(460px, 92vw); border-top: 2px solid var(--pc-amber) }
+#desk:has(.foul) { border-color: var(--pc-foul) }
+.cap { margin-bottom: 9px; font-weight: 600; font-size: 20px }
+.foul { color: var(--pc-danger) }
+.required { color: var(--pc-amber) }
+#more { width: 232px; display: grid; gap: 3px; overflow-y: auto; max-height: calc(100dvh - var(--rail) - 70px) }
+#more:not([hidden]) + #desk { display: none }
+.acts, .actions { display: flex; gap: 4px; flex-wrap: wrap }
+.acts button { flex: 1; padding: 0 10px; white-space: nowrap }
+.acts button:has(.ball) { padding: 0 }
+.actions button { padding-inline: 12px }
+#editor, #chat { right: var(--right); top: calc(var(--top) + 98px); max-height: calc(100dvh - var(--top) - 110px); overflow-y: auto }
+#editor { padding: 5px; text-align: center }
+#editor button { width: 100%; padding: 0 6px }
+#rack { display: grid; gap: 3px; margin-top: 3px }
+.balls { display: grid; grid-template-columns: repeat(2, var(--target)); gap: 3px }
+.balls button { position: relative }
+.balls small { position: absolute; right: 3px; bottom: 0; text-shadow: 0 1px 4px black }
+#chat { padding: 0; max-width: min(320px, 86vw); z-index: 2 }
+#chat > button { width: 100% }
+#conversation { padding: 8px; width: min(320px, 86vw) }
+#messages { max-height: 32dvh; overflow-y: auto; overflow-wrap: anywhere; user-select: text }
+#messages b { display: block; font-size: 15px; color: var(--pc-amber); text-transform: uppercase }
+#send { display: flex; gap: 4px }
+#send input { flex: 1 }
+#dock, #stances { display: none }
+#tip { display: block; width: 132px; height: 132px; margin: 10px auto; touch-action: none }
+#cue-dot { width: 32px; height: 32px }
+#tip span, #cue-dot i, #reticle i { position: absolute; width: 14%; height: 14%; translate: -50% -50%; border-radius: 50%;
+  background: #a31515; box-shadow: 0 0 0 1px #fff8 }
+#tip::before, #reticle::before { content: ''; position: absolute; inset: 7%; border-radius: 50%; border: 1px solid #1115;
+  background: linear-gradient(#1114,#1114) center/1px 100% no-repeat, linear-gradient(#1114,#1114) center/100% 1px no-repeat }
+@media (pointer: fine) and (min-width: 1250px) {
+  #placement { bottom: var(--bottom) }
 }
-@media (max-width: 660px) {
-  #game .camera [data-do=guides] { display: none }
-  #game .camera { flex-direction: column; top: max(8px, env(safe-area-inset-top)); right: max(7px, env(safe-area-inset-right)) }
-  #pause { left: max(7px, env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top)) }
-  #score-panel { width: calc(100% - 115px); top: max(8px, env(safe-area-inset-top)) }
-  #scores { height: 36px }
-  #scores .player { font-size: 14px; letter-spacing: .025em }
-  .player .name { padding: 0 4px }
-  .player .score { min-width: 34px; padding: 0 4px; font-size: 21px }
-  #scores .middle { font-size: 13px; padding: 0 5px }
-  #scores .middle small { margin: 0 }
-  .indicators { max-width: calc(100vw - 105px) }
-  #ball-on, #rule-banner { font-size: 12px; letter-spacing: .04em; padding: 6px 9px; gap: 7px }
-  #ball-on { flex-shrink: 0 }
-  #rule-banner { padding-left: 0 }
-  #dock { width: calc(100% - var(--left) - var(--right)); gap: 3px; justify-content: space-between; padding: 7px 8px }
-  #trim button { width: 30px }
-  #dock > button[data-do=spin] { width: 39px }
-  #strike { font-size: 15px; letter-spacing: .06em; padding: 0 13px }
-  .power { min-width: 66px; flex: 1; margin: 0 10px }
-  .power label { font-size: 11px }
-  #editor { flex-wrap: wrap; width: calc(100% - var(--left) - var(--right)); justify-content: space-evenly; gap: 0; padding: 6px }
-  #editor .balls { flex-basis: 100%; justify-content: space-evenly }
-  #editor .balls button { min-width: 31px }
-  #editor .ball { width: 20px; height: 20px }
-  #desk .acts { gap: 0 }
-  #desk button { padding: 0 7px }
-  #game[data-waiting] #practice-tools { bottom: calc(var(--bottom) + 121px) }
-  #notice { font-size: 16px; padding: 10px 24px }
-  #spectator { font-size: 14px; padding: 10px; max-width: 53% }
+@media (pointer: fine) and (min-width: 950px) and (max-width: 1249px) {
+  #placement { bottom: var(--bottom); left: 39%; font-size: 15px; padding-inline: 9px }
+  #game:has(#placement:not([hidden])) #shortcuts { max-width: 37vw; flex-wrap: wrap; justify-content: flex-end; gap: 4px }
 }
-@media (min-width: 1020px) {
-  #desk { padding: 9px 12px 5px; max-width: calc(50% - 280px) }
-  #desk .cap, #desk p { display: inline; font-size: 13px }
-  #desk .cap { margin-right: 10px; letter-spacing: .15em }
-  #desk .acts { margin-top: 0 }
-  #desk .acts button { min-height: 35px }
-  #game #desk { bottom: var(--bottom) }
-  #game:has(#desk:not([hidden])) #practice-tools { left: auto; right: var(--right) }
+@media (max-width: 950px) {
+  #shortcuts { max-width: 58vw; justify-content: flex-end; flex-wrap: wrap; gap: 4px; font-size: 13px }
+  .player { gap: 8px }
 }
-@media (max-height: 540px) and (orientation: landscape) {
-  #score-panel { top: max(5px, env(safe-area-inset-top)); width: min(420px, 62vw) }
-  #scores, .free #scores { height: 30px }
-  #scores .player, #scores .solo-title { font-size: 14px }
-  .player .score { font-size: 21px; min-width: 40px }
-  #scores .middle { font-size: 14px }
-  #ball-on, #rule-banner { font-size: 11px; padding: 4px 9px }
-  #dock { padding: 3px 6px; gap: 3px; bottom: max(5px, env(safe-area-inset-bottom)); width: max-content }
-  #dock > button[data-do=spin] { width: 38px }
-  #strike { min-height: 37px; font-size: 14px; padding: 0 15px }
-  .power { width: 115px; margin: 0 9px; height: 39px }
-  .power label { font-size: 11px }
-  .power output { font-size: 13px }
-  #trim button { width: 30px }
-  #practice-tools { flex-direction: column; gap: 0; bottom: var(--bottom); padding: 2px }
-  #practice-tools button { font-size: 14px; min-height: 35px }
-  #practice-tools svg { width: 15px }
-  #spin-panel { padding: 10px 14px 3px }
-  #tip { width: min(36vh, 119px); height: min(36vh, 119px); margin: 9px auto }
-  #desk, #game:not(:has(#practice-tools:not([hidden]))) #desk { bottom: calc(var(--bottom) + 53px); padding: 9px 14px 3px }
-  #desk .acts { margin-top: 0 }
-  #desk .cap { font-size: 12px; margin-bottom: 3px }
-  #desk p { font-size: 14px }
-  #desk button { min-height: 35px }
-  #practice-tools:not([hidden]) ~ #desk { bottom: calc(var(--bottom) + 79px) }
-  #editor { flex-wrap: nowrap; width: max-content }
-  #editor .balls { flex-basis: auto }
-  #game .camera { flex-direction: row }
+@media (max-width: 650px) {
+  .player { max-width: 48%; gap: 5px; height: 40px; font-size: 17px }
+  .player.left { padding-left: 6px }
+  .player.right { padding-right: 6px }
+  .score { min-width: 33px; font-size: 22px }
+  .break { font-size: 12px }
+  .middle { top: 44px; height: 32px; font-size: 18px }
+  #rule-banner { top: calc(var(--top) + 80px); font-size: 16px; padding: 4px }
+  .player .ball { width: 16px; height: 16px }
+  #placement, #turn, #spectator, #foul { font-size: 16px; padding: 6px 10px }
+  #shortcuts { display: none }
 }
-@media (max-width: 620px) and (orientation: landscape) {
-  #practice-tools button { font-size: 0; width: 36px; gap: 0 }
-  #practice-tools svg { width: 19px }
-  #game .camera { flex-direction: column }
+@media (max-height: 520px) {
+  .balls { grid-template-columns: repeat(4, var(--target)) }
+  #rack { grid-template-columns: repeat(3, auto) }
+  #rack .balls { grid-column: 1 / -1 }
+  #rack > button { font-size: 15px }
+}
+@media (pointer: coarse), (any-pointer: coarse) and (max-width: 900px) {
+  #shortcuts, #readout, #reticle, #placement span:first-of-type { display: none }
+  #placement span:last-child { display: inline }
+  #game:has(#spin-panel:not([hidden])) :is(#placement, #stances) { visibility: hidden }
+  #game:not([data-waiting]) { --rail: calc(var(--bottom) + 65px) }
+  #dock, #stances { display: flex; align-items: center; gap: 3px; bottom: var(--bottom); right: var(--right) }
+  #dock { padding: 4px; width: min(420px, 54vw); gap: 9px }
+  #dock button, #stances button { padding: 0 10px }
+  #dock #strike { background: var(--pc-amber); color: var(--pc-on-key); padding: 0 18px }
+  .power { position: relative; height: 50px; flex: 1; min-width: 0 }
+  .power label { font-size: 14px; text-transform: uppercase; display: flex; justify-content: space-between }
+  input[type=range] { padding: 0; width: 100%; margin: 0; touch-action: none; background: transparent }
+  #power { position: absolute; inset: 6px 0 0 }
+  #spin-panel { bottom: 64px; right: 0; width: 228px; z-index: 3; max-height: calc(100dvh - 88px); overflow: auto }
+  #spin-panel .split { margin-top: 3px }
+  #spin-panel label { display: flex; justify-content: space-between }
+  #stances { right: auto; left: var(--left) }
+  #table-tools { bottom: calc(var(--bottom) + 65px) }
+  #desk { padding: 7px; max-width: min(49vw, 442px) }
+  #desk button { font-size: 16px }
+  #desk:has(.ball) { max-height: 42dvh; overflow: auto }
+  #placement, #spectator, #turn, #foul { bottom: calc(var(--bottom) + 78px) }
+  #game:has(#desk:not([hidden])) #foul { bottom: calc(var(--bottom) + 74px); left: 74%; max-width: 42vw }
+}
+@media (pointer: coarse) and (max-width: 680px), (any-pointer: coarse) and (max-width: 680px) {
+  #dock { width: auto; left: var(--left) }
+  #stances { left: auto; right: var(--right); bottom: var(--rail) }
+  #table-tools { bottom: var(--rail) }
+  #desk { max-width: calc(100vw - 2 * var(--left)); margin-bottom: 4px }
+  .actions button, #stances button { font-size: 15px; padding-inline: 6px }
+  #placement, #spectator, #turn, #foul { bottom: calc(var(--rail) + 58px) }
+  #game:has(#desk:not([hidden])) #foul { bottom: calc(var(--rail) + 222px); left: 50%; max-width: 89vw }
+}
+
+@media (pointer: coarse) and (min-width: 681px) and (max-height: 520px) {
+  #placement { left: 34%; bottom: calc(var(--bottom) + 7px); font-size: 15px; padding: 5px 8px }
 }

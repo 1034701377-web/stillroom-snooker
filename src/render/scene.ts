@@ -100,76 +100,91 @@ function sight() {
   return { group: mesh, draw }
 }
 
-/** Project the entire playable rectangle into the free area between both HUD rails. */
-function overhead(pose: Pose, camera: THREE.PerspectiveCamera, w: number, h: number) {
-  const top = pose.mode === 'top'
-  const tall = h > w * 1.07
-  const tilt = top ? Math.PI / 2 - .0001 : pose.tilt
-  const az = (tall ? -Math.PI / 2 : 0) + (top ? 0 : pose.azimuth)
-  const sin = Math.sin(az), cos = Math.cos(az)
-  const rise = Math.sin(tilt), depth = Math.cos(tilt)
-  const compact = h <= 540
-  const above = compact ? 50 : 77
-  const below = compact ? 62 : tall ? 125 : 94
-  const usable = Math.max(h * .52, h - above - below)
-  const frac = usable / h
-  const fov = top ? 12 : 31 + 26 * depth ** 2
-  const slope = Math.tan(fov * radians / 2)
-  let length = 0
-  for (const x of [-HALF_LENGTH - .14, HALF_LENGTH + .14]) {
-    for (const z of [-HALF_WIDTH - .14, HALF_WIDTH + .14]) {
-      const across = x * cos - z * sin
-      const along = x * sin + z * cos
-      const halfWidth = Math.abs(across) / ((w - (tall ? 16 : 38)) / h)
-      const halfHeight = Math.abs(along) * rise / frac
-      length = Math.max(length, along * depth + Math.max(halfWidth, halfHeight) / slope)
-    }
-  }
-  // Orbit inside the room. A shallow look can crop the rail, never the room's wall.
-  length = Math.min(length / pose.zoom, 5.04 / (Math.abs(sin) * depth), 4.04 / (Math.abs(cos) * depth))
-  const focus = clamp((pose.zoom - 1) * 1.3, 0, .9)
-  const x = pose.cue.x * focus * .8, z = pose.cue.z * focus * .8
-  camera.position.set(x + sin * length * depth, R + length * rise, z + cos * length * depth)
-  camera.lookAt(x, R, z)
-  camera.fov = fov
-  camera.setViewOffset(w, h, 0, (below - above) / 2, w, h)
-}
-
-function setCamera(camera: THREE.PerspectiveCamera, pose: Pose, w: number, h: number) {
-  const aspect = w / h
-  camera.aspect = aspect
-  // At a high table view the cloth and contact shadow planes are less than
-  // a millimetre apart. Keep depth resolution for them even at the far rail.
-  camera.near = pose.mode === 'top' ? .8 : pose.mode === 'table' ? .09 : .012
-  if (pose.mode === 'home') {
-    const tall = aspect < .92
-    if (tall) {
-      camera.position.set(-3.75, 1.67, .97)
-      camera.lookAt(0, .07, 0)
-      camera.fov = clamp(64 / (aspect * 1.57), 49, 86)
-      camera.setViewOffset(w, h, -.132 * w, -.132 * h, w, h)
+// Work in target-relative polar coordinates. A change of ends travels round
+// the white instead of crossing straight through the table or flipping at zenith.
+function cameraRig(camera: THREE.PerspectiveCamera) {
+  const focus = new THREE.Vector3(), goal = new THREE.Vector3()
+  let yaw = 0, pitch = 0, distance = 0, ox = 0, oy = 0, previous = 0
+  return (pose: Pose, w: number, h: number, now: number) => {
+    const { cue, direction: d, zoom, mode, follow } = pose
+    const aspect = w / h, tall = aspect < .92
+    let az = Math.atan2(-d.z, -d.x), tilt = pose.tilt
+    let length: number, fov: number, x = 0, y = 0
+    if (mode === 'home') {
+      const px = tall ? -3.75 : -3.35, pz = tall ? .97 : 2.15
+      const rise = tall ? 1.6 : 1.22
+      goal.set(0, tall ? .07 : .1, 0)
+      az = Math.atan2(pz, px)
+      tilt = Math.atan2(rise, Math.hypot(px, pz))
+      length = Math.hypot(px, rise, pz)
+      fov = tall ? clamp(64 / (aspect * 1.57), 49, 86) : clamp(42 * (1.68 / aspect) ** .68, 31, 61)
+      x = tall ? -.132 : -.151 - .04 * clamp((1.58 - aspect) * 4, 0, 1)
+      y = tall ? -.132 : -.064
+    } else if (mode === 'top') {
+      az = tall ? Math.PI : Math.PI / 2
+      tilt = Math.PI / 2 - .0001
+      const margin = h <= 540 ? 64 : tall ? 128 : 82
+      const usable = Math.max(.52, 1 - 2 * margin / h)
+      const a = HALF_LENGTH + .14, b = HALF_WIDTH + .14
+      fov = 15
+      length = Math.max((tall ? a : b) / usable, (tall ? b : a) / (aspect - 20 / h)) /
+        (Math.tan(fov * radians / 2) * zoom)
+      const bias = clamp((zoom - 1) * .8, 0, .85)
+      goal.set(cue.x * bias, R, cue.z * bias)
+      y = tall ? .031 : 0
+    } else if (follow) {
+      az += pose.azimuth
+      tilt = clamp(pose.tilt + .14, .35, 1.4)
+      length = 3.75 / zoom
+      goal.set(follow.x * .32, R, follow.z * .32)
+      fov = tall ? 73 : 51
+    } else if (mode === 'cue') {
+      const eye = .83 / zoom, ahead = .43 / zoom
+      const rise = Math.tan(tilt) * eye
+      const anchor = pose.anchor ?? cue
+      goal.set(anchor.x + d.x * ahead, R, anchor.z + d.z * ahead)
+      az += pose.peek ?? 0
+      tilt = Math.atan2(rise, eye + ahead)
+      length = Math.hypot(eye + ahead, rise)
+      fov = clamp(42 + 8 * tilt + 18 * Math.max(0, 1 - aspect), 40, 61)
+      y = -.052
     } else {
-      camera.position.set(-3.35, 1.32, 2.15)
-      camera.lookAt(0, .1, 0)
-      camera.fov = clamp(42 * Math.pow(1.68 / aspect, .68), 31, 61)
-      const offset = .151 + .04 * clamp((1.58 - aspect) * 4, 0, 1)
-      camera.setViewOffset(w, h, -offset * w, -.064 * h, w, h)
+      az += pose.azimuth
+      const anchor = pose.anchor ?? cue
+      // A standing turn tracks the line. Walking farther round the table
+      // brings the centre of the bed into view, even at a cushion.
+      const orbit = clamp(Math.abs(pose.azimuth) / 1.45, 0, 1)
+      const ahead = .73 / zoom
+      goal.set((anchor.x + d.x * ahead) * (1 - orbit), R, (anchor.z + d.z * ahead) * (1 - orbit))
+      length = (1.91 + .82 * orbit) / zoom
+      fov = tall ? 69 : 53
+      y = h <= 540 ? .10 : tall ? .067 : .038
     }
-  } else if (pose.mode === 'cue') {
-    const { cue, direction } = pose
-    const eye = .74 / pose.zoom
-    const aim = .37 / pose.zoom
-    const lift = clamp(pose.tilt, .05, 1.16)
-    camera.position.set(cue.x - direction.x * eye, R + Math.tan(lift) * eye, cue.z - direction.z * eye)
-    camera.lookAt(cue.x + direction.x * aim, R, cue.z + direction.z * aim)
-    camera.fov = clamp(39 + 10 * lift + 17 * Math.max(0, 1 - aspect), 36, 61)
-    camera.setViewOffset(w, h, 0, -.047 * h, w, h)
-  } else overhead(pose, camera, w, h)
-  // Cut away the overhead fitting as soon as the camera rises above its glass.
-  if (camera.position.y < glassHeight - .018) camera.layers.enable(1)
-  else camera.layers.disable(1)
-  camera.updateProjectionMatrix()
-  camera.updateMatrixWorld()
+    const delta = Math.atan2(Math.sin(az - yaw), Math.cos(az - yaw))
+    const error = Math.abs(delta) + Math.abs(tilt - pitch) + Math.abs(length - distance) / length +
+      goal.distanceTo(focus) + Math.abs(camera.fov - fov) / 45 + Math.abs(x - ox) + Math.abs(y - oy)
+    const moving = distance > 0 && error > .00012
+    const dt = previous ? Math.max(1, now - previous) : 16
+    const k = moving ? 1 - Math.exp(-dt / 35) : 1
+    previous = moving ? now : 0
+    focus.lerp(goal, k)
+    yaw += delta * k
+    pitch += (tilt - pitch) * k
+    distance += (length - distance) * k
+    ox += (x - ox) * k
+    oy += (y - oy) * k
+    camera.fov += (fov - camera.fov) * k
+    const depth = Math.cos(pitch) * distance
+    camera.position.set(focus.x + Math.cos(yaw) * depth, focus.y + distance * Math.sin(pitch),
+      focus.z + Math.sin(yaw) * depth)
+    camera.lookAt(focus)
+    camera.near = clamp(camera.position.y * .075, .012, .8)
+    camera.setViewOffset(w, h, ox * w, oy * h, w, h)
+    if (camera.position.y < glassHeight - .018) camera.layers.enable(1)
+    else camera.layers.disable(1)
+    camera.updateMatrixWorld()
+    return moving
+  }
 }
 
 export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingContext): View {
@@ -178,6 +193,7 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.11
   const camera = new THREE.PerspectiveCamera(42, 1, .012, 52)
+  const setCamera = cameraRig(camera)
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0x0f1211)
   const room = createRoom(), table = createTable()
@@ -216,17 +232,18 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
       renderer.setPixelRatio(Math.min(devicePixelRatio, 2.25, Math.sqrt(limit / (w * h))))
       renderer.setSize(w, h, false)
     },
-    draw(picture) {
-      setCamera(camera, picture.pose, w, h)
+    draw(picture, now) {
+      const moving = setCamera(picture.pose, w, h, now)
       table.setEye(camera.position)
       const { mode, zoom, tilt } = picture.pose
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
       for (const { mesh, bounds } of walls) mesh.visible = frustum.intersectsBox(bounds)
       equipment.updateBalls(picture, mode === 'cue' || zoom > 1.35 || (mode === 'table' && tilt < .58))
       equipment.updateCue(picture.pose.cue, picture.shot, picture.pullback, picture.showPower3D,
-        mode === 'cue' ? .74 / zoom : undefined)
+        mode === 'cue' ? .83 / zoom : undefined)
       guides.draw(picture, Math.max(w, h))
       renderer.render(scene, camera)
+      return moving
     },
     project(p, height = R) {
       projected.set(p.x, height, p.z).project(camera)
