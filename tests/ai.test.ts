@@ -3,7 +3,7 @@ import test from 'node:test'
 import { chooseTurn, executeCandidate, loadProfile, newProfile, observeShot, recordShot } from '../src/ai/index.ts'
 import { lanes } from '../src/ai/geometry.ts'
 import { deliver, execution } from '../src/ai/profile.ts'
-import { attack } from '../src/ai/seeds.ts'
+import { attack, seeds } from '../src/ai/seeds.ts'
 import { cueLift, firstAim } from '../src/game/aim.ts'
 import type { Frame } from '../src/game/frame.ts'
 import type { Shot } from '../src/game/types.ts'
@@ -185,4 +185,46 @@ test('the local checkpoint holds aggregate evidence and no stroke history', t =>
   assert.deepEqual(loadProfile(), profile)
   assert.equal(saved.size, 1)
   assert.doesNotMatch([...saved.values()][0], /"balls"|"direction"|"events"|"frames"/)
+})
+
+test('positional cuts and escapes include compensated left and right side within the trial budget', () => {
+  const cut = position(2, [0, -.3, -.3], [1, 0, .3], [21, 1.46, 0])
+  const hidden = position(2, [0, -1, 0], [1, 1, 0], [19, 0, 0])
+  for (const frame of [cut, hidden]) {
+    const plans = seeds(frame, .001).filter(p => p.kind === (frame === cut ? 'attack' : 'escape'))
+    assert.ok(plans.some(p => p.shot.side > 0))
+    assert.ok(plans.some(p => p.shot.side < 0))
+    if (frame === hidden) assert.ok(plans.some(p => {
+      if (!p.shot.side) return false
+      const sim = simulate(frame.balls, p.shot, { record: false })
+      return sim.events[0]?.kind === 'cushion' && sim.events[1]?.kind === 'cushion' && sim.firstHits[0] === 1
+    }))
+    const turn = chooseTurn({ frame, difficulty: 'challenge', maxTrials: 32, seed: 2 })
+    assert.ok(turn.trials <= 32)
+  }
+})
+
+test('a scored cut can win the search on position with side off the cushion', () => {
+  const frame = position(2, [0, -.72, -.4], [1, .12, .4], [19, 0, 0], [21, 1.4605, 0])
+  const turn = chooseTurn({ frame, difficulty: 'challenge', maxTrials: 48, budgetMs: 5000, seed: 2 })
+  assert.ok(turn.shot?.side)
+  const sim = simulate(frame.balls, turn.shot, { record: false })
+  assert.equal(settle(frame, turn.shot, sim).last?.score, 1)
+  assert.ok(sim.events.some(e => e.kind === 'cushion' && e.i === 0))
+})
+
+test('free ball review checks both edges of every target, including from hand', () => {
+  const decide = (frame: Frame) => {
+    frame.actions = ['award-free', 'no-free']
+    return chooseTurn({ frame, difficulty: 'challenge' }).choice
+  }
+  const f = position(2, [0, -1, 0], [1, 1, 0], [19, 0, .04])
+  assert.equal(decide(f), 'award-free')
+  Object.assign(f.balls[2], { x: 1, z: .5, active: true })
+  assert.equal(decide(f), 'no-free')
+  f.balls[2].active = false
+  f.inHand = true
+  assert.equal(decide(f), 'no-free')
+  for (let i = 16; i <= 21; i++) Object.assign(f.balls[i], { x: .5, z: (i - 18.5) * .055, active: true })
+  assert.equal(decide(f), 'award-free')
 })

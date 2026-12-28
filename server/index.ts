@@ -1,7 +1,9 @@
 import { DurableObject } from 'cloudflare:workers'
 import type { Frame, Seat } from '../src/game/frame.ts'
-import { MAX_MESSAGE, ROOM_ID, type Action, type Hello, type ServerMessage } from '../src/net/protocol.ts'
-import { token, validAction, validFrame } from './validate.ts'
+import { finishFrame, newMatch, validBestOf, type Match } from '../src/game/match.ts'
+import { newFrame } from '../src/rules/index.ts'
+import { AIM_INTERVAL_MS, MAX_MESSAGE, ROOM_ID, type Action, type Aim, type NextFrame, type Hello, type ServerMessage } from '../src/net/protocol.ts'
+import { token, validAction, validAim, validFrame } from './validate.ts'
 
 interface Env {
   ASSETS: Fetcher
@@ -36,6 +38,7 @@ interface Room {
   invite: string | null
   guest: string | null
   frame: Frame
+  match?: Match
   seq: number
   last?: { id: string; seat: Seat }
   expires: number
@@ -47,6 +50,8 @@ function send(ws: WebSocket | undefined, message: ServerMessage) {
 }
 
 export class SnookerRoom extends DurableObject<Env> {
+  private lastAim = new WeakMap<WebSocket, number>()
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
@@ -67,7 +72,7 @@ export class SnookerRoom extends DurableObject<Env> {
   private sync(ws: WebSocket, room: Room, seat: Seat) {
     send(ws, {
       type: 'sync', seat, room: this.ctx.id.toString(), peer: !!this.socket(1 - seat), claimed: !!room.guest,
-      seq: room.seq, frame: room.frame
+      seq: room.seq, frame: room.frame, match: room.match
     })
   }
 
@@ -86,7 +91,7 @@ export class SnookerRoom extends DurableObject<Env> {
     const seat: Attachment = ws.deserializeAttachment()
     if (seat === 'replaced') return
     if (typeof raw !== 'string' || raw.length > MAX_MESSAGE) return ws.close(4000, 'Invalid message.')
-    let msg: Hello | Action | { type: 'leave' }
+    let msg: Hello | Action | NextFrame | Aim | { type: 'leave' }
     try {
       msg = JSON.parse(raw)
     } catch {
@@ -100,8 +105,9 @@ export class SnookerRoom extends DurableObject<Env> {
     const room = storage.kv.get<Room>('room')
     if (seat === 'new') {
       if (room || msg.type !== 'create' || !token(msg.key) || !token(msg.invite) || msg.key === msg.invite
-        || !validFrame(msg.frame) || msg.frame.winner !== null) return ws.close(4000, 'Cannot open this table.')
+        || !validFrame(msg.frame) || msg.frame.winner !== null || (msg.bestOf !== undefined && !validBestOf(msg.bestOf))) return ws.close(4000, 'Cannot open this table.')
       const created: Room = {
+        match: newMatch({ bestOf: msg.bestOf ?? 1 }, msg.frame.player),
         host: msg.key, invite: msg.invite, guest: null, seq: 0, frame: msg.frame, expires: now + TTL
       }
       storage.kv.put('room', created)
@@ -110,6 +116,11 @@ export class SnookerRoom extends DurableObject<Env> {
       return
     }
     if (!room || room.expires <= now) return ws.close(4004, 'This table has expired.')
+    // Pre-series rooms were single frames. Upgrade on the next commit.
+    if (!room.match) {
+      room.match = newMatch()
+      if (room.frame.winner !== null) room.match = finishFrame(room.match, room.frame.winner, room.frame.stats)
+    }
     if (seat === 'resume') {
       if (msg.type !== 'resume' || !token(msg.key)) return ws.close(4001, 'Invalid seat.')
       if (msg.key === room.host) return this.attach(ws, room, 0)
@@ -123,6 +134,27 @@ export class SnookerRoom extends DurableObject<Env> {
       return this.attach(ws, room, 1)
     }
     if (msg.type === 'leave') return this.end('Your opponent left the table.')
+    if (msg.type === 'aim') {
+      if (!room.guest || room.frame.winner !== null || room.frame.actions.length || room.frame.player !== seat ||
+          msg.seq !== room.seq || !validAim(msg) || now - (this.lastAim.get(ws) ?? -Infinity) < AIM_INTERVAL_MS) return
+      this.lastAim.set(ws, now)
+      const { seq, direction: { x, z }, power, vertical, side, elevation } = msg
+      return send(this.socket(1 - seat), { type: 'aim', seq, direction: { x, z }, power, vertical, side, elevation })
+    }
+    if (msg.type === 'next-frame') {
+      // Either seat may continue. Only one competing request can consume this revision.
+      if (!room.guest || room.frame.winner === null || room.match.winner !== null ||
+          msg.seq !== room.seq || !token(msg.id)) return this.sync(ws, room, seat)
+      const seq = room.seq++
+      room.frame = newFrame(room.match.breaker)
+      room.last = { id: msg.id, seat }
+      room.expires = now + TTL
+      storage.kv.put('room', room)
+      const change = { type: 'next-frame', id: msg.id, seq, frame: room.frame, match: room.match } as const
+      send(ws, change)
+      send(this.socket(1 - seat), change)
+      return
+    }
     if (msg.type !== 'shot' && msg.type !== 'settle') return ws.close(4000, 'Invalid message.')
     if (room.last?.id === msg.id && room.last?.seat === seat && msg.seq === room.seq - 1) {
       return send(ws, { type: 'ack', id: msg.id, seq: room.seq })
@@ -133,6 +165,7 @@ export class SnookerRoom extends DurableObject<Env> {
     room.seq++
     room.last = { id: msg.id, seat }
     room.frame = msg.type === 'shot' ? msg.result : msg.frame
+    if (room.frame.winner !== null) room.match = finishFrame(room.match, room.frame.winner, room.frame.stats)
     room.expires = now + TTL
     storage.kv.put('room', room)
     send(ws, { type: 'ack', id: msg.id, seq: room.seq })

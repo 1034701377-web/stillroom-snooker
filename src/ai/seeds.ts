@@ -3,7 +3,7 @@
 import type { Frame } from '../game/frame.ts'
 import { BAULK, POCKETS } from '../game/table.ts'
 import type { Ball, Point, Shot } from '../game/types.ts'
-import { powerForSpeed, rollingDistance, SLIDE_DECEL, speedForDistance, VERTICAL_SPIN_GAIN } from '../physics/index.ts'
+import { cueSpeed, initialDirection, powerForSpeed, rollingDistance, SLIDE_DECEL, speedForDistance, VERTICAL_SPIN_GAIN } from '../physics/index.ts'
 import { canPlaceCue, COLOURS, inspect, nominate, placeCue, RED } from '../rules/index.ts'
 import { banks, doubles } from './cushions.ts'
 import { clamp, cross, diameter, distance, dot, lanes, offset, options, pocketLine,
@@ -13,6 +13,28 @@ import type { Plan, Setup } from './types.ts'
 
 function stroke(direction: Point, power: number, vertical = 0): Shot {
   return { direction, power: clamp(power, .06, .91), elevation: .035, side: 0, vertical }
+}
+
+/** Correct squirt first. On a direct pot, also estimate the lateral
+ * displacement accumulated as the tilted spin axis brings the ball to roll. */
+export function withSide(plan: Plan, side: number, travel = 0): Plan {
+  const shot = { ...plan.shot, side }
+  const tangent = initialDirection(shot)
+  const squirt = Math.atan2(cross(tangent, shot.direction), dot(tangent, shot.direction))
+  let curve = 0
+  if (travel > 0 && shot.vertical * VERTICAL_SPIN_GAIN < 1) {
+    const v = cueSpeed(shot.power), top = VERTICAL_SPIN_GAIN * shot.vertical
+    const lateral = side * Math.sin(shot.elevation) + top * Math.sin(squirt)
+    const rollSpeed = v * (2.5 + top) / 3.5
+    const slide = Math.min(travel, (v * v - rollSpeed ** 2) / (2 * SLIDE_DECEL))
+    const endSpeed = Math.sqrt(v * v - 2 * SLIDE_DECEL * slide)
+    // Lateral speed grows linearly during the slide, then stays at a
+    // fixed fraction of the forward speed for the remaining roll.
+    const drift = lateral * (v - endSpeed) / ((1 - top) * (v + endSpeed))
+    curve = (slide * drift + (travel - slide) * lateral / (2.5 + top)) / travel
+  }
+  shot.direction = rotate(shot.direction, squirt - curve)
+  return { ...plan, shot }
 }
 
 /** Invert sliding and then rolling distance for the desired arrival speed.
@@ -64,6 +86,9 @@ function opening(frame: Frame, reds: Ball[]): Plan[] {
           shot: stroke(direction, power, .16) })
       }
     }
+  }
+  for (const plan of shots.slice(0, 4)) {
+    shots.push(withSide(plan, .36), withSide(plan, -.36))
   }
   return shots
 }
@@ -160,11 +185,16 @@ function safeties(frame: Frame, on: Ball[], placement?: Point) {
 function escapes(frame: Frame, on: Ball[], placement?: Point) {
   const cue = placement ?? frame.balls[0], plans: Plan[] = []
   for (const depth of [1, 2, 3]) {
-    for (const { target, direction, length } of banks(frame.balls, cue, on, depth).slice(0, 20)) {
-      plans.push({ ...setupFor(frame, target, placement), target: target.i, kind: 'escape',
-        pocket: null, shot: stroke(direction, travelPower(length + .92)) })
-    }
-    if (plans.length >= 20) break
+    const routes = banks(frame.balls, cue, on, depth).slice(0, depth === 1 ? 10 : 6)
+    const paths = routes.map(({ target, direction, length }): Plan => ({
+      ...setupFor(frame, target, placement), target: target.i, kind: 'escape',
+      pocket: null, shot: stroke(direction, travelPower(length + .92))
+    }))
+    plans.push(...paths)
+    // Long escapes need enough residual side to survive the first rail.
+    const side = depth === 1 ? .32 : .52
+    for (const plan of paths.slice(0, 2)) plans.push(withSide(plan, side), withSide(plan, -side))
+    if (depth === 2 && paths.length && plans.length >= 16) break
   }
   for (const deviation of [.016, -.016, .032, -.032]) {
     for (const plan of plans.slice(0, 6)) {
@@ -233,6 +263,11 @@ export function seeds(frame: Frame, angle: number) {
       if (j % 2 === 0 && i < controls.length) result.push(controls[i++])
     }
     if (develops.length) result.push(develops.shift()!)
+  }
+  // A firmer cut can use the cushion to widen or check the position line.
+  for (const route of attacks.filter(r => r.cut < .97).slice(0, 2)) {
+    const plan = attack(route, 1.4, .12)
+    result.push(withSide(plan, .42, route.cueLength), withSide(plan, -.42, route.cueLength))
   }
   result.push(...controls.slice(i))
   for (const p of controls) {

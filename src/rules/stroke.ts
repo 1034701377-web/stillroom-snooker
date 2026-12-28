@@ -8,7 +8,7 @@ import { COLOURS, RED, snooker, touching } from './geometry.ts'
 
 export const FOUL = {
   MISS: 1, FIRST_HIT: 2, POTTING: 4, CUE_POTTED: 8, OFF_TABLE: 16,
-  JUMP: 32, FREE_BALL_SNOOKER: 64, PUSH: 128, DOUBLE_HIT: 256
+  JUMP: 32, FREE_BALL_SNOOKER: 64, PUSH: 128, DOUBLE_HIT: 256, TIMEOUT: 512
 } as const
 
 export function targets(frame: Frame): Ball[] {

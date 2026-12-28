@@ -1,16 +1,16 @@
 import type { TurnRequest, TurnDecision } from '../ai/types.ts'
 import { loadProfile } from '../ai/profile.ts'
-import { chooseWithAgent, getPlayer, registerPlayer } from '../agent/index.ts'
+import { chatHistory, chooseWithAgent, clearChat, createOpenAICompatibleAgent, createScriptedAgent, getPlayer, onChatMessage,
+  registerPlayer, sendPlayerMessage } from '../agent/index.ts'
 import type { Frame } from './frame.ts'
 import { nominate, placeCue } from '../rules/index.ts'
 
 let pending: AbortController | undefined
-let human = ''
 
 export const opponent = {
-  registerPlayer,
+  registerPlayer, onChatMessage, sendPlayerMessage, chatHistory, createOpenAICompatibleAgent, createScriptedAgent,
   say(text: string) {
-    if (getPlayer() && typeof text === 'string') human = text.slice(0, 560)
+    if (getPlayer()) sendPlayerMessage(text)
   }
 }
 
@@ -21,7 +21,7 @@ export function cancelTurn() {
 
 export function resetOpponent() {
   cancelTurn()
-  human = ''
+  clearChat()
 }
 
 export function prepare(frame: Frame, turn: TurnDecision) {
@@ -56,9 +56,7 @@ export function think(frame: Frame, difficulty: TurnRequest['difficulty'], profi
     const driver = getPlayer()
     let selected = data, speech: string | undefined
     if (driver) {
-      const lastHumanText = human
-      human = ''
-      const result = await chooseWithAgent(frame, data, driver, signal, { request, lastHumanText })
+      const result = await chooseWithAgent(frame, data, driver, signal, { request })
       if (!result) return
       selected = result.decision
       speech = result.speech

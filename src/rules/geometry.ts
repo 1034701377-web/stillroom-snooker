@@ -21,13 +21,13 @@ export function legalD(balls: Ball[], p: Point): boolean {
     balls.every(b => !b.active || !b.n || Math.hypot(p.x - b.x, p.z - b.z) > RADIUS + b.r + 1e-6)
 }
 
-function* handSpots(balls: Ball[]) {
+export function* handSpots(balls: Ball[], rings = 8) {
   const initial = { x: BAULK - .052, z: .178 }
   if (legalD(balls, initial)) yield initial
-  for (let ring = 0; ring <= 8; ring++) {
-    const radius = D_RADIUS * ring / 8
-    for (let j = 0; j <= (ring ? 32 : 0); j++) {
-      const angle = (j - 16) * Math.PI / 32
+  for (let ring = 0; ring <= rings; ring++) {
+    const radius = D_RADIUS * ring / rings
+    for (let j = 0; j <= (ring ? 4 * rings : 0); j++) {
+      const angle = (j - 2 * rings) * Math.PI / (4 * rings)
       const p = { x: BAULK - radius * Math.cos(angle), z: radius * Math.sin(angle) }
       if (legalD(balls, p)) yield p
     }

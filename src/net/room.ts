@@ -1,10 +1,11 @@
 import type { Frame, Seat } from '../game/frame.ts'
+import { finishFrame, newMatch, type Match } from '../game/match.ts'
 import type { Shot } from '../game/types.ts'
-import { MAX_MESSAGE, ROOM_ID, TOKEN, type Action, type Change, type Hello, type ServerMessage } from './protocol.ts'
+import { AIM_INTERVAL_MS, type NextFrame, MAX_MESSAGE, ROOM_ID, TOKEN, type Action, type Change, type Hello, type ServerMessage } from './protocol.ts'
 
 type Status = 'connecting' | 'waiting' | 'ready' | 'reconnecting' | 'closed'
 export type RoomEvent = Change
-  | { type: 'sync'; frame: Frame }
+  | { type: 'sync'; frame: Frame; match?: Match }
   | { type: 'status'; state: Status; reason?: string }
 
 interface Session {
@@ -13,6 +14,7 @@ interface Session {
   key: string
   invite?: string
   pending: Action[]
+  next?: NextFrame
 }
 const STORAGE = 'stillroom.room.v1'
 function nonce() {
@@ -35,6 +37,10 @@ function finalFrame(move: Change) {
 export class RoomClient {
   private session: Session | null = null
   private initial?: Frame
+  private series?: Match
+  private lastAim = -Infinity
+  /** Previews never advance the game, interrupt a replay or enter session storage. */
+  onAim?: (aim: Shot | null) => void
   private ws?: WebSocket
   private status: Status = 'closed'
   private seq = 0
@@ -45,6 +51,7 @@ export class RoomClient {
 
   constructor(private readonly notify: (event: RoomEvent) => void) {}
 
+  get match() { return this.series }
   get seat() { return this.session?.seat ?? null }
   get connected() { return this.status === 'ready' || this.status === 'waiting' }
   get peerOnline() { return this.status === 'ready' }
@@ -54,8 +61,10 @@ export class RoomClient {
     return location.origin + location.pathname + '#join=' + s.room + '.' + s.invite
   }
 
-  create(frame: Frame) {
+  create(frame: Frame, bestOf = 1) {
+    const series = newMatch({ bestOf }, frame.player)
     this.leave()
+    this.series = series
     this.initial = frame
     this.open({ room: '', seat: 0, key: nonce(), invite: nonce(), pending: [] })
   }
@@ -80,6 +89,26 @@ export class RoomClient {
     return true
   }
 
+  sendAim(shot: Shot): boolean {
+    const now = performance.now()
+    if (!this.peerOnline || this.ws?.readyState !== WebSocket.OPEN || this.turn !== this.seat ||
+        now - this.lastAim < AIM_INTERVAL_MS || this.ws.bufferedAmount > MAX_MESSAGE) return false
+    this.lastAim = now
+    this.ws.send(JSON.stringify({ ...shot, type: 'aim', seq: this.seq }))
+    return true
+  }
+
+  nextFrame(): boolean {
+    const s = this.session
+    if (!s || s.next || this.turn !== null || this.series?.winner !== null ||
+        !this.peerOnline || this.ws?.readyState !== WebSocket.OPEN) return false
+    s.next = { type: 'next-frame', seq: this.seq, id: nonce() }
+    this.save()
+    this.ws.send(JSON.stringify(s.next))
+    this.watch()
+    return true
+  }
+
   startShot(frame: Frame, shot: Shot, result: Frame): boolean {
     return this.submit({ type: 'shot', frame, shot, result })
   }
@@ -92,7 +121,7 @@ export class RoomClient {
     if (!this.session) return
     // A finished match has no next turn. Let the peer finish watching the
     // final stroke and read the scorecard independently.
-    if (this.turn !== null && this.connected && this.ws?.readyState === WebSocket.OPEN) this.ws.send('{"type":"leave"}')
+    if (this.series?.winner === null && this.connected && this.ws?.readyState === WebSocket.OPEN) this.ws.send('{"type":"leave"}')
     this.finish()
   }
 
@@ -130,14 +159,14 @@ export class RoomClient {
     ws.onopen = () => {
       if (ws !== this.ws) return
       const hello: Hello = this.initial
-        ? { type: 'create', frame: this.initial, key: s.key, invite: s.invite! }
+        ? { type: 'create', frame: this.initial, bestOf: this.series?.format.bestOf, key: s.key, invite: s.invite! }
         : { type: 'resume', key: s.key, invite: s.seat === 1 ? s.invite : undefined }
       ws.send(JSON.stringify(hello))
     }
     ws.onmessage = ({ data }) => {
       if (ws !== this.ws) return
       if (data === 'pong') {
-        if (this.connected && !s.pending.length) window.clearTimeout(this.timeout)
+        if (this.connected && !s.pending.length && !s.next) window.clearTimeout(this.timeout)
         return
       }
       this.receive(JSON.parse(data))
@@ -166,12 +195,37 @@ export class RoomClient {
 
   private advance(frame: Frame) {
     this.seq++
+    this.lastAim = -Infinity
+    this.onAim?.(null)
+    if (frame.winner !== null && this.series) this.series = finishFrame(this.series, frame.winner, frame.stats)
     this.turn = frame.winner === null ? frame.player : null
   }
 
   private receive(message: ServerMessage) {
     const s = this.session!
+    if (message.type === 'aim') {
+      if (message.seq === this.seq && this.turn !== s.seat && this.turn !== null) {
+        const { direction, side, vertical, power, elevation } = message
+        this.onAim?.({ direction, side, vertical, power, elevation })
+      }
+      return
+    }
+    if (message.type === 'next-frame') {
+      if (message.seq !== this.seq) return this.reconnect()
+      delete s.next
+      this.save()
+      window.clearTimeout(this.timeout)
+      this.series = message.match
+      this.advance(message.frame)
+      this.notify({ type: 'sync', frame: message.frame, match: this.series })
+      return
+    }
     if (message.type === 'sync') {
+      this.onAim?.(null)
+      this.series = message.match ?? newMatch()
+      if (!message.match && message.frame.winner !== null)
+        this.series = finishFrame(this.series, message.frame.winner, message.frame.stats)
+      if (this.connected || (s.next && s.next.seq < message.seq)) delete s.next
       window.clearTimeout(this.timeout)
       this.attempt = 0
       this.initial = undefined
@@ -191,10 +245,15 @@ export class RoomClient {
         this.advance(frame)
         this.watch()
       }
+      if (s.next && s.next.seq === this.seq) {
+        this.ws!.send(JSON.stringify(s.next))
+        this.watch()
+      }
       this.status = message.peer ? 'ready' : 'waiting'
-      this.notify({ type: 'sync', frame })
+      this.notify({ type: 'sync', frame, match: this.series })
       this.report(this.status)
     } else if (message.type === 'peer') {
+      if (!message.online) this.onAim?.(null)
       if (message.online && s.invite) {
         delete s.invite
         this.save()
@@ -204,7 +263,7 @@ export class RoomClient {
       if (s.pending[0]?.id !== message.id) return
       s.pending.shift()
       this.save()
-      if (!s.pending.length) window.clearTimeout(this.timeout)
+      if (!s.pending.length && !s.next) window.clearTimeout(this.timeout)
     } else {
       if (message.seq !== this.seq) return this.reconnect()
       this.advance(finalFrame(message))
@@ -231,6 +290,7 @@ export class RoomClient {
     window.clearTimeout(this.timeout)
     window.clearTimeout(this.retry)
     const ws = this.ws
+    this.onAim?.(null)
     this.ws = undefined
     ws?.close()
   }
@@ -255,6 +315,7 @@ export class RoomClient {
     document.removeEventListener('visibilitychange', this.wake)
     this.session = null
     this.initial = undefined
+    this.series = undefined
     this.turn = null
     if (!keepSession) this.save()
     this.report('closed', reason)

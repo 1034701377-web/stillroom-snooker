@@ -5,16 +5,27 @@ import type { Frame } from '../game/frame.ts'
 import { HALF_LENGTH } from '../game/table.ts'
 import type { Simulation } from '../game/types.ts'
 import { simulate } from '../physics/index.ts'
+import { handSpots, snooker } from '../rules/geometry.ts'
 import { COLOURS, inspect, remainingPoints, respond, settle, targets } from '../rules/index.ts'
 import { clamp, distance, lanes, layout, railGap, worth } from './geometry.ts'
 import { deliver, executeCandidate, execution, newProfile } from './profile.ts'
 import type { Execution } from './profile.ts'
-import { attack, diverse, placements, prepare, seeds } from './seeds.ts'
+import { attack, diverse, placements, prepare, seeds, withSide } from './seeds.ts'
 import type { Candidate, Plan, TurnDecision, TurnRequest } from './types.ts'
 
 function choice(frame: Frame): TurnDecision['choice'] {
   const actions = frame.actions
-  if (actions.includes('award-free')) return 'no-free'
+  if (actions.includes('award-free')) {
+    // Recheck both extremes of every ball on. A single clear placement
+    // anywhere in the D defeats the claim, including around its perimeter.
+    const spots = frame.inHand ? handSpots(frame.balls, 24) : [frame.balls[0]]
+    let blocked = false
+    for (const p of spots) {
+      if (!snooker(frame.balls, frame.ballOn, p).snookered) return 'no-free'
+      blocked = true
+    }
+    return blocked ? 'award-free' : 'no-free'
+  }
   if (actions.includes('take')) {
     const start = respond(frame, 'take'), on = targets(start)
     return placements(start, on).some(p => (lanes(start, p!, on)[0]?.quality ?? 0) > .4) ? 'take' : 'pass'
@@ -115,7 +126,8 @@ export function chooseTurn(request: TurnRequest): TurnDecision {
   const plans = seeds(frame, skill.angle)
   const trials: Trial[] = []
   let legal = false
-  for (const plan of plans) {
+  let positionPairs = 0
+  for (const [index, plan] of plans.entries()) {
     if (!room(legal ? .53 : .87)) break
     const start = prepare(frame, plan)
     plan.shot.elevation = cueLift(start.balls, plan.shot)
@@ -126,6 +138,14 @@ export function chooseTurn(request: TurnRequest): TurnDecision {
     trials.push({ candidate: { ...plan, predicted, value, trials: 1 }, start, after, next,
       samples: [value], scored: Number(predicted.score > 0) })
     if (!predicted.foulCode) legal = true
+    // Spend at most six trials on running/check side, only for routes
+    // where a successful pot actually takes the white to a cushion.
+    if (positionPairs < 3 && !plan.shot.side && predicted.score > 0 && after.winner === null &&
+        sim.events.some(e => e.i === 0 && e.kind === 'cushion')) {
+      const travel = distance(start.balls[0], start.balls[plan.target]) - 2 * start.balls[0].r
+      plans.splice(index + 1, 0, withSide(plan, .38, travel), withSide(plan, -.38, travel))
+      positionPairs++
+    }
   }
   if (!trials.length) throw new Error('No ball on')
 

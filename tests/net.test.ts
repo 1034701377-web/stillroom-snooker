@@ -5,6 +5,8 @@ import { Miniflare } from 'miniflare'
 import { simulate } from '../src/physics/index.ts'
 import { newFrame, respond, settle } from '../src/rules/index.ts'
 import type { Shot } from '../src/game/types.ts'
+import { RoomClient, type RoomEvent } from '../src/net/room.ts'
+import { newMatch, finishFrame } from '../src/game/match.ts'
 import { MAX_MESSAGE, ROOM_ID, type ServerMessage } from '../src/net/protocol.ts'
 import { validAction, validFrame } from '../server/validate.ts'
 
@@ -82,11 +84,15 @@ test('workerd enforces seats, one-use invites and ordered turns across reconnect
   const external = await mf.dispatchFetch(path, { headers: { Origin: 'https://elsewhere.test', Upgrade: 'websocket' } })
   assert.equal(external.status, 403)
 
+  const badFormat = await connect(mf, 'new')
+  badFormat.send({ type: 'create', frame, key: hostKey, invite, bestOf: 4 })
+  assert.equal(await badFormat.closed, 4000)
   const host = await connect(mf, 'new')
   host.send({ type: 'create', frame, key: hostKey, invite })
   const initial = await host.read('sync')
   const { room } = initial
   assert.match(room, ROOM_ID)
+  assert.equal(initial.match?.format.bestOf, 1)
   assert.equal(initial.seat, 0)
   assert.ok(!initial.peer && !initial.claimed)
   assert.ok(!JSON.stringify(initial).includes(invite))
@@ -147,4 +153,137 @@ test('workerd enforces seats, one-use invites and ordered turns across reconnect
   const expired = await connect(mf, room)
   expired.send({ type: 'resume', key: guestKey })
   assert.equal(await expired.closed, 4004)
+
+  const a = await connect(mf, 'new')
+  a.send({ type: 'create', frame, key: hostKey, invite, bestOf: 3 })
+  const series = await a.read('sync')
+  assert.equal(series.match?.format.bestOf, 3)
+  const b = await connect(mf, series.room)
+  b.send({ type: 'resume', key: guestKey, invite })
+  await b.read('sync')
+  await a.read('peer')
+  const preview = { type: 'aim', seq: 0, ...shot, side: .25 }
+  b.send(preview)
+  a.send({ ...preview, seq: 5 })
+  a.send({ ...preview, power: 5 })
+  a.send({ ...preview, direction: { x: 0, z: 0 } })
+  a.send(preview)
+  a.send({ ...preview, side: .3 })
+  assert.deepEqual(await b.read('aim'), preview)
+  const next = { type: 'next-frame', id: '9'.repeat(32), seq: 0 }
+  a.send(next)
+  const unchanged = await a.read('sync')
+  assert.equal(unchanged.seq, 0)
+  assert.deepEqual(unchanged.frame, frame)
+  assert.ok(!('aim' in unchanged))
+  const end = { type: 'settle', id: '3'.repeat(32), seq: 0,
+    frame: { ...frame, ballOn: 0, winner: 0, endReason: 'Concession' } }
+  a.send(end)
+  assert.deepEqual(await b.read('settle'), end)
+  assert.equal((await a.read('ack')).seq, 1)
+  b.send({ ...next, seq: 1 })
+  const restart = await b.read('next-frame')
+  assert.deepEqual(await a.read('next-frame'), restart)
+  assert.equal(restart.frame.player, 1)
+  assert.deepEqual(restart.frame.scores, [0, 0])
+  assert.deepEqual(restart.match.wins, [1, 0])
+  assert.equal(restart.match.winner, null)
+  a.send({ ...next, seq: 1 })
+  assert.equal((await a.read('sync')).seq, 2)
+  a.close()
+  assert.equal((await b.read('peer')).online, false)
+  const again = await connect(mf, series.room)
+  again.send({ type: 'resume', key: hostKey })
+  const snapshot2 = await again.read('sync')
+  assert.equal(snapshot2.seat, 0)
+  assert.deepEqual(snapshot2.match, restart.match)
+  assert.deepEqual(snapshot2.frame, restart.frame)
+  await b.read('peer')
+  b.send({ ...end, seq: 2, frame: { ...restart.frame, winner: 0, ballOn: 0 } })
+  await again.read('settle')
+  await b.read('ack')
+  again.send({ ...next, seq: 3 })
+  const final = await again.read('sync')
+  assert.equal(final.seq, 3)
+  assert.equal(final.match?.winner, 0)
+  assert.deepEqual(final.match?.wins, [2, 0])
+  again.close()
+  b.close()
+})
+
+test('room client keeps aim ephemeral, resends an unconfirmed next frame once and restores seat scores', t => {
+  const packets: string[] = [], events: RoomEvent[] = [], previews: (Shot | null)[] = []
+  let socket: Socket
+  class Socket {
+    static OPEN = 1
+    readyState = 1
+    bufferedAmount = 0
+    onopen!: () => void
+    onmessage!: (e: { data: string }) => void
+    constructor() { socket = this }
+    send(packet: string) { packets.push(packet) }
+    deliver(msg: ServerMessage) { this.onmessage({ data: JSON.stringify(msg) }) }
+    close() { this.readyState = 3 }
+  }
+  let saved = ''
+  const browser = {
+    window: Object.assign(new EventTarget(), { setTimeout, clearTimeout }),
+    document: new EventTarget(), location: { host: 'test', hash: '', protocol: 'https:' },
+    WebSocket: Socket, sessionStorage: {
+      getItem: () => saved, setItem: (_: string, value: string) => { saved = value }, removeItem: () => { saved = '' }
+    }
+  }
+  for (const [key, value] of Object.entries(browser)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { value, configurable: true })
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, key, old)
+      else Reflect.deleteProperty(globalThis, key)
+    })
+  }
+  const client = new RoomClient(e => events.push(e))
+  client.onAim = p => previews.push(p)
+  client.create(frame, 3)
+  socket!.onopen()
+  assert.equal(JSON.parse(packets[0]).bestOf, 3)
+  const match = newMatch({ bestOf: 3 })
+  const sync = { type: 'sync', seq: 0, room: 'f'.repeat(64), seat: 0, peer: true, claimed: true, frame, match } as const
+  socket!.deliver(sync)
+  const snapshot = saved
+  assert.equal(client.sendAim(shot), true)
+  assert.equal(client.sendAim(shot), false)
+  assert.equal(saved, snapshot)
+  assert.equal(JSON.parse(packets.at(-1)!).type, 'aim')
+  const end = { ...frame, winner: 0 as const, ballOn: 0 }
+  assert.equal(client.settle(end), true)
+  const id = JSON.parse(packets.at(-1)!).id
+  socket!.deliver({ type: 'ack', seq: 1, id })
+  assert.deepEqual(client.match?.wins, [1, 0])
+  assert.equal(client.nextFrame(), true)
+  assert.equal(client.nextFrame(), false)
+  const pending = packets.at(-1)!
+  const session = saved
+  client.leave()
+  saved = session
+  const restored = new RoomClient(e => events.push(e))
+  restored.onAim = p => previews.push(p)
+  assert.equal(restored.joinFromURL(), true)
+  socket!.onopen()
+  const series = finishFrame(match, 0)
+  socket!.deliver({ ...sync, seq: 1, frame: end, match: series })
+  assert.equal(packets.at(-1), pending)
+  socket!.deliver({ ...JSON.parse(pending), frame: newFrame(1), match: series })
+  assert.equal(JSON.parse(saved).next, undefined)
+  assert.equal(restored.seat, 0)
+  assert.deepEqual(restored.match?.wins, [1, 0])
+  assert.equal(restored.sendAim(shot), false)
+  const eventCount = events.length
+  socket!.deliver({ ...shot, type: 'aim', seq: 1 })
+  assert.equal(previews.at(-1), null)
+  socket!.deliver({ ...shot, type: 'aim', seq: 2 })
+  assert.deepEqual(previews.at(-1), shot)
+  assert.equal(events.length, eventCount)
+  socket!.deliver({ type: 'peer', online: false })
+  assert.equal(previews.at(-1), null)
+  restored.leave()
 })
