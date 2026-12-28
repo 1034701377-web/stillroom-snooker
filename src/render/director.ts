@@ -1,5 +1,5 @@
 import { Replay, type Stroke } from '../game/replay.ts'
-import type { Ball, Shot } from '../game/types.ts'
+import type { Ball, Point, Shot } from '../game/types.ts'
 import type { Foley } from '../audio/foley.ts'
 import { rotationsFor } from '../physics/index.ts'
 import { clamp } from '../game/aim.ts'
@@ -20,7 +20,10 @@ export class Director {
   cueDots = false
   private azimuth = 0
   private tilt = .47
-  private low = false
+  private crouchInspect = false
+  private returning = 0
+  private entering = 0
+  private centering?: { start: number, side: number, vertical: number }
   private aimOffsetYaw = 0
   private aimOffsetPitch = 0
   private frameId = 0
@@ -28,11 +31,12 @@ export class Director {
   private started = 0
   private pausedAt = 0
   private struck = false
+  private skippable = false
   private finish?: () => void
   private angleShot?: Shot
   private picture!: Picture
 
-  constructor(readonly view: View, private readonly sound: Foley) {
+  constructor(readonly view: View, private readonly sound: Foley, private readonly changed: () => void) {
     view.resize()
     window.addEventListener('resize', () => {
       view.resize()
@@ -41,34 +45,59 @@ export class Director {
   }
 
   get moving() { return !!this.replay }
+  get canSkip() { return this.moving && this.skippable && !this.pausedAt }
   get cueView() { return this.mode === 'cue' }
 
   camera(mode: CameraMode, reset = false) {
+    this.entering = mode === 'cue' && !this.cueView ? performance.now() : 0
     this.mode = !this.view.threeD && mode !== 'home' ? 'top' : mode
     this.zoom = 1
+    this.returning = 0
+    this.crouchInspect = false
     this.aimOffsetYaw = this.aimOffsetPitch = 0
     if (reset) {
       this.azimuth = 0
       this.tilt = .47
-      this.low = false
     }
     this.invalidate()
   }
 
   crouch() {
-    this.camera('cue')
-    this.low = !this.low
+    if (this.mode !== 'table' || this.moving) return
+    this.crouchInspect = !this.crouchInspect
+    this.invalidate()
+  }
+
+  align() {
+    const angle = this.azimuth
+    this.azimuth = 0
+    this.invalidate()
+    return angle
+  }
+
+  hover(p: Point | null) {
+    if (this.moving || (!p && !this.picture.hoverPoint)) return
+    this.picture.hoverPoint = p
+    this.invalidate()
+  }
+
+  releasePeek() {
+    if (!this.cueView || !(this.aimOffsetYaw || this.aimOffsetPitch)) return
+    this.returning = performance.now()
+    this.invalidate()
   }
 
   orbit(dx: number, dy: number) {
     if (!this.view.threeD) return
-    if (this.cueView && !this.moving) {
+    if (this.cueView) {
+      if (this.moving) return
+      this.returning = 0
       this.aimOffsetYaw = clamp(this.aimOffsetYaw + dx * .001, -.18, .18)
       this.aimOffsetPitch = clamp(this.aimOffsetPitch + dy * .001, -.06, .19)
     } else {
       if (this.mode === 'top') this.mode = 'table'
       this.azimuth -= dx * .006
-      this.tilt = clamp(this.tilt + dy * .004, .14, 1.37)
+      this.tilt = clamp(this.tilt + dy * .003, .24, .78)
     }
     this.invalidate()
   }
@@ -78,30 +107,43 @@ export class Director {
     this.invalidate()
   }
 
-  show(balls: Ball[], direction: Shot, pullback: number, visible: boolean, guides: boolean, movingCue = false,
-    selected: number | null = null, anchor?: Ball) {
+  show(balls: Ball[], direction: Shot, pullback: number, visible: boolean, guides: boolean,
+    { anchor, selected = null, showPower3D = false }: {
+      anchor?: Ball, selected?: number | null, showPower3D?: boolean
+    } = {}) {
     if (this.replay) return
+    const previous = this.picture?.shot
+    if (!visible || !showPower3D || direction.side || direction.vertical) this.centering = undefined
+    else if (previous && (previous.side || previous.vertical)) {
+      this.centering = { start: performance.now(), side: previous.side, vertical: previous.vertical }
+    }
     this.angleShot = direction
     this.picture = {
       pose: { mode: this.mode, direction: direction.direction, cue: balls[0], azimuth: 0, tilt: 0, zoom: this.zoom, anchor },
-      balls, rotations: rotationsFor(balls), shot: visible ? direction : null, pullback, guides, movingCue, selected
+      balls, rotations: rotationsFor(balls), shot: visible ? direction : null, pullback, guides, movingCue: !!anchor, selected, showPower3D
     }
     this.invalidate()
   }
 
   start(stroke: Stroke, done: () => void, drawn = false) {
     this.stop()
-    this.show(stroke.before.balls, stroke.shot, .018, true, false)
+    this.crouchInspect = false
+    this.entering = 0
+    this.show(stroke.before.balls, stroke.shot, .018, this.cueView || !this.view.threeD, false)
     this.replay = new Replay(stroke)
     this.finish = done
     this.struck = false
-    this.started = performance.now() - (drawn ? 218 : 0)
+    this.skippable = false
+    this.started = performance.now() - (drawn ? 180 : 0)
     this.invalidate()
   }
 
   pause(paused: boolean) {
     if (!this.replay) return
-    if (paused && !this.pausedAt) this.pausedAt = performance.now()
+    if (paused && !this.pausedAt) {
+      this.pausedAt = performance.now()
+      this.sound.silenceRoll()
+    }
     if (!paused && this.pausedAt) {
       this.started += performance.now() - this.pausedAt
       this.pausedAt = 0
@@ -109,15 +151,17 @@ export class Director {
     }
   }
 
-  stop() {
+  stop(letRing = false) {
     this.replay = this.finish = undefined
     this.pausedAt = 0
-    this.sound.stop()
+    if (letRing) this.sound.silenceRoll()
+    else this.sound.stop()
   }
 
-  skip() {
+  skip(naturalEnd = false) {
     const done = this.finish
-    this.stop()
+    if (this.cueView && this.moving) this.camera('table', true)
+    this.stop(naturalEnd)
     done?.()
   }
 
@@ -135,23 +179,15 @@ export class Director {
     const scene = this.picture
     const pose = scene.pose
     scene.cueDots = this.cueDots
-    scene.showPower3D = this.cueView && !this.moving
-    pose.mode = this.mode
-    pose.zoom = this.zoom
-    pose.azimuth = this.azimuth
-    pose.peek = this.aimOffsetYaw
-    const lift = this.angleShot?.elevation ?? 0
-    pose.tilt = this.cueView && !pose.follow
-      ? Math.max((this.low ? .124 : .213) + this.aimOffsetPitch, lift + .085) : this.tilt
     if (this.replay) {
       const replay = this.replay
       const { shot, before, sim } = replay.stroke
-      const t = ((this.pausedAt || now) - this.started) / 1000 - .32
+      const t = ((this.pausedAt || now) - this.started - 255) / 1000
       if (t < 0) {
-        const p = clamp(1 + t / .32, 0, 1)
         const retreat = .044 + .245 * shot.power
-        scene.pullback = p < .68 ? .018 + (retreat - .018) * Math.sin(p * 2.31)
-          : retreat * (1 - ((p - .68) / .32) ** 2)
+        const p = clamp(1 + (t + .075) / .18, 0, 1)
+        scene.pullback = t < -.075 ? .018 + (retreat - .018) * p * p * (3 - 2 * p)
+          : retreat * (1 - (1 + t / .075) ** 2)
       } else {
         if (!this.struck && t < .24) this.sound.strike(shot, this.pan(before.balls[0]))
         this.struck = true
@@ -161,16 +197,58 @@ export class Director {
         })
         scene.balls = replay.balls
         scene.rotations = replay.rotations
-        if (t > (this.cueView ? .38 : .22)) pose.follow = replay.balls[0]
-        scene.shot = t < .22 ? shot : null
+        if (t >= .14) scene.shot = null
         if (scene.shot) {
-          // Keep the tip in its original stroke space during the follow-through.
-          scene.pullback = -.052 * Math.sin(Math.min(1, t / .096) * Math.PI / 2) + .17 * (t / .22) ** 3
+          scene.pullback = -.047 * Math.sin(Math.min(1, t / .072) * Math.PI / 2) + .21 * (t / .14) ** 4
         }
-        if (t >= sim.duration + .23) return this.skip()
+        if (t >= sim.duration) return this.skip(true)
+        if (t >= .16 && this.cueView) {
+          // Keep the shot line and fixed anchor. The rig glides up without
+          // chasing the white or switching to its distant follow camera.
+          this.camera('table', true)
+          this.changed()
+        }
+        if (t >= .8 && !this.skippable) {
+          this.skippable = true
+          this.changed()
+        }
+        if (!this.pausedAt) this.sound.roll(sim.frames, t, this.pan(replay.balls[0]))
       }
       if (!this.pausedAt) this.invalidate()
     }
-    if (this.view.draw(scene, now)) this.invalidate()
+    if (this.returning) {
+      const k = Math.exp(-Math.max(0, now - this.returning) / 85)
+      this.aimOffsetYaw *= k
+      this.aimOffsetPitch *= k
+      if (Math.abs(this.aimOffsetYaw) + Math.abs(this.aimOffsetPitch) < .0001) {
+        this.returning = this.aimOffsetYaw = this.aimOffsetPitch = 0
+      } else {
+        this.returning = now
+        this.invalidate()
+      }
+    }
+    pose.mode = this.mode
+    pose.zoom = this.zoom
+    pose.azimuth = this.azimuth
+    pose.peek = this.aimOffsetYaw
+    pose.crouchInspect = this.crouchInspect
+    const lift = this.angleShot?.elevation ?? 0
+    pose.tilt = this.cueView ? Math.max(.213 + this.aimOffsetPitch, lift + .085)
+      : this.crouchInspect ? .18 : this.tilt
+    let display = scene
+    if (this.entering && scene.shot) {
+      const k = clamp((now - this.entering) / 190, 0, 1)
+      if (k < 1) this.invalidate()
+      else this.entering = 0
+      display = { ...scene, pullback: scene.pullback + .19 * (1 - k) ** 2 }
+    }
+    if (this.centering && scene.shot) {
+      const { start, side, vertical } = this.centering
+      const k = clamp(1 - (now - start) / 110, 0, 1) ** 2
+      if (k > 0) this.invalidate()
+      else this.centering = undefined
+      display = { ...display, shot: { ...scene.shot, side: side * k, vertical: vertical * k } }
+    }
+    if (this.view.draw(display, now)) this.invalidate()
   }
 }

@@ -1,5 +1,5 @@
 #game { --rail: var(--bottom); --subtitle: calc(var(--rail) + 56px) }
-#scores, #rule-banner, #turn, #foul, #spectator, #notice, #placement, #announcement, #readout, #shortcuts, #reticle {
+#scores, #rule-banner, #turn, #foul, #spectator, #notice, #placement, #announcement, #readout, #shortcuts {
   pointer-events: none;
 }
 #scores { position: absolute; inset: var(--top) var(--right) auto var(--left); text-transform: uppercase; font-size: 22px; font-weight: 600 }
@@ -18,13 +18,14 @@
 .middle small ~ time { padding-left: 12px; border-left: 1px solid var(--pc-line) }
 .urgent { color: var(--pc-amber) }
 .solo-title { padding-inline: 18px }
-#pause, #skip, #chat, #editor, #desk, #more, .actions, #spin-panel, #stances, #dock {
+#pause, #instant-replay, #skip, #chat, #editor, #desk, #more, .actions, #spin-panel, #stances, #dock {
   position: absolute; background: var(--pc-slab); border-radius: 3px;
 }
-#pause { top: calc(var(--top) + 52px); right: var(--right) }
-#pause:hover, #skip:hover { background: var(--pc-slab-solid); color: var(--pc-amber) }
+#pause, #instant-replay { top: calc(var(--top) + 52px); right: var(--right) }
+#instant-replay { right: calc(var(--right) + var(--target) + 5px) }
+#pause:hover, #instant-replay:hover, #skip:hover { background: var(--pc-slab-solid); color: var(--pc-amber) }
 #skip { bottom: var(--bottom); right: var(--right) }
-.ball, #cue-dot, #tip, #reticle {
+.ball, #cue-dot, #tip {
   display: inline-block; position: relative; vertical-align: middle; border-radius: 50%;
   width: 22px; height: 22px; --paint: #f4edda;
   background: radial-gradient(ellipse 26% 13% at 39% 21%, #fff9, transparent),
@@ -54,7 +55,9 @@
 #turn.leaving { opacity: 0 }
 #placement span:last-child { display: none }
 #placement b { text-transform: uppercase; color: var(--pc-amber) }
-#placement:has(~ #table-tools #desk:not([hidden])), #game:has(#foul:not([hidden]), #turn:not([hidden], .leaving)) #placement { display: none }
+#placement:has(~ #table-tools #desk:not([hidden])), #game:has(#foul:not([hidden]), #turn:not([hidden], .leaving)) #placement {
+  bottom: auto; top: calc(var(--top) + 120px)
+}
 #foul { border-top: 2px solid var(--pc-foul) }
 #notice { bottom: 24%; z-index: 3 }
 #announcement { top: 22% }
@@ -64,11 +67,11 @@
 #shortcuts { display: flex; align-items: center; gap: 12px; position: absolute; bottom: var(--bottom); right: var(--right);
   color: var(--pc-text); font-size: 15px; letter-spacing: .05em; text-transform: uppercase; text-shadow: 0 1px 3px black }
 #shortcuts span { white-space: nowrap }
+#game[data-stance="cue"] #shortcuts { max-width: 45vw; justify-content: flex-end; flex-wrap: wrap; gap: 5px 10px }
 kbd { display: inline-block; padding: 4px 7px; margin-right: 3px; font: inherit; color: var(--pc-text-strong);
   background: var(--pc-slab); border-radius: 3px; box-shadow: inset 0 -2px var(--pc-line-soft) }
-#readout, #reticle { position: absolute; left: 60%; translate: -50%; bottom: 22%; animation: dissolve 1.25s ease forwards }
-#readout { font-size: 16px; text-transform: uppercase; padding: 4px 11px; letter-spacing: .08em }
-#reticle { width: 86px; height: 86px; bottom: 30%; opacity: .82 }
+#readout { left: auto; right: var(--right); translate: none; bottom: calc(var(--bottom) + 60px);
+  font-size: 16px; padding: 3px 9px; animation: dissolve .85s ease forwards }
 @keyframes dissolve { 0%, 82% { opacity: .88 } 100% { opacity: 0 } }
 #table-tools { position: absolute; bottom: var(--rail); left: var(--left); display: grid; justify-items: start; gap: 5px; z-index: 2 }
 #desk, #more, .actions { position: static }
@@ -101,9 +104,9 @@ kbd { display: inline-block; padding: 4px 7px; margin-right: 3px; font: inherit;
 #dock, #stances { display: none }
 #tip { display: block; width: 132px; height: 132px; margin: 10px auto; touch-action: none }
 #cue-dot { width: 32px; height: 32px }
-#tip span, #cue-dot i, #reticle i { position: absolute; width: 14%; height: 14%; translate: -50% -50%; border-radius: 50%;
+#tip span, #cue-dot i { position: absolute; width: 14%; height: 14%; translate: -50% -50%; border-radius: 50%;
   background: #a31515; box-shadow: 0 0 0 1px #fff8 }
-#tip::before, #reticle::before { content: ''; position: absolute; inset: 7%; border-radius: 50%; border: 1px solid #1115;
+#tip::before { content: ''; position: absolute; inset: 7%; border-radius: 50%; border: 1px solid #1115;
   background: linear-gradient(#1114,#1114) center/1px 100% no-repeat, linear-gradient(#1114,#1114) center/100% 1px no-repeat }
 @media (pointer: fine) and (min-width: 1250px) {
   #placement { bottom: var(--bottom) }
@@ -135,7 +138,7 @@ kbd { display: inline-block; padding: 4px 7px; margin-right: 3px; font: inherit;
   #rack > button { font-size: 15px }
 }
 @media (pointer: coarse), (any-pointer: coarse) and (max-width: 900px) {
-  #shortcuts, #readout, #reticle, #placement span:first-of-type { display: none }
+  #shortcuts, #readout, #placement span:first-of-type { display: none }
   #placement span:last-child { display: inline }
   #game:has(#spin-panel:not([hidden])) :is(#placement, #stances) { visibility: hidden }
   #game:not([data-waiting]) { --rail: calc(var(--bottom) + 65px) }

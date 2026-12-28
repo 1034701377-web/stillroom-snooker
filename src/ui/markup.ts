@@ -11,6 +11,7 @@ const paths: Record<string, string> = {
   fullscreen: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
   exit: 'M9 4v5H4 M20 9h-5V4 M15 20v-5h5 M4 15h5v5',
   pause: 'M9 5v14H7V5z M17 5v14h-2V5z',
+  replay: 'M4 4v5h5 M4 9a8.5 8.5 0 1 1-.2 6 M10 8.5l5.5 3.5-5.5 3.5z',
   close: 'M5 5l14 14 M5 19 19 5',
   edit: 'M4 16 16 4q1-1 2 0l2 2q1 1 0 2L8 20l-5 1z M14 6l4 4 M12 20h9',
   skip: 'M4 5l10 7-10 7z M18 5v14',
@@ -93,13 +94,13 @@ export function sheet(title: string, content: string, kicker = '', closable = tr
 
 export function controls(threeD: boolean) {
   return sheet('Controls', `<dl>
-    ${threeD ? '<dt>Stand</dt><dd>S to stand. Drag to walk around, scroll to zoom. R resets the camera.</dd><dt>Aim</dt><dd>W to aim, X for a low stance. Drag to aim, right-drag to lean. T toggles overhead. V cycles views.</dd>' : '<dt>Aim</dt><dd>Click or drag on the cloth to aim.</dd>'}
+    ${threeD ? '<dt>Stand</dt><dd>S to stand. Drag to look around, click a target, scroll to zoom. X to crouch. R resets the camera.</dd><dt>Aim</dt><dd>W to aim. Drag to aim, right-drag to lean. T toggles overhead. V cycles views.</dd>' : '<dt>Aim</dt><dd>Click or drag on the cloth to aim.</dd>'}
     <dt>Turn</dt><dd>A / D or ← / →. Hold Shift for precision.</dd>
     <dt>Shot</dt><dd>Scroll while aiming or use ↑ / ↓ for power. Space to strike${threeD ? ', or pull and release the shaft' : ''}.</dd>
     <dt>Spin</dt><dd>Alt + move for side, top or screw. C to centre. Alt + scroll for elevation.</dd>
-    <dt>In hand</dt><dd>Click or drag inside the D. P to reposition.</dd>
-    <dt>Retry</dt><dd>Backspace or Shift + R when enabled. R also retries the last shot in practice.</dd>
-    <dt>Touch</dt><dd>Drag to aim. Use two fingers to orbit or pinch. Tap the white for spin.</dd>
+    <dt>In hand</dt><dd>Click inside the D to place. P to reposition, Esc to cancel.</dd>
+    <dt>Retry</dt><dd>Backspace or Shift + R when enabled.</dd>
+    <dt>Touch</dt><dd>Tap a target or drag in Aim. Use two fingers to orbit or pinch. Tap the white button for spin.</dd>
     </dl>${button('close', 'Back', 'key')}`)
 }
 

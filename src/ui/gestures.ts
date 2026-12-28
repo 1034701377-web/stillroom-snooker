@@ -2,7 +2,7 @@ import { RADIUS, TIP_OFFSET } from '../game/table.ts'
 import type { Ball, Shot } from '../game/types.ts'
 import type { View } from '../render/view.ts'
 
-export type Gesture = 'place' | 'edit' | 'aim' | 'fine' | 'orbit' | 'pull' | 'none'
+export type Gesture = 'place' | 'edit' | 'aim' | 'fine' | 'orbit' | 'look' | 'pull' | 'none'
 type Screen = { x: number; y: number }
 interface Handlers {
   begin: (x: number, y: number, coarse: boolean) => Gesture
@@ -12,7 +12,9 @@ interface Handlers {
   zoom: (factor: number) => void
   wheel: (e: WheelEvent) => void
   spin: (dx: number, dy: number) => void
-  placed: (cancel: boolean) => void
+  hover: (p: Screen | null) => void
+  place: (p: Screen, confirm: boolean) => void
+  releasePeek: () => void
   releaseCue: (cancel: boolean) => void
 }
 
@@ -27,7 +29,7 @@ export function grabCue(view: View, ball: Ball, shot: Shot, x: number, y: number
     return view.project({ x: ball.x + along * d.x - side * d.z, z: ball.z + along * d.z + side * d.x },
       ball.y + lift * slope + t * rise)
   }
-  const tip = shaft(.054), sample = shaft(.21)
+  const tip = shaft(.054), sample = shaft(.13)
   const length = Math.hypot(sample.x - tip.x, sample.y - tip.y)
   if (!Number.isFinite(length) || length < 3) return null
   const ux = (sample.x - tip.x) / length, uy = (sample.y - tip.y) / length
@@ -48,8 +50,18 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
   const points = new Map<number, Screen>()
   let active: Gesture = 'none'
   let start: Screen = { x: 0, y: 0 }
+  let mouse: Screen | undefined
   let dragged = false, pinched = false
   const distance = (a: Screen, b: Screen) => Math.hypot(a.x - b.x, a.y - b.y)
+  function cancel() {
+    if (active === 'pull') handlers.releaseCue(true)
+    if (active === 'orbit' || pinched) handlers.releasePeek()
+    active = 'none'
+  }
+  canvas.addEventListener('pointerleave', () => {
+    mouse = undefined
+    handlers.hover(null)
+  })
   canvas.addEventListener('contextmenu', e => e.preventDefault())
   canvas.addEventListener('wheel', e => {
     e.preventDefault()
@@ -59,11 +71,11 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     if (e.pointerType === 'mouse' && e.buttons > 4) return
     canvas.setPointerCapture(e.pointerId)
     const p = { x: e.clientX, y: e.clientY }
+    if (e.pointerType === 'mouse') mouse = p
+    handlers.hover(null)
     points.set(e.pointerId, p)
     if (points.size > 1) {
-      if (active === 'place') handlers.placed(true)
-      if (active === 'pull') handlers.releaseCue(true)
-      active = 'none'
+      cancel()
       pinched = true
       return
     }
@@ -74,16 +86,20 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     else active = handlers.begin(p.x, p.y, e.pointerType !== 'mouse')
   })
   canvas.addEventListener('pointermove', e => {
-    if (e.altKey && e.pointerType === 'mouse') {
-      if (active === 'pull') handlers.releaseCue(true)
-      if (active === 'place') handlers.placed(true)
-      active = 'none'
-      handlers.spin(e.movementX, e.movementY)
-      return
-    }
-    const prev = points.get(e.pointerId)
-    if (!prev) return
     const p = { x: e.clientX, y: e.clientY }
+    const prev = points.get(e.pointerId)
+    if (e.pointerType === 'mouse') {
+      const last = mouse
+      mouse = p
+      if (e.altKey) {
+        cancel()
+        if (last) handlers.spin(p.x - last.x, p.y - last.y)
+        return
+      }
+      if (!prev) handlers.hover(p)
+    }
+    if (!prev) return
+    if (!pinched && !dragged && distance(start, p) < (e.pointerType === 'touch' ? 5 : 2)) return
     points.set(e.pointerId, p)
     const dx = p.x - prev.x, dy = p.y - prev.y
     if (pinched) {
@@ -93,33 +109,31 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
       handlers.zoom(Math.max(10, distance(p, peer)) / Math.max(10, distance(prev, peer)))
       return
     }
-    if (!dragged && distance(start, p) < (e.pointerType === 'touch' ? 5 : 2)) return
     dragged = true
-    if (active === 'orbit') handlers.orbit(dx, dy)
-    else if (active === 'fine') handlers.turn(dx * (e.shiftKey ? .0001 : .0012))
+    if (active === 'orbit' || active === 'look') handlers.orbit(dx, dy)
+    else if (active === 'place') handlers.place(p, false)
+    else if (active === 'fine') handlers.turn(dx * (e.shiftKey ? .0002 : .003))
     else handlers.point(active, p.x, p.y, false, e.pointerType !== 'mouse')
   })
   canvas.addEventListener('pointerup', e => {
-    if (!points.delete(e.pointerId) || pinched || active === 'orbit' || active === 'none') return
-    if (active !== 'fine' || (!dragged && e.pointerType !== 'mouse')) {
+    if (!points.delete(e.pointerId)) return
+    if (pinched || active === 'orbit' || active === 'none' || (active === 'look' && dragged)) return cancel()
+    if (active === 'place') handlers.place({ x: e.clientX, y: e.clientY }, true)
+    else if (active !== 'fine' || (!dragged && e.pointerType !== 'mouse')) {
       handlers.point(active, e.clientX, e.clientY, !dragged, e.pointerType !== 'mouse')
     }
-    if (active === 'place') handlers.placed(false)
     if (active === 'pull') handlers.releaseCue(!dragged)
     active = 'none'
   })
   function release(e: PointerEvent) {
     points.delete(e.pointerId)
-    if (!points.size) {
-      if (active === 'place') handlers.placed(true)
-      if (active === 'pull') handlers.releaseCue(true)
-      active = 'none'
-    }
+    if (!points.size) cancel()
   }
   canvas.addEventListener('pointercancel', release)
   canvas.addEventListener('lostpointercapture', release)
   return () => {
     active = 'none'
+    pinched = false
     for (const id of points.keys()) {
       if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id)
     }
