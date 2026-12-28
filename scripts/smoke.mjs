@@ -372,7 +372,10 @@ async function checkRoom(host) {
     for (let i = 0; i < 2; i++) {
       await guest.locator('#power').press('Home')
       await shoot(guest)
-      if (i === 0) await press(host, 'respond-replace')
+      if (i === 0) {
+        await press(host, 'respond-replace')
+        await visible(guest, 'strike')
+      }
     }
     await visibleText(host, 'Three consecutive misses')
     await visibleText(guest, 'Three consecutive misses')
