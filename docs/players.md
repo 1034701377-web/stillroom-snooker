@@ -1,6 +1,9 @@
 # 给 Stillroom 接入模型球员
 
-单人对局默认由本机电脑球员出杆。网页加载后，在当前标签页的控制台运行下面的示例，再让电脑上场。这个本地示例会优先选能得分的球路，遇到犯规则优先接着打。
+单人对局默认由本机自适应 AI 出杆。现在提供两种接入方式：
+
+1. **游戏内设置面板直接配置（推荐）**：打开 `Settings` → `Opponent / LLM`，可一键切换 `Local Adaptive AI`、`Simulated LLM`（零密钥离线演示），或填写任意 **OpenAI 兼容接口**（`Base URL`、`Model`、`API Key` 仅保存在浏览器内存中、不落盘）并开启局内右侧可折叠对话抽屉。
+2. **浏览器控制台 / 自定义脚本注册**：在当前标签页运行 `window.Stillroom.registerPlayer(...)` 接入自定义异步驱动，同时支持从候选路线挑选（`candidate`）或直接输出自定义出杆参数（`shot`）。
 
 ```js
 window.Stillroom.registerPlayer((turn, signal) => {
