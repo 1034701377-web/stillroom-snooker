@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { clamp, guide } from '../game/aim.ts'
 import { initialDirection } from '../physics/contact.ts'
 import { HALF_LENGTH, HALF_WIDTH, RADIUS as R } from '../game/table.ts'
@@ -7,7 +6,8 @@ import type { Point } from '../game/types.ts'
 import type { Picture, Pose, View } from './view.ts'
 import { createEquipment } from './equipment.ts'
 import { createTable } from './table.ts'
-import { createRoom } from './room.ts'
+import { createRoom, environment } from './room.ts'
+import { glassHeight } from './room/paint.ts'
 
 const radians = Math.PI / 180
 // The sight is a single transparent draw. Preallocate three rings and three
@@ -28,8 +28,26 @@ function sight() {
     const j = 4 * i
     return [j, j + 1, j + 2, j, j + 2, j + 3]
   }).flat())
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
-    vertexColors: true, transparent: true, depthWrite: false
+  const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+    vertexColors: true, transparent: true, depthWrite: false,
+    vertexShader: `
+      varying vec4 ink;
+      varying float across;
+      void main() {
+        int corner = gl_VertexID % 4;
+        across = (corner == 0 || corner == 3) ? -1.0 : 1.0;
+        ink = color;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: `
+      varying vec4 ink;
+      varying float across;
+      void main() {
+        float aa = max(.08, .5 * fwidth(across));
+        float coverage = clamp((.48 - abs(across)) / (2. * aa) + .5, 0., min(1., .48 / aa));
+        gl_FragColor = vec4(ink.rgb, ink.a * coverage);
+        #include <colorspace_fragment>
+      }`
   }))
   mesh.name = 'Aiming guide'
   mesh.renderOrder = 4
@@ -41,13 +59,13 @@ function sight() {
     rgba.setXYZW(cursor++, ink.r, ink.g, ink.b, opacity)
   }
   function ring(p: Point, y: number, r: number, ink: THREE.Color) {
-    const inner = r - .0021, outer = r + .0021
+    const inner = r - .0034, outer = r + .0034
     for (let i = 0; i < sides; i++) {
       const a = circle[i], b = circle[i + 1]
-      vertex(p.x + a[0] * outer, y, p.z + a[1] * outer, ink, .83)
-      vertex(p.x + a[0] * inner, y, p.z + a[1] * inner, ink, .83)
-      vertex(p.x + b[0] * inner, y, p.z + b[1] * inner, ink, .83)
-      vertex(p.x + b[0] * outer, y, p.z + b[1] * outer, ink, .83)
+      vertex(p.x + a[0] * outer, y, p.z + a[1] * outer, ink, .68)
+      vertex(p.x + a[0] * inner, y, p.z + a[1] * inner, ink, .68)
+      vertex(p.x + b[0] * inner, y, p.z + b[1] * inner, ink, .68)
+      vertex(p.x + b[0] * outer, y, p.z + b[1] * outer, ink, .68)
     }
   }
   function line(a: Point, b: Point, width: number, ink: THREE.Color, opacity: number) {
@@ -64,12 +82,12 @@ function sight() {
     if (selected !== null && balls[selected]?.active) ring(balls[selected], .001, R * 1.47, brass)
     if (movingCue) ring(balls[0], .001, R * 1.7, neutral)
     if (shot && guides && balls[0].active) {
-      const thick = pose.mode === 'cue' ? .0019 : clamp(4.9 / width, .0028, .008)
+      const thick = pose.mode === 'cue' ? .00245 : clamp(8 / width, .0032, .012)
       const { end, object, target, tangent } = guide(balls, initialDirection(shot))
-      line(balls[0], end, thick, neutral, .54)
+      line(balls[0], end, thick, neutral, .49)
       if (object) {
         ring(end, R, R, neutral)
-        line(object, target, thick * 1.28, brass, .86)
+        line(object, target, thick * 1.18, brass, .72)
         line(end, tangent, thick, neutral, .46)
       }
     }
@@ -148,7 +166,7 @@ function setCamera(camera: THREE.PerspectiveCamera, pose: Pose, w: number, h: nu
     camera.setViewOffset(w, h, 0, -.047 * h, w, h)
   } else overhead(pose, camera, w, h)
   // Cut away the overhead fitting as soon as the camera rises above its glass.
-  if (camera.position.y < 1.48) camera.layers.enable(1)
+  if (camera.position.y < glassHeight - .018) camera.layers.enable(1)
   else camera.layers.disable(1)
   camera.updateProjectionMatrix()
   camera.updateMatrixWorld()
@@ -157,25 +175,22 @@ function setCamera(camera: THREE.PerspectiveCamera, pose: Pose, w: number, h: nu
 export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingContext): View {
   const renderer = new THREE.WebGLRenderer({ canvas, context, antialias: true, alpha: false })
   renderer.outputColorSpace = THREE.SRGBColorSpace
-  renderer.toneMapping = THREE.NoToneMapping
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.11
   const camera = new THREE.PerspectiveCamera(42, 1, .012, 52)
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0x0f1211)
-  const dome = new THREE.HemisphereLight(0xedf3ff, 0x8c6445, 1.25)
-  const key = new THREE.DirectionalLight(0xfffbef, 1.9)
-  key.position.set(-.9, 4, -.72)
-  const bounce = new THREE.DirectionalLight(0xffdbb1, .55)
-  bounce.position.set(2, 1, 1.3)
-  scene.add(dome, key, bounce)
-
-  const studio = new RoomEnvironment()
-  const pmrem = new THREE.PMREMGenerator(renderer)
-  scene.environment = pmrem.fromScene(studio, .035, .1, 30, { size: 64 }).texture
-  scene.environmentIntensity = .35
-  studio.dispose()
-  pmrem.dispose()
-  const equipment = createEquipment(), guides = sight()
   const room = createRoom(), table = createTable()
+  scene.environment = environment(renderer, room)
+  scene.environmentIntensity = .34
+  // Two broad overlapping pools at the quarter points of the diffuser.
+  scene.add(new THREE.HemisphereLight(0xfff7ea, 0x8b6954, .52))
+  for (const x of [-.88, .88]) {
+    const key = new THREE.PointLight(0xfff8eb, 2.55, 4.6, 2)
+    key.position.set(x, glassHeight, 0)
+    scene.add(key)
+  }
+  const equipment = createEquipment(), guides = sight()
   // The opaque bed hides most of the floor. Draw the interior after the
   // equipment and bed so covered fragments fail the depth test early.
   room.renderOrder = 3
@@ -189,14 +204,12 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   }
   const frustum = new THREE.Frustum(), vp = new THREE.Matrix4()
   const walls = room.children.slice(1).map(mesh => ({ mesh, bounds: new THREE.Box3().setFromObject(mesh) }))
-  let lastShot: Picture | undefined, lastEye = false
   let w = 1, h = 1
   const projected = new THREE.Vector3(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0))
   const ray = new THREE.Raycaster(), pointer = new THREE.Vector2()
   return {
     threeD: true,
     resize() {
-      lastShot = undefined
       w = Math.max(1, canvas.clientWidth)
       h = Math.max(1, canvas.clientHeight)
       const limit = matchMedia('(pointer: coarse)').matches ? 2_000_000 : 4_200_000
@@ -209,15 +222,10 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
       const { mode, zoom, tilt } = picture.pose
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
       for (const { mesh, bounds } of walls) mesh.visible = frustum.intersectsBox(bounds)
-      equipment.updateBalls(picture.balls, mode === 'cue' || zoom > 1.35 || (mode === 'table' && tilt < .58),
-        picture.pose.cue !== picture.balls[0])
-      if (lastShot !== picture || picture.pose.cue !== picture.balls[0] || lastEye !== (mode === 'cue') ||
-          (!picture.guides && picture.shot)) {
-        equipment.updateCue(picture.pose.cue, picture.shot, picture.pullback)
-        guides.draw(picture, Math.max(w, h))
-        lastShot = picture
-        lastEye = mode === 'cue'
-      }
+      equipment.updateBalls(picture, mode === 'cue' || zoom > 1.35 || (mode === 'table' && tilt < .58))
+      equipment.updateCue(picture.pose.cue, picture.shot, picture.pullback, picture.showPower3D,
+        mode === 'cue' ? .74 / zoom : undefined)
+      guides.draw(picture, Math.max(w, h))
       renderer.render(scene, camera)
     },
     project(p, height = R) {

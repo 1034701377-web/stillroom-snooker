@@ -1,18 +1,18 @@
 import {
   BackSide, BufferGeometry, Float32BufferAttribute, Mesh,
-  MeshLambertMaterial, ShapeUtils, Vector2
+  MeshLambertMaterial, MeshStandardMaterial, ShapeUtils, Vector2
 } from 'three'
-import type { Group, Texture } from 'three'
+import type { Group } from 'three'
 import { BAULK, D_RADIUS, HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, SPOTS } from '../../game/table.ts'
 import { offset, radial, TAU } from './stock.ts'
-import type { Profile, Stock } from './stock.ts'
+import type { Profile, Stock, wool } from './stock.ts'
 
-export const clothColor = 0x15895d
+export const clothColor = 0x1b6730
 
 // Evaluate chalk in metres on the baize. Pixel coverage keeps the thin lines
 // continuous in a wide shot and clean when sighting along the cue.
-function baize(nap: Texture) {
-  const material = new MeshLambertMaterial({ color: clothColor, map: nap })
+function baize(nap: ReturnType<typeof wool>) {
+  const material = new MeshStandardMaterial({ color: clothColor, ...nap })
   material.onBeforeCompile = shader => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', /* glsl */ `
       vec2 p = vMapUv * vec2(.27, .20);
@@ -20,9 +20,12 @@ function baize(nap: Texture) {
       float radius = length(b);
       vec2 d = vec2(abs(b.x), abs(radius - ${D_RADIUS}));
       vec2 px = max(fwidth(vec2(b.x, radius)), vec2(.0004));
-      vec2 lines = clamp((vec2(.00108) - d) / px + .5, vec2(0.), min(vec2(1.), .00216 / px));
+      float pile = texture2D(map, vMapUv).r;
+      float width = .00104 + (pile - .824) * .00085;
+      px += vec2(.00046);
+      vec2 lines = clamp((vec2(width) - d) / px + .5, vec2(0.), min(vec2(1.), 2. * width / px));
       float chalk = max(lines.x, lines.y * step(b.x, 0.));
-      vec3 dye = mix(diffuseColor.rgb, vec3(.71, .77, .65), chalk * .91);
+      vec3 dye = mix(diffuseColor.rgb, vec3(.63, .69, .54), chalk * (.39 + .38 * pile));
 
       float axis = min(abs(p.x), min(abs(p.x - ${SPOTS[6].x}), abs(p.x - ${SPOTS[7].x})));
       float spot = min(length(vec2(axis, p.y)), length(vec2(b.x, min(abs(p.y), abs(abs(p.y) - ${D_RADIUS})))));
@@ -34,19 +37,21 @@ function baize(nap: Texture) {
       float corner = length(abs(p) - vec2(${POCKETS[2].x}, ${POCKETS[5].z})) - ${POCKETS[2].r};
       float side = length(vec2(p.x, abs(p.y) - ${POCKETS[4].z})) - ${POCKETS[4].r};
       float lip = 1. - .60 * exp(-max(0., min(corner, side)) * 110.);
-      float pool = 1.11 - .11 * smoothstep(.6, 1.91, abs(p.x)) - .05 * smoothstep(.25, 1., abs(p.y));
+      float pool = 1.04 - .21 * smoothstep(.3, 1.91, abs(p.x)) - .16 * smoothstep(.17, .98, abs(p.y));
 
       vec3 eye = normalize(vViewPosition);
       float skim = 1. - max(dot(eye, viewMatrix[1].xyz), 0.);
-      float pile = texture2D(map, vMapUv).r;
-      dye += vec3(.002, .013, .008) * skim * skim * skim * (.7 - .3 * dot(eye, viewMatrix[0].xyz));
-      diffuseColor.rgb = dye * pile * pool * rail * lip;
+      dye += vec3(.006, .025, .008) * skim * skim * skim * (.7 - .3 * dot(eye, viewMatrix[0].xyz));
+      diffuseColor.rgb = dye * pile;
+    `).replace('#include <opaque_fragment>', `
+      outgoingLight = (totalDiffuse + .48 * totalSpecular) * pool * rail * lip;
+      #include <opaque_fragment>
     `)
   }
   return material
 }
 
-export function bed(group: Group, materials: Stock, nap: Texture) {
+export function bed(group: Group, materials: Stock, nap: ReturnType<typeof wool>) {
   const count = 48
   const holes = POCKETS.map(p => {
     const opening: Vector2[] = []

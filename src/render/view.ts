@@ -15,6 +15,10 @@ export interface Picture {
   pose: Pose
   balls: readonly Ball[]
   shot: Shot | null
+  /** World-space xyzw quaternions in stable rack order, including potted balls. */
+  rotations?: Float32Array
+  cueDots?: boolean
+  showPower3D?: boolean
   pullback: number
   guides: boolean
   movingCue: boolean
