@@ -1,5 +1,5 @@
 import { ShaderMaterial, type Texture } from 'three'
-import { glassHeight } from '../room/paint.ts'
+import { diffuserY, lamp } from '../light.ts'
 import { clothColor } from './bed.ts'
 
 // The table is fixed in world space. Project the same rectangular diffuser
@@ -38,7 +38,7 @@ export function finish(surface: 'walnut' | 'leather' | 'wool', grain: Texture) {
           n = normalize(n + vec3(bump.x, .56 * bump.y, bump.y));
         #endif
         float up = max(n.y, 0.);
-        vec3 key = vec3(world.x * .52, ${glassHeight}, 0.) - world;
+        vec3 key = vec3(world.x * .52, ${diffuserY}, 0.) - world;
         float lambert = max(0., dot(n, normalize(key)));
         float pool = 1. - .44 * smoothstep(.22, 1.92, abs(world.x));
         float grazing = 1. - max(0., dot(n, eye));
@@ -50,8 +50,8 @@ export function finish(surface: 'walnut' | 'leather' | 'wool', grain: Texture) {
           rgb *= .85 + .15 * grazing;
         #else
           vec3 r = reflect(-eye, n);
-          vec3 plane = world + r * ((${glassHeight} - world.y) / max(.025, r.y));
-          vec2 d = abs(plane.xz) - vec2(1.42, .381);
+          vec3 plane = world + r * ((${diffuserY} - world.y) / max(.025, r.y));
+          vec2 d = abs(plane.xz) - vec2(${lamp.halfLength}, ${lamp.halfWidth});
           float edge = length(max(d, vec2(0.)));
           float ceiling = smoothstep(.025, .47, r.y);
           float rim = pow(grazing, 4.);

@@ -9,6 +9,9 @@ const offline = process.argv[2] === '--offline'
 const url = offline ? new URL('../output/offline/Stillroom.html', import.meta.url).href : process.argv[2] || 'http://127.0.0.1:8787'
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' })
 const errors = []
+// The tap prompt is touch-only. On desktop the cursor itself reports legality.
+const placement = page => page.locator('#game:not([hidden]) #placement:not([hidden])')
+const placing = async page => await placement(page).count() === 1
 const action = (page, name) => page.locator(`button[data-do="${name}"]:visible`).first()
 const visible = (page, name) => action(page, name).waitFor({ state: 'visible' })
 const press = (page, name) => action(page, name).click()
@@ -87,9 +90,9 @@ async function open(address = url, mobile = false, plan = false) {
 }
 
 async function shoot(p) {
-  if (await p.locator('#placement').isVisible() || (await p.locator('#game').getAttribute('data-stance')) === 'table')
+  if (await placing(p) || (await p.locator('#game').getAttribute('data-stance')) === 'table')
     await p.keyboard.press('w')
-  assert.equal(await p.locator('#placement').isVisible(), false, 'confirm the in-hand white before striking')
+  assert.equal(await placing(p), false, 'confirm the in-hand white before striking')
   await p.keyboard.press('Space')
   // Skip only a rolling shot. A short miss can finish before the button appears.
   await p.waitForFunction(() => !document.querySelector('#skip').hidden || !document.querySelector('#table-tools').hidden)
@@ -152,10 +155,43 @@ async function end(p) {
   await visible(p, 'single')
 }
 
+// Read the rendered frame, including the camera, depth occlusion and tone mapping.
+async function checkPlacementView(page, legal) {
+  const { mark, light } = await page.evaluate(legal => {
+    const { view, picture } = window
+    view.draw(picture, window.history3D.at(-1).now)
+    const canvas = document.querySelector('#table')
+    const gl = canvas.getContext('webgl2')
+    const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight
+    const count = (x, y, w, h, match) => {
+      const pixels = new Uint8Array(w * h * 4)
+      gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+      let n = 0
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (match(pixels[i], pixels[i + 1], pixels[i + 2])) n++
+      }
+      return n
+    }
+    const point = view.project(picture.placement.point, .00065)
+    const x = Math.round(point.x * width / canvas.clientWidth)
+    const y = height - Math.round(point.y * height / canvas.clientHeight)
+    const mark = count(x - 16, y - 11, 32, 22, legal
+      ? (r, g, b) => g > 148 && g > r + 68 && g > b + 60
+      : (r, g, b) => r > 144 && r > g + 62 && r > b + 73)
+    // At the baulk end only a narrow strip of glass should catch the eye.
+    const light = legal ? count(Math.floor(.4 * width), Math.ceil(.75 * height),
+      Math.floor(.2 * width), Math.floor(.25 * height), (r, g, b) => Math.min(r, g, b) > 158) : 0
+    return { mark, light: light / (width * height) }
+  }, legal)
+  assert.ok(mark >= 4, legal ? 'green ring inside the D' : 'red ring outside the D')
+  if (legal) assert.ok(light > .00045 && light < .0025, `standing lamp coverage ${light}`)
+}
+
 async function checkFrame(p) {
   await press(p, 'practice')
   await press(p, 'start-practice')
-  await p.locator('#game[data-stance="table"] #placement').waitFor()
+  await p.locator('#game[data-stance="table"] #placement:not([hidden])').waitFor({ state: 'attached' })
+  assert.equal(await p.locator('#placement').isVisible(), false, 'no desktop placement banner')
   assert.equal(await p.locator('#scores .player').count(), 1, 'practice has a single score')
   assert.equal(await p.locator('#dock').isVisible(), false)
   await settleView(p)
@@ -192,7 +228,7 @@ async function checkFrame(p) {
   assert.ok(await p.evaluate(() => window.poses.at(-1)?.[12] < -1), 'the default white is visible')
   const white = await project(p, 0, 0)
   await p.mouse.click(white.x, white.y)
-  await p.locator('#placement').waitFor({ state: 'hidden' })
+  await placement(p).waitFor({ state: 'detached' })
   await settleView(p)
   assert.equal((await picture(p)).shot, null)
   near((await picture(p)).balls[0].x, original.balls[0].x, .002)
@@ -210,7 +246,7 @@ async function checkFrame(p) {
   await p.keyboard.press('v')
   await settleView(p)
   assert.equal((await picture(p)).pose.mode, 'table')
-  assert.equal(await p.locator('#placement').isVisible(), true, 'a view toggle cannot place the white')
+  assert.equal(await placing(p), true, 'a view toggle cannot place the white')
   await p.keyboard.press('Escape')
   await settleView(p)
   assert.deepEqual((await picture(p)).balls[0], firstSpot)
@@ -219,7 +255,7 @@ async function checkFrame(p) {
   const inside = await project(p, { x: -1.21, z: -.09 }, 0)
   const brown = await project(p, 18, 0)
   await p.mouse.click(brown.x, brown.y)
-  await p.locator('#placement').waitFor()
+  await placement(p).waitFor({ state: 'attached' })
   await settleView(p)
   const blocked = (await picture(p)).balls
   assert.equal((await picture(p)).placement.legal, false)
@@ -229,18 +265,21 @@ async function checkFrame(p) {
   await settleView(p)
   const hover = await picture(p)
   assert.equal(hover.placement.legal, true)
+  await checkPlacementView(p, true)
   near(hover.placement.point.x, -1.21, .003)
   near(hover.placement.point.z, -.09, .003)
   assert.deepEqual(hover.balls[0], firstSpot, 'only a ring moves over the cloth')
   assert.equal(hover.shot, null)
   await p.keyboard.press('Space')
-  await p.locator('#placement').waitFor()
+  await placement(p).waitFor({ state: 'attached' })
   assert.equal(await p.locator('#table-tools').isVisible(), true, 'a hover cannot start a stroke')
-  await p.mouse.click(640, 360)
-  await p.locator('#placement').waitFor()
+  const offD = await project(p, { x: -.736, z: .09 }, 0)
+  await p.mouse.click(offD.x, offD.y)
+  await placement(p).waitFor({ state: 'attached' })
   await settleView(p)
   assert.equal((await picture(p)).placement.legal, false)
   assert.ok((await picture(p)).placement.point.x > -1)
+  await checkPlacementView(p, false)
   const outside = await project(p, { x: -1.056, z: firstSpot.z }, 0)
   await p.mouse.move(inside.x, inside.y)
   await p.mouse.click(outside.x, outside.y)
@@ -262,7 +301,7 @@ async function checkFrame(p) {
   await p.keyboard.press('p')
   await settleView(p)
   await p.mouse.click(inside.x, inside.y)
-  await p.locator('#placement').waitFor({ state: 'hidden' })
+  await placement(p).waitFor({ state: 'detached' })
   await settleView(p)
   const confirmed = await picture(p)
   assert.equal(confirmed.placement, undefined)
@@ -285,7 +324,7 @@ async function checkFrame(p) {
   // Use a clear bridge for the centre, spin and reset gestures below.
   const clearBridge = await project(p, { x: -1.075, z: -.09 }, 0)
   await p.mouse.click(clearBridge.x, clearBridge.y)
-  await p.locator('#placement').waitFor({ state: 'hidden' })
+  await placement(p).waitFor({ state: 'detached' })
   await settleView(p)
   near((await picture(p)).balls[0].x, -1.075, .003)
   const heading = angle(await picture(p))
@@ -478,7 +517,7 @@ async function checkFrame(p) {
   await settleView(p)
   await p.keyboard.press('p')
   await p.keyboard.press('w')
-  await p.locator('#placement').waitFor({ state: 'hidden' })
+  await placement(p).waitFor({ state: 'detached' })
   await press(p, 'more')
   await press(p, 'dots')
   await press(p, 'more')
@@ -562,13 +601,13 @@ async function checkFrame(p) {
   await p.keyboard.press('Backspace')
   await settleView(p)
   assert.equal(await p.evaluate(() => window.poses.at(-1)[1]), 0)
-  assert.equal(await p.locator('#placement').isVisible(), false, 'retry keeps an accepted in-hand position')
+  assert.equal(await placing(p), false, 'retry keeps an accepted in-hand position')
   await p.mouse.move(inside.x, inside.y)
   await settleView(p)
   near((await picture(p)).balls[0].x, delivery.balls[0].x)
   near((await picture(p)).balls[0].z, delivery.balls[0].z)
   await p.keyboard.press('p')
-  await p.locator('#placement').waitFor()
+  await placement(p).waitFor({ state: 'attached' })
   await settleView(p)
   const cursor = await project(p, { x: -1.18, z: -.095 }, 0)
   await p.mouse.move(cursor.x, cursor.y)
@@ -618,11 +657,11 @@ async function checkFrame(p) {
 async function openWithRed(p) {
   // From the D, split the outside of the pack without first aiming at
   // a particular red. Three wheel notches leave a cut on the blue.
-  await p.locator('#placement').waitFor()
+  await placement(p).waitFor({ state: 'attached' })
   await settleView(p)
   const spot = await project(p, { x: -1.084, z: .128 }, 0)
   await p.mouse.click(spot.x, spot.y)
-  await p.locator('#placement').waitFor({ state: 'hidden' })
+  await placement(p).waitFor({ state: 'detached' })
   await p.keyboard.press('w')
   await p.locator('#table').evaluate(table => {
     for (let i = 0; i < 3; i++) table.dispatchEvent(new WheelEvent('wheel', { deltaY: 120 }))
@@ -1278,9 +1317,10 @@ async function checkTouch() {
     await action(p, 'start-duo').tap()
     await visibleText(p, '(3)')
     await settleView(p)
+    assert.equal(await p.locator('#placement').isVisible(), true, 'touch-only placement hint')
     const white = await project(p, 0, 0)
     await p.touchscreen.tap(white.x, white.y)
-    await p.locator('#placement').waitFor({ state: 'hidden' })
+    await placement(p).waitFor({ state: 'detached' })
     assert.equal((await picture(p)).shot, null)
     await action(p, 'spin').tap()
     await p.locator('#tip').tap({ position: { x: 70, y: 24 } })
@@ -1465,9 +1505,9 @@ async function checkPortable(p) {
   await shoot(p)
   await visible(p, 'retry')
   await p.keyboard.press('Backspace')
-  assert.equal(await p.locator('#placement').isVisible(), false)
+  assert.equal(await placing(p), false)
   await p.keyboard.press('p')
-  await p.locator('#placement').waitFor()
+  await placement(p).waitFor({ state: 'attached' })
   await end(p)
   await checkDrills(p)
   await checkSingle(p)

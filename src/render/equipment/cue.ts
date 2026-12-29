@@ -3,7 +3,7 @@ import { shaftDirection } from '../../game/bridge.ts'
 import { TIP_OFFSET } from '../../game/table.ts'
 import type { Ball, Shot } from '../../game/types.ts'
 import { cueShadow } from './shadows.ts'
-import { diffuserY } from './light.ts'
+import { diffuserY } from '../light.ts'
 
 const length = 1.455
 const tipCurve = 0.0095

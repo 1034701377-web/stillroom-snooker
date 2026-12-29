@@ -1,7 +1,7 @@
 import { BAULK, D_RADIUS, HALF_LENGTH as X, HALF_WIDTH as Z, POCKETS, pocketArc, RADIUS as R, SPOTS, TIP_OFFSET } from '../game/table.ts'
 import type { Point } from '../game/types.ts'
 import { clamp, sightline } from '../game/aim.ts'
-import type { Picture, View } from './view.ts'
+import { placementInk, type Picture, type View } from './view.ts'
 
 /** The same game remains playable on browsers that deny a WebGL2 context. */
 export function createPlan(canvas: HTMLCanvasElement): View {
@@ -135,7 +135,7 @@ export function createPlan(canvas: HTMLCanvasElement): View {
     }
     if (placement?.point) {
       ctx.lineWidth = Math.max(.004, 1.5 / scale)
-      circle(placement.point, R, 'transparent', placement.legal ? '#fffef7' : '#ff7052')
+      circle(placement.point, R, 'transparent', placement.legal ? placementInk.legal : placementInk.blocked)
     }
     for (const b of balls) {
       if (!b.active || b.y < 0) continue

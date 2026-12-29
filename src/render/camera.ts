@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { clamp } from '../game/aim.ts'
 import { HALF_LENGTH, HALF_WIDTH, RADIUS as R } from '../game/table.ts'
 import type { Pose } from './view.ts'
-import { glassHeight } from './room/paint.ts'
+import { diffuserY } from './light.ts'
 import { lowerMs, normalPitch, smooth, standMs } from './stroke.ts'
 
 const radians = Math.PI / 180
@@ -14,9 +14,10 @@ const mix = THREE.MathUtils.lerp
 // eye height to keep a corner in shot.
 function standingEye(az: number, tilt: number, zoom: number) {
   const depth = (2.11 + 1.01 * Math.cos(az) ** 2) / zoom
-  // A vertical drag selects one eye height for the entire walk, including
-  // at the short cushions and while using the observer's zoom.
-  const rise = .78 - R + (tilt - .47) * 1.3
+  // Stand at 1.62 m, with up to 10 cm of headroom each way. Ease off
+  // before the eye crosses the shade. X handles a low inspection.
+  const eyeY = .78 + .1 * Math.tanh(6 * (tilt - .47))
+  const rise = eyeY - R
   return { pitch: Math.atan2(rise, depth), distance: Math.hypot(depth, rise) }
 }
 
@@ -276,7 +277,7 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
     if (nod) camera.rotateX(nod)
     camera.near = clamp(camera.position.y * .075, .012, .8)
     camera.setViewOffset(w, h, ox * w, oy * h, w, h)
-    if (camera.position.y < glassHeight - .03) camera.layers.enable(1)
+    if (camera.position.y < diffuserY) camera.layers.enable(1)
     else camera.layers.disable(1)
     camera.updateMatrixWorld()
     return moving

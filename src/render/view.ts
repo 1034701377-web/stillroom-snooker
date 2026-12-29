@@ -29,6 +29,9 @@ export interface Pose {
   /** A reversal covers only the unfinished part of a full motion. */
   stanceDuration?: number
 }
+// Only the in-hand cursor uses these colours. Contact guides stay white.
+export const placementInk = { legal: '#2bc94e', blocked: '#d94821' } as const
+
 /** An empty marker means the mouse is outside the cloth. The white
  * stays at its last accepted position until a legal click. */
 export interface Placement {

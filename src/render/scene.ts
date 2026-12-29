@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { clamp, sightline, type Departure, type GuidePoint } from '../game/aim.ts'
 import { RADIUS as R } from '../game/table.ts'
 import type { Point } from '../game/types.ts'
-import type { Picture, View } from './view.ts'
+import { placementInk, type Picture, type View } from './view.ts'
 import { createEquipment } from './equipment.ts'
 import { keyHeight } from './table/bed.ts'
 import { createTable } from './table.ts'
@@ -131,12 +131,13 @@ function sight() {
     }
     kind = 0
   }
+  const legal = new THREE.Color(placementInk.legal), blocked = new THREE.Color(placementInk.blocked)
   const invalid = new THREE.Color(0xff7052)
   function draw({ balls, placement, guides, shot, pose, selected, hoverPoint, hoverLegal }: Picture, width: number) {
     cursor = 0
     const thick = pose.mode === 'cue' ? .003 : clamp(8 / width, .004, .012)
     if (selected !== null && balls[selected]?.active) ring(balls[selected], R * 1.47, brass, thick, .73)
-    if (placement?.point) ring(placement.point, R, placement.legal ? neutral : invalid, Math.min(thick, .007), .97)
+    if (placement?.point) ring(placement.point, R, placement.legal ? legal : blocked, Math.min(thick, .007), .97)
     else if (hoverPoint) ring(hoverPoint, R * 1.22, hoverLegal === false ? invalid : hoverLegal ? neutral : amber, thick, .88)
     if (shot && guides && balls[0].active) {
       const { path, end, object, opacity, after } = sightline(balls, shot)

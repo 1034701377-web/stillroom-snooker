@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { cameraRig } from '../src/render/camera.ts'
+import { diffuserY, lamp } from '../src/render/light.ts'
 import { lowerMs, normalPitch, sightPitch, standMs } from '../src/render/stroke.ts'
 import type { Pose } from '../src/render/view.ts'
 import { HALF_LENGTH as A, HALF_WIDTH as B, rack } from '../src/game/table.ts'
@@ -286,6 +287,20 @@ test('a walking player keeps a constant eye height and lens without backing away
       lens.push(camera.fov)
     }
     assert.equal(new Set(lens).size, 1)
+  }
+})
+
+test('manual orbit stays below the shade and keeps the lamp visible throughout the standing height range', () => {
+  const camera = new PerspectiveCamera()
+  for (const angle of [0, Math.PI / 4, Math.PI / 2]) for (const zoom of [.82, 1, 2.3]) {
+    let last = 0
+    for (const tilt of [.24, .35, .47, .565, .598, .603, .7, .78]) {
+      cameraRig(camera)({ ...pose(angle), tilt, zoom }, 1280, 720, 0)
+      const eye = camera.position.y
+      assert.ok(eye > last && eye >= .68 && eye < diffuserY - lamp.endDrop)
+      assert.ok(camera.layers.isEnabled(1))
+      last = eye
+    }
   }
 })
 
