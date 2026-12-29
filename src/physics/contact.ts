@@ -161,24 +161,26 @@ export function bounce(b: Motion, incoming: number) {
   if (!up) b.hop = 0
 }
 
-function takeoff(b: Motion, down: number, spin2: number) {
-  // Centre strokes were measured up to 10% normal energy. Fade back
-  // to the jump model outside that range and as spin energy grows.
-  const shallow = Math.min(1, Math.max(0, (b.vx ** 2 + b.vz ** 2) / down ** 2 - 8))
-  // Leave tip response alone once applied spin dominates the spin a
-  // sliding cloth impulse could produce from the downward stroke.
-  const t = shallow * Math.max(0, 1 - spin2 / (2.5 * hopGrip * down) ** 2)
+const launchThreshold = .35
+
+function takeoff(b: Motion, down: number, s: number) {
+  // Use one arc for all tip offsets through 45 degrees. Above that,
+  // blend by normal energy up to the maximum shaft elevation.
+  const t = Math.min(1, Math.max(0, 3 - 4 * s * s))
   const hop = t * t * (3 - 2 * t)
-  const release = Math.min(1, Math.max(0, (down - .38) / .03))
+  const excess = Math.max(0, down - .38)
+  const release = Math.min(1, excess / .03)
   const rise = release * (.3 * down + .255)
-  const rebound = down * clothRestitution
-  b.vy = rebound + hop * (rise - rebound)
+  const rebound = Math.max(rise, release * down * clothRestitution)
+  b.vy = rise + (1 - hop) * (rebound - rise)
   b.hop = b.vy ? hop : 0
-  // Pair the release impulse with the grip at landing. The existing
-  // no-slip limit caps both impulses at rolling.
-  const impact = .115 * (down + rebound)
-  const sliding = (.115 + .025 * release) * down + hopGrip * rise
-  slip(b, impact + hop * (sliding - impact))
+  // Limit added shear to the extra horizontal momentum at release.
+  // Keep launch speed increasing with power even on steep strokes.
+  const base = .115 * down
+  const room = (1 - hopGrip) * (Math.hypot(b.vx, b.vz) - base) * excess / down
+  const extra = release * (hopGrip - .115) * down + hopGrip * rise
+  const impact = .115 * rebound
+  slip(b, base + Math.min(room, impact + hop * (extra - impact)))
 }
 
 function launch(b: Motion, shot: Shot) {
@@ -191,31 +193,32 @@ function launch(b: Motion, shot: Shot) {
   const side = off * TIP_OFFSET, follow = top * TIP_OFFSET
   const speed = cueSpeed(shot.power, shot.vertical, shot.side)
 
-  // Blend by total tip offset and lift above the bridge. A half-tip or
-  // .15 effective tilt gives the full fit. Ease back to the steep-cue model
-  // between .275 and .4, without switching off either spin axis first.
+  // A half-tip or .15 effective tilt gives the full tip response.
   const lean = s + .024 * top
   const radius2 = top * top + off * off
-  const load = (4 * radius2) ** 2 + (lean / .15) ** 2
-  const t = Math.max(0, Math.min(1, load, 8 * (.4 - lean)))
+  const t = Math.min(1, (4 * radius2) ** 2 + (lean / .15) ** 2)
   const range = t * t * (3 - 2 * t)
 
-  // Vertical squirt loads the cloth on follow and unloads it on screw.
-  // Keep the shaft's actual c and s for the tip and follow-through.
-  const tilt = .08 * top * range
+  // Retain the bed-supported stroke at low normal speed. As it
+  // unloads, project the same radial squirt onto both tip axes.
+  const radial = .116 - .042 * (side * side + follow * follow)
+  const low = .08 * top * range
+  const pressure = speed * (s + low * c)
+  const flight = Math.min(1, Math.max(0, 2 * pressure / launchThreshold - 1))
+  const tilt = low + flight * ((.024 * top + radial * follow) * range - low)
   const down = Math.max(0, s + tilt * c), drop = speed * down
-  const plane = c - tilt * (.08 * c + s * Math.max(0, top))
+  const turn = .08 * c + s * Math.max(0, top)
+  const plane = c - tilt * (turn + flight * (s - turn))
   const loss = Math.min(.1, .025 * Math.max(0, Math.abs(top) * speed - 1))
-  const gain = .06 * radius2 + top * (.16 - .085 * Math.abs(top)) - loss
+  const gain = .06 * radius2 + (1 - flight) * (top * (.16 - .085 * Math.abs(top)) - loss)
   const forwardSpin = speed * VERTICAL_SPIN_GAIN * shot.vertical * scale * (1 + range * Math.max(-.08, gain))
   const sideSpin = SIDE_SPIN_GAIN * speed * shot.side * scale
 
   // Squirt depends on total offset. A short lateral impulse turns soft
   // shots earlier. Limit it near roll and keep axial side for the rail.
   const base = side * (.115 - .037 * side * side)
-  const radial = side * (.116 - .042 * (side * side + follow * follow))
   const bend = .026 * range * off * down / (Math.max(.5, speed) * Math.max(.6, 1 - top))
-  const squirt = base + range * (radial - base) - bend
+  const squirt = base + range * (side * radial - base) - bend
   const crossSpin = sideSpin * (s + range * (.81 * lean - s)) - speed * bend
   const v = speed * plane / Math.sqrt(1 + squirt * squirt)
   b.vx = v * (x + squirt * z)
@@ -225,14 +228,8 @@ function launch(b: Motion, shot: Shot) {
   b.sy = sideSpin * c
   b.sz = -forwardSpin * x + crossSpin * z
   b.hop = 0
-  const excess = drop - .35
-  if (excess <= 0) slip(b, .115 * speed * down)
-  else {
-    takeoff(b, drop, forwardSpin ** 2 + sideSpin ** 2)
-    // Cap the off-centre shear at .18 m/s on hard, elevated shots.
-    const offset = range * Math.max(Math.abs(top), Math.abs(off))
-    if (offset) slip(b, Math.min(.18, .4 * b.vy, .04 * offset * speed, (1 + clothRestitution) * excess))
-  }
+  if (drop <= launchThreshold) slip(b, .115 * speed * down)
+  else takeoff(b, drop, s)
   return { x, z, c, s, side, follow, speed }
 }
 
