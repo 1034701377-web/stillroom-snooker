@@ -1,7 +1,7 @@
 import { BAULK, D_RADIUS, HALF_LENGTH as X, HALF_WIDTH as Z, POCKETS, pocketArc, RADIUS as R, SPOTS, TIP_OFFSET } from '../game/table.ts'
 import type { Point } from '../game/types.ts'
 import { clamp, sightline } from '../game/aim.ts'
-import type { Picture, View } from './view.ts'
+import { placementInk, type Picture, type View } from './view.ts'
 
 /** The same game remains playable on browsers that deny a WebGL2 context. */
 export function createPlan(canvas: HTMLCanvasElement): View {
@@ -45,6 +45,7 @@ export function createPlan(canvas: HTMLCanvasElement): View {
       sx -= (tall ? pose.cue.z : pose.cue.x) * scale * center
       sy -= (tall ? -pose.cue.x : pose.cue.z) * scale * center
     }
+    placement?.reproject?.()
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     const room = ctx.createRadialGradient(sx, sy, 0, sx, sy, Math.max(w, h) * .75)
     room.addColorStop(0, '#423127')
@@ -132,12 +133,12 @@ export function createPlan(canvas: HTMLCanvasElement): View {
       const p = { x: cue.x - (R + pullback) * d.x - d.z * side, z: cue.z - (R + pullback) * d.z + d.x * side }
       line(p, { x: p.x - 1.45 * d.x, z: p.z - 1.45 * d.z }, '#dbb77d', .018)
     }
-    if (placement) {
+    if (placement?.point) {
       ctx.lineWidth = Math.max(.004, 1.5 / scale)
-      circle(placement, R, 'transparent', '#fffef7')
+      circle(placement.point, R, 'transparent', placement.legal ? placementInk.legal : placementInk.blocked)
     }
     for (const b of balls) {
-      if (!b.active || b.y < 0 || (placement && b.i === 0)) continue
+      if (!b.active || b.y < 0) continue
       const r = b.r
       const gradient = ctx.createRadialGradient(b.x - r * .22, b.z - r * .36, 0, b.x, b.z, r)
       gradient.addColorStop(0, '#ffffff')

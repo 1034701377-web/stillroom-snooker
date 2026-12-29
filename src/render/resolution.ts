@@ -23,12 +23,18 @@ function sustainedCost(times: readonly number[]) {
  * about how long the previous frame took to draw. */
 export class FrameBudget {
   private last?: number
-  private pixels = Infinity
+  private pixels: number
   private rendered = 0
   private lag = 0
   private recovery = 0
   private recent: number[] = []
   private cooldown = 0
+
+  // The first few full-size SwiftShader frames can consume almost the
+  // entire lean. Start at the motion floor and retain normal recovery.
+  constructor(swiftShader = false) {
+    this.pixels = swiftShader ? sweepFloor : Infinity
+  }
 
   get limited() { return this.pixels < Infinity }
 

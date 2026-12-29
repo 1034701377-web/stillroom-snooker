@@ -1,7 +1,7 @@
 import type { Ball, Point, Shot } from '../game/types.ts'
 import { RADIUS } from '../game/table.ts'
 
-export type CameraMode = 'home' | 'table' | 'top' | 'cue'
+export type CameraMode = 'home' | 'table' | 'cue'
 export interface Pose {
   mode: CameraMode
   /** A stationary reference used while the balls are moving. */
@@ -14,8 +14,8 @@ export interface Pose {
   zoom: number
   /** Keyboard travel includes its own easing. The final step has no successor. */
   turn?: 'fine' | 'sweep' | 'final'
-  elevation?: number
-  follow?: Point
+  /** Requested bridge rise. Automatic obstruction clearance only moves the shaft. */
+  lift?: number
   peek?: number
   /** Desktop head rotation. Independent of the stance and actual shot. */
   lookYaw?: number
@@ -26,11 +26,25 @@ export interface Pose {
   crouchInspect?: boolean
   /** Time since a change of stance, on the same clock as the stroke. */
   stanceMs?: number
+  /** A reversal covers only the unfinished part of a full motion. */
+  stanceDuration?: number
+}
+// Only the in-hand cursor uses these colours. Contact guides stay white.
+export const placementInk = { legal: '#2bc94e', blocked: '#d94821' } as const
+
+/** An empty marker means the mouse is outside the cloth. The white
+ * stays at its last accepted position until a legal click. */
+export interface Placement {
+  point: Point | null
+  legal: boolean
+  /** The local pointer stays on screen as the eye moves. A remote
+   * player's ring already has fixed table coordinates. */
+  reproject?(): void
 }
 export interface Picture {
-  /** Director will redraw, or the clock has stopped. Otherwise the
-   * camera alone decides whether this is the final frame. */
-  refresh?: 'next' | 'paused'
+  /** Keep motion detail across drag samples without polling a stationary
+   * mouse. Otherwise the director and the eye decide the final frame. */
+  refresh?: 'next' | 'drag' | 'paused'
   pose: Pose
   balls: readonly Ball[]
   shot: Shot | null
@@ -44,10 +58,11 @@ export interface Picture {
   pullback: number
   /** Lift and take the shaft off the line as the player gets up. */
   carry?: number
+  /** A manual change of stance takes the cue along with the body. */
+  carryWithPlayer?: boolean
   rolling?: boolean
   guides: boolean
-  /** A legal point on the cloth. Until confirmed, the white is off the bed. */
-  placement?: Point
+  placement?: Placement
   selected: number | null
 }
 export interface View {

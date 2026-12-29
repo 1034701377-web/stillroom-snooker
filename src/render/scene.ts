@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { clamp, sightline, type Departure, type GuidePoint } from '../game/aim.ts'
 import { RADIUS as R } from '../game/table.ts'
 import type { Point } from '../game/types.ts'
-import type { Picture, View } from './view.ts'
+import { placementInk, type Picture, type View } from './view.ts'
 import { createEquipment } from './equipment.ts'
 import { keyHeight } from './table/bed.ts'
 import { createTable } from './table.ts'
@@ -131,12 +131,13 @@ function sight() {
     }
     kind = 0
   }
+  const legal = new THREE.Color(placementInk.legal), blocked = new THREE.Color(placementInk.blocked)
   const invalid = new THREE.Color(0xff7052)
   function draw({ balls, placement, guides, shot, pose, selected, hoverPoint, hoverLegal }: Picture, width: number) {
     cursor = 0
     const thick = pose.mode === 'cue' ? .003 : clamp(8 / width, .004, .012)
     if (selected !== null && balls[selected]?.active) ring(balls[selected], R * 1.47, brass, thick, .73)
-    if (placement) ring(placement, R, neutral, Math.min(thick * .58, .005), .92)
+    if (placement?.point) ring(placement.point, R, placement.legal ? legal : blocked, Math.min(thick, .007), .97)
     else if (hoverPoint) ring(hoverPoint, R * 1.22, hoverLegal === false ? invalid : hoverLegal ? neutral : amber, thick, .88)
     if (shot && guides && balls[0].active) {
       const { path, end, object, opacity, after } = sightline(balls, shot)
@@ -190,7 +191,9 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   }
   const frustum = new THREE.Frustum(), vp = new THREE.Matrix4()
   const walls = room.children.slice(1).map(mesh => ({ mesh, bounds: new THREE.Box3().setFromObject(mesh) }))
-  const budget = new FrameBudget()
+  const info = context.getExtension('WEBGL_debug_renderer_info')
+  const swiftShader = !!info && /SwiftShader/i.test(context.getParameter(info.UNMASKED_RENDERER_WEBGL))
+  const budget = new FrameBudget(swiftShader)
   let w = 1, h = 1, ratio = 1, wasMoving = false
   const projected = new THREE.Vector3(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0))
   const ray = new THREE.Raycaster(), pointer = new THREE.Vector2()
@@ -206,7 +209,8 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     },
     draw(picture, now) {
       const moving = setCamera(picture.pose, w, h, now)
-      const next = picture.refresh === 'next' || (moving && picture.refresh !== 'paused')
+      picture.placement?.reproject?.()
+      const next = picture.refresh === 'next' || picture.refresh === 'drag' || (moving && picture.refresh !== 'paused')
       vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
       // A last step may change the matrix even when no more camera frames
       // are due. Invalidate first, then allow a fresh cache on that step.
@@ -227,7 +231,7 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
       const { mode } = picture.pose
       equipment.updateBalls(picture)
       equipment.updateCue(picture.pose.cue, picture.shot, picture.pullback, picture.showPower3D,
-        mode === 'cue' ? vp : undefined, picture.carry)
+        mode === 'cue' ? vp : undefined, picture.carry, picture.carryWithPlayer ? camera.position : undefined)
       guides.draw(picture, Math.max(w, h))
       background.draw(rolling, budget.limited)
       return moving

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { diffuserY, sampleLamp } from './light.ts'
+import { diffuserY, lamp, sampleLamp } from '../light.ts'
 import { HALF_LENGTH, HALF_WIDTH } from '../../game/table.ts'
 import { aperture } from './aperture.ts'
 
@@ -96,7 +96,7 @@ export function cueShadow(heights: THREE.Vector2, length: number, taper: [number
         // its edge. Include the width of the glass within each panel.
         float centre = dot(mean, side);
         vec3 spread = vec3(side.x, 0., side.y) * slope - centre;
-        float variance = dot(weights, spread * spread) + .04 / (gap * gap);
+        float variance = dot(weights, spread * spread) + ${lamp.halfWidth ** 2 / 3} / (gap * gap);
         float projected = radius * sqrt(1. + centre * centre) * ${diffuserY} / gap;
         float blur = sqrt(1.25 * projected * projected + 2. * h * h * variance);
         float shade = .76 * projected / blur;

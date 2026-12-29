@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { HALF_LENGTH, HALF_WIDTH } from '../../game/table.ts'
 import { height } from '../room/paint.ts'
-import { diffuserY, sampleLamp } from './light.ts'
+import { diffuserY, lamp, sampleLamp } from '../light.ts'
 import { aperture } from './aperture.ts'
 
 // The PMREM is captured at the bed origin. Project walls back to that
@@ -34,14 +34,13 @@ const room = /* glsl */ `
     return Footprint(pixel, cone, clamp(1.25 * pixel * sqrt(max(0., vertical)), .012, .36));
   }
 
-  // Project the glass and the bottom of the louvres 51 mm below it
-  // separately. At low angles the same fins cover more of the glass.
+  // Trace the glass, fins and outer rim at their separate heights.
   vec3 panelReflection(vec3 p, vec3 ray, vec3 n, float mu, float pixel) {
     if (ray.y < .24) return vec3(0.);
     float h = ${diffuserY} - p.y;
     vec2 slope = ray.xz / ray.y;
     vec2 glass = p.xz + h * slope;
-    vec2 edge = glass - .051 * slope;
+    vec2 edge = glass - ${lamp.sideDrop} * slope;
     vec2 panel = abs(glass);
 
     // On a convex mirror the reflected direction changes by 2/mu in
@@ -53,28 +52,29 @@ const room = /* glsl */ `
     vec2 oblique = 1. + slope * slope;
     vec2 variance = mu2 * oblique + (1. + 1. / mu2) * g * g;
     vec2 blur = (h / ray.y) * sqrt(1.69 * pixel * pixel * variance + .00018 * oblique);
-    vec2 soft = sqrt(blur * blur + vec2(.0784, .0100));
-    float width = .371 - .103 * smoothstep(.24, 1.06, panel.x);
-    float core = strip(glass.y, width, soft.y) * strip(glass.x, 1.142, soft.x);
+    // Baked-in spread of the polished resin softens the edge of the
+    // reflected panel independently of the camera's pixel footprint.
+    vec2 soft = sqrt(blur * blur + vec2(.0961, .0361));
+    float width = ${lamp.halfWidth} * (1. - .12 * smoothstep(.18, .91, panel.x));
+    float core = strip(glass.y, width, soft.y) * strip(glass.x, ${lamp.halfLength * .85}, soft.x);
 
-    // Five 12 mm fins start at 800 mm on a 126 mm pitch at each end.
-    // Integrate across the pixel so the row merges into a steady shade.
-    float x = abs(.5 * (glass.x + edge.x));
-    float fin = min(.5, (.006 + .0255 * abs(slope.x)) / .126);
-    vec2 t = clamp((x - .737 + vec2(-blur.x, blur.x)) / .126, 0., 5.);
+    // Integrate the louvres over the same pixel footprint as the panel.
+    float x = abs(glass.x - ${lamp.finDepth / 2} * slope.x);
+    float fin = min(.5, (${lamp.finWidth} + ${lamp.finDepth} * abs(slope.x)) / ${lamp.pitch * 2});
+    vec2 t = clamp((x - ${lamp.finStart - lamp.pitch / 2} + vec2(-blur.x, blur.x)) / ${lamp.pitch}, 0., ${lamp.fins}.);
     vec2 integral = 2. * fin * floor(t) + clamp(fract(t) - .5 + fin, 0., 2. * fin);
-    float covered = (integral.y - integral.x) * .063 / blur.x;
-    float rolloff = 1. - .986 * smoothstep(.07, .845, panel.x);
-    float opal = core * mix(.10, 1., core) * 188. * rolloff * (1. - .94 * covered);
+    float covered = (integral.y - integral.x) * ${lamp.pitch / 2} / blur.x;
+    float rolloff = 1. - .97 * smoothstep(.07, .84, panel.x);
+    float opal = core * mix(.34, 1., core) * 237. * rolloff * (1. - .94 * covered);
 
     // The rounded edge catches a streak on the side facing the glass.
-    float side = strip(abs(edge.y) - .481, .007, sqrt(blur.y * blur.y + .00042))
-               * strip(edge.x, 1.404, soft.x);
+    float side = strip(abs(edge.y) - ${lamp.halfWidth + lamp.side}, .005, sqrt(blur.y * blur.y + .0025))
+               * strip(edge.x, ${lamp.halfLength}, soft.x);
     float bevel = smoothstep(-.08, .61, ray.z * sign(edge.y));
-    float lip = side * (1.21 + 14.7 * bevel) * (.39 + 1.1 * smoothstep(.45, 1.25, x) + 1.24 * covered);
+    float lip = side * (1.21 + 14.7 * bevel) * (.28 + .79 * smoothstep(.5, 1.25, x) + .9 * covered);
     // The second, wide lobe integrates an angular neighbourhood of the
     // diffuser. It cannot resolve the grille or the sharp cut of the lip.
-    vec2 d = max(panel - vec2(.86, .116), 0.) * ray.y / h;
+    vec2 d = max(panel - vec2(.69, .079), 0.) * ray.y / h;
     d.x *= .68;
     float shoulder = 1. / (1. + 50. * dot(d, d));
     float haze = 1. / (1. + 8. * dot(d, d));
@@ -122,7 +122,7 @@ const room = /* glsl */ `
     float cone = (spread * (1. + 2. * travel) + 1.25 * fp.pixel) / max(.36, -dot(ray, normal));
     float blur = .052 + cone * h;
     float k = max(0., bounce.y);
-    float lamp = strip(q.x, 1.12 * k, blur + .125) * strip(q.y, .222 * k, blur);
+    float lamp = strip(q.x, ${lamp.halfLength} * k, blur + .11) * strip(q.y, ${lamp.halfWidth} * k, blur);
     vec3 light = normalize(vec3(-.46 * hit.x, h, -hit.z));
     float diffuse = max(0., dot(normal, light));
     return pigment * (.074 + 1.16 * diffuse) + vec3(2.25, 2.15, 2.09) * lamp;
@@ -354,7 +354,7 @@ export function ballMaterial(centres: THREE.Vector4[], colours: THREE.Color[], c
         vec2 left = normalize(lampDirections[0] - n) * basis;
         vec2 mid = normalize(lampDirections[1] - n) * basis;
         vec2 right = normalize(lampDirections[2] - n) * basis;
-        vec3 across = vec3(0., 0., .36);
+        vec3 across = vec3(0., 0., ${lamp.halfWidth});
         vec2 back = normalize(normalize(toLamp - across) - n) * basis;
         vec2 front = normalize(normalize(toLamp + across) - n) * basis;
         // Include the shoulder around the opal core. lampImage stores

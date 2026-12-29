@@ -4,7 +4,7 @@ import { RADIUS, TIP_OFFSET } from '../game/table.ts'
 import type { Ball, Shot } from '../game/types.ts'
 import type { View } from '../render/view.ts'
 
-export type Gesture = 'place' | 'edit' | 'aim' | 'fine' | 'inspect' | 'orbit' | 'look' | 'pull' | 'none'
+export type Gesture = 'place' | 'edit' | 'aim' | 'fine' | 'inspect' | 'target' | 'orbit' | 'look' | 'pull' | 'none'
 type Screen = { x: number; y: number }
 interface Handlers {
   begin: (x: number, y: number, coarse: boolean) => Gesture
@@ -13,6 +13,7 @@ interface Handlers {
   orbit: (dx: number, dy: number) => void
   canLook: (button: number) => boolean
   look: (dx: number, dy: number) => void
+  cameraDrag: (held: boolean) => void
   zoom: (factor: number) => void
   wheel: (e: WheelEvent) => void
   spin: (dx: number, dy: number) => void
@@ -105,6 +106,7 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
   let lastMove = 0
   const distance = (a: Screen, b: Screen) => Math.hypot(a.x - b.x, a.y - b.y)
   function cancel() {
+    handlers.cameraDrag(false)
     if (active === 'pull') handlers.releaseCue(true)
     if (active === 'orbit' || pinched) handlers.releasePeek()
     active = 'none'
@@ -121,9 +123,9 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     if (e.pointerType === 'mouse' && e.buttons > 4) return
     canvas.setPointerCapture(e.pointerId)
     const p = { x: e.clientX, y: e.clientY }
-    handlers.hover(null)
     points.set(e.pointerId, p)
     if (points.size > 1) {
+      handlers.hover(null)
       if (!pinched) cancel()
       pinched = true
       return
@@ -132,9 +134,12 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     lastMove = e.timeStamp
     dragged = pinched = false
     if (e.altKey) active = 'none'
-    else if (e.pointerType === 'mouse' && handlers.canLook(e.button)) active = 'inspect'
+    else if (e.pointerType === 'mouse' && handlers.canLook(e.button)) {
+      active = !e.button && e.shiftKey ? 'target' : 'inspect'
+    }
     else if (e.button) active = 'orbit'
     else active = handlers.begin(p.x, p.y, e.pointerType !== 'mouse')
+    if (active !== 'place') handlers.hover(null)
   })
   function move(e: PointerEvent) {
     const ending = e.type === 'pointerup'
@@ -160,16 +165,23 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
       return
     }
     if (!dx && !dy) return
+    // Shift-click is an explicit line pick. Even a short drag is a look
+    // and cannot turn the player's cue when the button is released.
+    if (active === 'target') active = 'inspect'
     if (!pinched && !dragged && distance(start, p) < (e.pointerType === 'touch' ? 5 : active === 'fine' || active === 'inspect' ? .5 : 2)) return
     points.set(e.pointerId, p)
     const dt = Math.max(1, e.timeStamp - lastMove)
     lastMove = e.timeStamp
     if (pinched) {
       if (points.size !== 2) return
+      handlers.cameraDrag(true)
       const peer = [...points.values()].find(v => v !== p)!
       handlers.orbit(dx / 2, dy / 2)
       handlers.zoom(Math.max(10, distance(p, peer)) / Math.max(10, distance(prev, peer)))
       return
+    }
+    if (!dragged && (active === 'inspect' || active === 'orbit' || active === 'look' || active === 'fine')) {
+      handlers.cameraDrag(true)
     }
     dragged = true
     if (active === 'inspect') handlers.look(dx, dy)
@@ -185,6 +197,7 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     // relative travel first, then commit absolute targets exactly once.
     move(e)
     if (pinched) return release(e)
+    handlers.cameraDrag(false)
     points.delete(e.pointerId)
     const kind = active
     active = 'none'
@@ -204,6 +217,7 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
   canvas.addEventListener('pointercancel', release)
   canvas.addEventListener('lostpointercapture', release)
   return () => {
+    handlers.cameraDrag(false)
     if (active === 'orbit' || pinched) handlers.releasePeek()
     active = 'none'
     pinched = false

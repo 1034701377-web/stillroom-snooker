@@ -47,11 +47,13 @@ export function validFrame(f: Frame, nested = false): boolean {
 
 export function validAim(a: Aim, current?: Frame): boolean {
   if (current && (current.winner !== null || !current.ballOn || current.actions.length)) return false
-  const { direction: d, power, side, vertical, elevation, stance, cuePosition, nomination } = a
+  const { direction: d, power, side, vertical, elevation, stance, cuePosition, cueOrigin, nomination } = a
   if (stance !== undefined && stance !== 'table' && stance !== 'cue' && stance !== 'placing') return false
   if (stance === 'placing' && !cuePosition) return false
-  if (cuePosition !== undefined && (!current || !cuePosition || !Number.isFinite(cuePosition.x)
-    || !Number.isFinite(cuePosition.z) || !canPlaceCue(current, cuePosition))) return false
+  if (cueOrigin !== undefined && stance !== 'placing') return false
+  for (const p of [cuePosition, cueOrigin]) {
+    if (p !== undefined && (!current || !p || !Number.isFinite(p.x) || !Number.isFinite(p.z) || !canPlaceCue(current, p))) return false
+  }
   // The rules return the original frame for a rejected choice, including an inapplicable clear.
   if (nomination !== undefined && (!current || (nomination !== null && !count(nomination))
     || nominate(current, nomination) === current)) return false

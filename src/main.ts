@@ -24,9 +24,9 @@ import { Director, openTable } from './render/director.ts'
 import { drawGap, readyGap } from './render/stroke.ts'
 import type { CameraMode } from './render/view.ts'
 import { COLOURS, concede, inspect, newFrame, nominate, placeCue, respond, validateShot } from './rules/index.ts'
-import { announce, control, el, flash, notify, replaceHtml } from './ui/dom.ts'
+import { announce, control, el, flash, focusTable, notify, replaceHtml } from './ui/dom.ts'
 import { copyRoomLink } from './ui/invitation.ts'
-import { placementTarget } from './ui/placement.ts'
+import { PlacementCursor, placementTarget } from './ui/placement.ts'
 import { preferences } from './ui/preferences.ts'
 import { decisionCard, failureReason, labels } from './ui/hud.ts'
 import { basicControls, board, breakAward, button, dialog, editor, icon, levels, shortcuts, toggle,
@@ -58,7 +58,7 @@ let manualLift = 0
 let jump: PlayedStroke | null = null
 let editing: LayoutEditor | null = null
 let customRack: PracticeSetup | undefined
-let placing: Point | null = null
+let placing: PlacementCursor | null = null
 let appeal = false
 let offerConcede = true
 let roomState = ''
@@ -165,6 +165,7 @@ function start(kind: Mode, { nextFrame, received, drill }: StartOptions = {}) {
   el('game').toggleAttribute('data-solo', practice())
   el('home').hidden = true
   el('game').hidden = false
+  focusTable()
   director.camera(drill ? 'cue' : 'table', true)
   enterTurn()
   if (settings.showHelp && prefs.hints && !editing && kind !== 'online' && director.view.threeD &&
@@ -232,7 +233,16 @@ function address() {
 
 function sendPreview(cue?: Shot) {
   if (mode !== 'online' || !readyToPlay() || frame.actions.length) return
-  room.sendAim(tablePreview(frame, cue ?? address(), director.cueView || !director.view.threeD, placing))
+  const target = placing?.legal ? placing.point : null
+  room.sendAim(tablePreview(frame, cue ?? address(), !placing && (director.cueView || !director.view.threeD), target))
+  return true
+}
+
+function schedulePreview(cue?: Shot) {
+  if (!sendPreview(cue)) return
+  clearTimeout(previewTimer)
+  // Send one quiet update in case a throttle suppressed the last change.
+  previewTimer = window.setTimeout(sendPreview, 2 * AIM_INTERVAL_MS)
 }
 
 function updatePosition() {
@@ -244,25 +254,21 @@ function updatePosition() {
   const ready = readyToPlay()
   const preview = watching()
   const shown = spectatorFrame(frame, preview)
-  const marker = preview?.stance === 'placing' ? preview.cuePosition : ready ? placing ?? undefined : undefined
+  const marker = preview?.stance === 'placing' && preview.cuePosition ?
+    { point: preview.cuePosition, legal: true } : ready ? placing ?? undefined : undefined
   const pullback = input.pulling ? drawGap(aim.power) : readyGap(preview?.power ?? aim.power)
   el('game').toggleAttribute('data-preview', !!preview)
   const showCue = preview ? (preview.stance ?? 'cue') === 'cue' :
     !placing && ready && (director.cueView || !director.view.threeD)
   director.show(editing?.balls ?? shown.balls, preview ?? cue, pullback, showCue, showCue && ready && prefs.guides, {
     observing: !!preview,
+    lift: preview ? undefined : manualLift,
     editing: !!editing,
     placement: marker,
     selected: editing ? editing.selected : shown.freeBallNominee,
     showPower3D: director.cueView && mayShoot() && !placing
   })
-  if (mode === 'online' && ready && !frame.actions.length) {
-    clearTimeout(previewTimer)
-    sendPreview(cue)
-    // The two throttles have independent clocks. After the last event,
-    // send one quiet update in case jitter suppressed the final position.
-    previewTimer = window.setTimeout(sendPreview, 2 * AIM_INTERVAL_MS)
-  }
+  schedulePreview(cue)
 }
 
 function sightedInfo(shown = frame) {
@@ -369,7 +375,7 @@ function enterTurn(reason: 'new' | 'settled' | 'retry' | 'play-on' = 'new') {
   if (!restored) clock.reset(clock.frameMs)
   // A retry restores a white already placed. P is still available to
   // move it again, but incidental mouse motion must leave it alone.
-  placing = !restored && frame.inHand && mine() && !frame.actions.length && frame.winner === null ? frame.balls[0] : null
+  placing = !restored && frame.inHand && mine() && !frame.actions.length && frame.winner === null ? placementCursor() : null
   if (reason === 'settled') settleControls()
   else input.release()
   if (placing) director.camera('table', true)
@@ -606,6 +612,7 @@ function dismiss() {
   modal = null
   sheetEl.close()
   sheetEl.replaceChildren()
+  if (mode) focusTable()
   if (mode !== 'online') director.pause(false)
 }
 function closeModal() {
@@ -791,16 +798,17 @@ function action(id: string, event?: Event) {
       if (document.fullscreenElement) void document.exitFullscreen()
       else if (document.fullscreenEnabled) void document.documentElement.requestFullscreen().catch(() => notify('Full screen unavailable'))
       return
-    case 'cue': case 'table': case 'top': return input.camera(id, event)
+    case 'cue': case 'table': return input.camera(id, event)
     case 'reposition':
       if (frame.inHand && mayShoot()) {
-        placing ??= frame.balls[0]
-        if (director.mode !== 'top') input.camera('table')
+        placing ??= placementCursor()
+        input.camera('table')
         refresh()
       }
       return
     case 'spin':
       el('spin-panel').hidden = !el('spin-panel').hidden
+      if (el('spin-panel').hidden) focusTable()
       return
     case 'reset-spin':
       manualLift = 0
@@ -844,8 +852,11 @@ function action(id: string, event?: Event) {
   }
 }
 
-function finishPlacement(commit: boolean, stance: CameraMode = 'table') {
-  if (placing && commit) frame = placeCue(frame, placing)
+function placementCursor() {
+  return new PlacementCursor(cursor => placementTarget(director.view, frame, cursor))
+}
+
+function finishPlacement(stance: CameraMode = 'table') {
   placing = null
   input.release()
   director.camera(stance, true)
@@ -853,16 +864,17 @@ function finishPlacement(commit: boolean, stance: CameraMode = 'table') {
   refresh()
 }
 
-function placeAt({ x, y }: { x: number, y: number }, confirm: boolean) {
+function placeAt(cursor: { x: number, y: number } | null, confirm: boolean) {
   if (!placing || !mayShoot()) return
-  const target = placementTarget(director.view, frame, placing, { x, y }, confirm)
-  if (!target) {
-    if (confirm) notify('Choose a clear spot inside the D')
-    return
+  const changed = placing.reproject(cursor)
+  if (confirm && placing.legal && placing.point) {
+    frame = placeCue(frame, placing.point)
+    return finishPlacement()
   }
-  placing = target
-  if (confirm) finishPlacement(true)
-  else updatePosition()
+  if (changed) {
+    director.invalidate()
+    schedulePreview()
+  }
 }
 
 function bind(canvas: HTMLCanvasElement) {

@@ -8,7 +8,6 @@
   background: radial-gradient(ellipse 74% 95% at 50% 36%, transparent 42%, rgba(7, 4, 1, .32)),
               linear-gradient(to top, rgba(4, 3, 2, .55), transparent 16%);
 }
-#game[data-stance="top"]::before { background: none }
 #scores, #rule-banner, #turn, #foul, #spectator, #notice, #placement, #announcement, #readout, #shortcuts {
   pointer-events: none;
 }
@@ -78,7 +77,7 @@
   background: linear-gradient(90deg, transparent, #0f0d05d9 24% 76%, transparent); padding-inline: min(10vw, 104px) }
 #turn { transition: opacity .16s }
 #turn.leaving { opacity: 0 }
-#placement span:last-child { display: none }
+#placement { display: none }
 #placement b { text-transform: uppercase; color: var(--pc-amber) }
 #placement:has(~ #table-tools #desk:not([hidden])), #game:has(#foul:not([hidden]), #turn:not([hidden], .leaving)) #placement {
   bottom: auto; top: calc(var(--top) + 120px)
@@ -180,13 +179,6 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
   #game[data-stance="cue"] #shortcuts { grid-template-columns: repeat(3, max-content); column-gap: 7px }
   #game[data-stance="cue"] #shortcuts > div:last-child > span:nth-child(3) { display: none }
 }
-@media (pointer: fine) and (min-width: 1250px) {
-  #placement { bottom: var(--bottom) }
-}
-@media (pointer: fine) and (min-width: 950px) and (max-width: 1249px) {
-  #placement { bottom: var(--bottom); left: 46%; font-size: 15px; padding-inline: 9px }
-  #game:has(#placement:not([hidden])) #shortcuts { max-width: 37vw; flex-wrap: wrap; justify-content: flex-end; gap: 4px }
-}
 @media (max-width: 950px) {
   #shortcuts { max-width: 58vw; justify-content: flex-end; flex-wrap: wrap; gap: 4px; font-size: 14px }
   .player { gap: 8px }
@@ -224,7 +216,7 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 /* Use the primary input. A touchscreen laptop with an attached mouse
    must not acquire the phone controls when its window narrows. */
 @media (pointer: coarse) {
-  #shortcuts, #game[data-stance="cue"] #shortcuts, #readout, #placement span:first-of-type { display: none }
+  #shortcuts, #game[data-stance="cue"] #shortcuts, #readout { display: none }
   /* The last tap on a rolling shot must never land on the next Strike. */
   #skip { left: 50%; translate: -50%; right: auto }
   #game[data-decision] :is(#dock, #placement) { display: none }
@@ -232,7 +224,7 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
   #game[data-decision] .cap { font-size: 17px }
   #game[data-decision] .cause { font-size: 15px }
   #game[data-decision] .acts button { padding-inline: 8px }
-  #placement span:last-child { display: inline }
+  #placement { display: block }
   #game:has(#spin-panel:not([hidden])) :is(#placement, #stances) { visibility: hidden }
   #game:not([data-waiting]) { --rail: calc(var(--bottom) + 65px) }
   #dock, #stances { display: flex; align-items: center; gap: 3px; bottom: var(--bottom); right: var(--right) }

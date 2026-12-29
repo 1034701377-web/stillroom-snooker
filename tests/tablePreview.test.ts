@@ -10,9 +10,14 @@ test('a remote in-hand marker, acceptance and cancel never modify the agreed pos
   const shot = openingShot('online', frame, null)
   const target = { x: -1.16, z: .14 }
   const hover = tablePreview(frame, shot, false, target)
-  assert.deepEqual(hover, { ...shot, stance: 'placing', cuePosition: target })
+  const { x, z } = frame.balls[0]
+  assert.deepEqual(hover, { ...shot, stance: 'placing', cuePosition: target, cueOrigin: { x, z } })
   assert.equal(spectatorFrame(frame, hover), frame)
   const placed = placeCue(frame, target)
+  const again = tablePreview(placed, shot, false, { x: -1.23, z: -.09 })
+  assert.deepEqual(again.cueOrigin, target)
+  assert.deepEqual(spectatorFrame(frame, again), placed)
+  assert.equal(spectatorFrame(frame, { ...again, cueOrigin: undefined }), frame)
   for (const visible of [false, true]) {
     const preview = tablePreview(placed, shot, visible, null)
     assert.equal(preview.stance, visible ? 'cue' : 'table')

@@ -73,7 +73,9 @@ function surface() {
 function drag(kind: Gesture) {
   const { canvas, send } = surface()
   const log: unknown[][] = []
+  let dragging = false
   const release = gestures(canvas, {
+    cameraDrag(held) { dragging = held },
     begin: () => kind, canLook: () => kind === 'inspect',
     look: dx => log.push(['look', dx]), spin: dx => log.push(['spin', dx]),
     orbit: dx => log.push(['orbit', dx]), turn: delta => log.push(['turn', delta]),
@@ -81,8 +83,23 @@ function drag(kind: Gesture) {
     releaseCue: cancel => log.push(['release', cancel]), releasePeek: () => log.push(['peek']),
     hover() {}, wheel() {}, zoom() {}, place() {}
   })
-  return { send, log, release }
+  return { send, log, release, get dragging() { return dragging } }
 }
+
+test('motion detail spans a captured camera drag and ends on every release path', () => {
+  for (const kind of ['inspect', 'orbit', 'look', 'fine', 'place', 'pull'] as const) {
+    for (const end of ['pointerup', 'pointercancel', 'lostpointercapture', 'reset']) {
+      const g = drag(kind)
+      g.send('pointerdown', 20)
+      assert.equal(g.dragging, false)
+      g.send('pointermove', 24)
+      assert.equal(g.dragging, kind !== 'place' && kind !== 'pull')
+      if (end === 'reset') g.release()
+      else g.send(end, 24)
+      assert.equal(g.dragging, false)
+    }
+  }
+})
 
 test('the final mouse sample completes look, orbit and Alt spin without a stray tap', () => {
   for (const kind of ['inspect', 'orbit', 'spin'] as const) {
