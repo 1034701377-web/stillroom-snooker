@@ -2,7 +2,7 @@ import { Replay, type Stroke } from '../game/replay.ts'
 import type { Ball, Point, Shot } from '../game/types.ts'
 import type { Foley } from '../audio/foley.ts'
 import { rotationsFor } from '../physics/index.ts'
-import { clamp } from '../game/aim.ts'
+import { clamp, heading } from '../game/aim.ts'
 import type { CameraMode, Picture, Pose, View } from './view.ts'
 import { createPlan } from './plan.ts'
 import { contactMs, cueMotion, deliveryMs, lowerMs, normalPitch, readyGap, riseMs, sightPitch, smooth, standMs } from './stroke.ts'
@@ -60,6 +60,9 @@ export class Director {
   get observingTable() { return this.mode === 'table' && !!this.station }
   get canSkip() { return this.moving && this.skippable && !this.pausedAt }
   get cueView() { return this.mode === 'cue' }
+  /** Only a displayed cue can suggest a colour. Retain the declared line
+   * through the stroke, including after the shaft has been withdrawn. */
+  get sightedShot() { return this.replay?.stroke.shot ?? this.picture?.shot ?? null }
 
   camera(mode: CameraMode, reset = false) {
     this.lowering = mode === 'cue' && !this.cueView
@@ -124,9 +127,16 @@ export class Director {
     this.invalidate()
   }
 
+  /** Take the line chosen while walking. Looking around with the mouse is
+   * independent of the player's stance and never moves a thin cut. */
+  standingLine(fallback: Point) {
+    const d = this.station?.direction ?? fallback
+    return this.azimuth ? heading(Math.atan2(d.z, d.x) + this.azimuth) : d
+  }
+
   align(delta = 0) {
     // Keep walking after the white settles without steering an unseen cue.
-    // W or a table pick explicitly returns to the new shot's sight line.
+    // A table pick explicitly supplies a new direction.
     if (this.station && delta) {
       this.azimuth += delta
       this.invalidate()
@@ -186,8 +196,8 @@ export class Director {
   }
 
   show(balls: Ball[], direction: Shot, pullback: number, visible: boolean, guides: boolean,
-    { anchor, selected = null, showPower3D = false, editing = false, observing = false }: {
-      anchor?: Ball, selected?: number | null, showPower3D?: boolean, editing?: boolean, observing?: boolean
+    { placement, selected = null, showPower3D = false, editing = false, observing = false }: {
+      placement?: Point, selected?: number | null, showPower3D?: boolean, editing?: boolean, observing?: boolean
     } = {}) {
     if (this.replay) return
     // The opponent can move the shaft without swinging the viewer around
@@ -202,8 +212,9 @@ export class Director {
     // Hold the pre-shot eye position until the player starts to stand.
     this.pitch = sightPitch(balls, direction.direction)
     this.picture = {
-      pose: { mode: this.mode, direction: direction.direction, cue: balls[0], azimuth: 0, tilt: 0, zoom: this.zoom, anchor, editing },
-      balls, rotations: rotationsFor(balls), shot: visible ? direction : null, pullback, guides, movingCue: !!anchor, selected, showPower3D
+      pose: { mode: this.mode, direction: direction.direction, cue: balls[0], azimuth: 0, tilt: 0, zoom: this.zoom,
+        anchor: placement ? balls[0] : undefined, editing },
+      balls, rotations: rotationsFor(balls), shot: visible ? direction : null, pullback, guides, placement, selected, showPower3D
     }
     this.invalidate()
   }
@@ -351,7 +362,7 @@ export class Director {
         display = { ...scene, carry: remaining, guides: scene.guides && remaining < .06,
           showPower3D: scene.showPower3D && remaining < .06, pullback: scene.pullback + .095 * remaining }
       } else this.lowering = false
-    } else if (!this.replay && this.lifting && !pose.editing && !scene.movingCue) {
+    } else if (!this.replay && this.lifting && !pose.editing && !scene.placement) {
       const carry = smooth(pose.stanceMs / (standMs * .86))
       if (carry < 1) {
         this.invalidate()

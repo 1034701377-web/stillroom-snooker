@@ -2,7 +2,7 @@ import { getPlayer } from './agent/index.ts'
 import { recordShot } from './ai/profile.ts'
 import type { Difficulty, TurnDecision } from './ai/types.ts'
 import { Foley } from './audio/foley.ts'
-import { cueLift, towards } from './game/aim.ts'
+import { cueLift } from './game/aim.ts'
 import type { Frame, Response } from './game/frame.ts'
 import { DecisionClock } from './game/clock.ts'
 import { finishFrame, newMatch } from './game/match.ts'
@@ -21,7 +21,7 @@ import { initialDirection } from './physics/index.ts'
 import { Director, openTable } from './render/director.ts'
 import { drawGap, readyGap } from './render/stroke.ts'
 import type { CameraMode } from './render/view.ts'
-import { concede, inspect, newFrame, nominate, placeCue, respond, targets, validateShot } from './rules/index.ts'
+import { COLOURS, concede, inspect, newFrame, nominate, placeCue, respond, validateShot } from './rules/index.ts'
 import { announce, control, el, flash, notify, replaceHtml } from './ui/dom.ts'
 import { copyRoomLink } from './ui/invitation.ts'
 import { placementTarget } from './ui/placement.ts'
@@ -54,7 +54,7 @@ let manualLift = 0
 let jump: PlayedStroke | null = null
 let editing: LayoutEditor | null = null
 let customRack: PracticeSetup | undefined
-let placing: Frame | null = null
+let placing: Point | null = null
 let appeal = false
 let offerConcede = true
 let roomState = ''
@@ -69,7 +69,10 @@ const chat = opponentPanel(() => {
 })
 room.onAim = shot => {
   remoteAim = shot
-  if (mode === 'online' && !mine() && !director.moving) updatePosition()
+  if (mode === 'online' && !mine() && !director.moving) {
+    updatePosition()
+    if (frame.ballOn === COLOURS) liveLabels()
+  }
 }
 
 function practice() { return isPractice(mode) }
@@ -225,10 +228,10 @@ function updatePosition() {
   const pullback = input.pulling ? drawGap(aim.power) : readyGap(preview?.power ?? aim.power)
   el('game').toggleAttribute('data-preview', !!preview)
   const showCue = !placing && (!!preview || (ready && (director.cueView || !director.view.threeD)))
-  director.show(editing?.balls ?? placing?.balls ?? frame.balls, preview ?? aim, pullback, showCue, showCue && ready && prefs.guides, {
+  director.show(editing?.balls ?? frame.balls, preview ?? aim, pullback, showCue, showCue && ready && prefs.guides, {
     observing: !!preview,
     editing: !!editing,
-    anchor: ready && placing ? frame.balls[0] : undefined,
+    placement: ready && placing ? placing : undefined,
     selected: editing ? editing.selected : frame.freeBallNominee,
     showPower3D: director.cueView && mayShoot() && !placing
   })
@@ -240,12 +243,17 @@ function updatePosition() {
   }
 }
 
+function sightedInfo() {
+  const shot = director.sightedShot
+  return inspect(frame, shot && frame.ballOn === COLOURS ? initialDirection(shot) : undefined)
+}
+
 function liveLabels() {
   if (mode === 'free' || frame.winner !== null) {
     el('rule-banner').hidden = true
     return
   }
-  const info = inspect(frame, initialDirection(aim))
+  const info = sightedInfo()
   const { ball, flags } = labels(frame, info, director.moving)
   replaceHtml(el('ball-on'), ball)
   const banner = el('rule-banner')
@@ -255,13 +263,13 @@ function liveLabels() {
 
 function updateDesk() {
   let text = ''
-  control('nominate').hidden = !mayShoot() || mode === 'free' || frame.actions.length > 0 || !(frame.freeBall || frame.ballOn === 252)
+  control('nominate').hidden = !mayShoot() || mode === 'free' || frame.actions.length > 0 || !(frame.freeBall || frame.ballOn === COLOURS)
   if (!director.moving && frame.winner === null && mode !== 'free') {
     if (jump) {
       text = `<div class="cap">Jump ball review</div><p>Did the white pass over the object ball illegally?</p>
         <div class="acts">${button('jump-clean', 'Legal')}${button('jump-foul', 'Foul')}${button('jump-replay', 'Replay')}</div>`
     } else if (mine() || appeal || (manualReview() && mode === 'single')) {
-      text = decisionCard(frame, inspect(frame, initialDirection(aim)), appeal && !manualReview(), !practice() && offerConcede, nominating)
+      text = decisionCard(frame, sightedInfo(), appeal && !manualReview(), !practice() && offerConcede, nominating)
     }
   }
   const desk = el('desk')
@@ -331,7 +339,7 @@ function enterTurn(reason: 'new' | 'settled' | 'retry' | 'play-on' = 'new') {
   if (!restored) clock.reset(clock.frameMs)
   // A retry restores a white already placed. P is still available to
   // move it again, but incidental mouse motion must leave it alone.
-  placing = !restored && frame.inHand && mine() && !frame.actions.length && frame.winner === null ? frame : null
+  placing = !restored && frame.inHand && mine() && !frame.actions.length && frame.winner === null ? frame.balls[0] : null
   if (reason === 'settled') settleControls()
   else input.release()
   if (placing) director.camera('table', true)
@@ -358,7 +366,7 @@ function enterTurn(reason: 'new' | 'settled' | 'retry' | 'play-on' = 'new') {
     if (!el('desk').querySelector('.cause')) flash('foul', failureReason(frame), 3100)
   } else if (!editing && !practice() && mine() && !frame.actions.length) {
     const turn = mode === 'single' || mode === 'online' ? 'Your turn' : players()[frame.player]
-    const target = labels(frame, inspect(frame, initialDirection(aim)), false).target
+    const target = labels(frame, sightedInfo(), false).target
     if (!placing && el('notice').hidden) flash('turn', turn + ' · On ' + target, 1900)
   }
   runOpponent()
@@ -414,7 +422,13 @@ function strike(selected?: Shot, drawn = false) {
     return
   }
   const issue = mode === 'free' ? null : validateShot(before, shot)
-  if (issue) return notify(takeover && before.freeBall ? 'Select Play On to choose a free ball' : issue)
+  if (issue) {
+    if (!selected && !takeover && (before.freeBall || (before.ballOn === COLOURS && !before.nominatedColour))) {
+      nominating = true
+      updateDesk()
+    }
+    return notify(takeover && before.freeBall ? 'Select Play On to choose a free ball' : issue)
+  }
   if (takeover && !commit(before)) return
   stopClock()
   const stroke = playShot(mode, before, shot, clock.shotSeconds, { match, frameMs: clock.frameMs, lift: manualLift })
@@ -629,7 +643,7 @@ function adjust(direction: Point) {
   if (!mayShoot()) return
   aim = { ...aim, direction }
   updatePosition()
-  if (mode !== 'free' && (frame.ballOn === 252 || frame.freeBall)) {
+  if (mode !== 'free' && (frame.ballOn === COLOURS || frame.freeBall)) {
     liveLabels()
     updateDesk()
   }
@@ -639,7 +653,9 @@ function finishEditing(commit: boolean, stance: CameraMode = 'table') {
   input.release()
   const changed = commit && editing.balls !== frame.balls
   if (changed) {
-    customRack = { balls: editing.balls, opening: editing.opening }
+    // Editing a loose ball must leave the player's shot alone. Recompute
+    // only the minimum clearance above the new layout, not a new target.
+    customRack = { balls: editing.balls, opening: editing.opening ?? { ...aim, elevation: manualLift } }
     frame = { ...newFrame(), inHand: false, balls: customRack.balls }
     last = null
     resetAim()
@@ -659,11 +675,9 @@ function action(id: string) {
   }
   if (id.startsWith('respond-')) return follow(id.slice(8) as Response)
   if (id.startsWith('nominate-')) {
+    // A declaration changes the rules of this stroke, never its aim.
     frame = nominate(frame, id === 'nominate-clear' ? null : Number(id.slice(9)))
-    if (frame.freeBallNominee !== null || frame.nominatedColour !== null) {
-      const on = targets(frame)[0]
-      if (on) aim = { ...aim, direction: towards(frame.balls[0], on) }
-    }
+    notify('')
     nominating = false
     refresh()
     return
@@ -746,7 +760,7 @@ function action(id: string) {
     case 'cue': case 'table': case 'top': return input.camera(id)
     case 'reposition':
       if (frame.inHand && mayShoot()) {
-        placing ??= frame
+        placing ??= frame.balls[0]
         if (director.mode !== 'top') input.camera('table')
         refresh()
       }
@@ -797,7 +811,7 @@ function action(id: string) {
 }
 
 function finishPlacement(commit: boolean, stance: CameraMode = 'table') {
-  if (placing && commit) frame = placing
+  if (placing && commit) frame = placeCue(frame, placing)
   placing = null
   input.release()
   director.camera(stance, true)
@@ -812,12 +826,9 @@ function placeAt({ x, y }: { x: number, y: number }, confirm: boolean) {
     if (confirm) notify('Choose a clear spot inside the D')
     return
   }
-  placing = placeCue(frame, target)
+  placing = target
   if (confirm) finishPlacement(true)
-  else {
-    updatePosition()
-    director.hover(target)
-  }
+  else updatePosition()
 }
 
 function bind(canvas: HTMLCanvasElement) {
@@ -869,7 +880,7 @@ function bind(canvas: HTMLCanvasElement) {
     },
     strike: drawn => strike(undefined, drawn),
     mayShoot, retryEnabled, adjust, action, finishEditing, finishPlacement, placeAt,
-    updatePosition, refresh, icons
+    aimUI, refresh, icons
   })
 }
 

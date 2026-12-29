@@ -1,14 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Foley } from '../src/audio/foley.ts'
-import { firstAim } from '../src/game/aim.ts'
+import { openingShot } from '../src/game/session.ts'
 import { LayoutEditor } from '../src/game/practice.ts'
 import { cueSpeed } from '../src/physics/contact.ts'
 import { simulate } from '../src/physics/index.ts'
 import { Director } from '../src/render/director.ts'
 import { contactMs, cueMotion, deliveryMs, drawGap, drawMs, holdMs, riseMs, standMs } from '../src/render/stroke.ts'
 import type { Picture, View } from '../src/render/view.ts'
-import { newFrame, settle, targets } from '../src/rules/index.ts'
+import { newFrame, settle } from '../src/rules/index.ts'
 
 test('delivery, pause, stand-up, delayed skip and short shots use the same impact clock', t => {
   let now = 1000, impacts = 0, finished = 0
@@ -35,7 +35,7 @@ test('delivery, pause, stand-up, delayed skip and short shots use the same impac
   t.mock.method(sound, 'strike', () => impacts++)
   const director = new Director(view, sound, () => {})
   const before = newFrame()
-  const shot = { direction: firstAim(before.balls, targets(before), true), power: .48, side: 0, vertical: 0, elevation: .035 }
+  const shot = { ...openingShot('practice', before, null), power: .48 }
   const sim = simulate(before.balls, shot)
   const stroke = { before, shot, sim, after: settle(before, shot, sim), elapsed: 1 }
   director.camera('cue')
@@ -129,6 +129,11 @@ test('delivery, pause, stand-up, delayed skip and short shots use the same impac
   assert.equal(director.align(.00029), 0)
   assert.ok(Math.abs(advance(16).pose.azimuth - .11029) < 1e-8)
   assert.deepEqual(picture.pose.direction, next.direction)
+  const standing = director.standingLine(next.direction)
+  const bearing = Math.atan2(red.direction.z, red.direction.x) + .11029
+  assert.ok(Math.abs(standing.x - Math.cos(bearing)) < 1e-9)
+  assert.ok(Math.abs(standing.z - Math.sin(bearing)) < 1e-9)
+  assert.equal(director.sightedShot, null)
   assert.equal(director.align(), 0)
   assert.equal(advance(16).pose.station, undefined)
 
@@ -137,6 +142,7 @@ test('delivery, pause, stand-up, delayed skip and short shots use the same impac
   director.show(before.balls, shot, .02, true, false, { observing: true })
   assert.deepEqual(advance(12).pose.station?.direction, next.direction)
   assert.deepEqual(picture.shot, shot)
+  assert.equal(director.sightedShot, shot)
   assert.equal(picture.guides, false)
   director.look(230, -12)
   director.start(stroke, () => finished++)

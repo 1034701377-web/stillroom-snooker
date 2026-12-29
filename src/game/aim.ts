@@ -148,28 +148,3 @@ export function sightline(balls: readonly Ball[], shot: Shot) {
   const after = object && opacity ? departures(balls, object, trace) : undefined
   return { end, object, path, distance, opacity, cut: trace.cut, after }
 }
-
-/** Leave an angle on the outside red rather than shooting straight through the blue. */
-export function firstAim(balls: readonly Ball[], targets: readonly Ball[], opening = false) {
-  const cue = balls[0]
-  if (opening && balls[15].active && balls[11].active) {
-    const red = balls[cue.z > 0 ? 15 : 11]
-    return towards(cue, { x: red.x, z: red.z + Math.sign(red.z) * R * 1.6 })
-  }
-  const near = targets.filter(b => b.active && b.i > 0).sort((a, b) =>
-    Math.hypot(a.x - cue.x, a.z - cue.z) - Math.hypot(b.x - cue.x, b.z - cue.z))
-  for (const b of near) {
-    const d = towards(cue, b)
-    if (guide(balls, d).object === b) return d
-  }
-  // A cluster can hide every centre while still exposing the outside reds.
-  for (const b of near) {
-    const a = Math.atan2(b.z - cue.z, b.x - cue.x)
-    const edge = Math.asin(Math.min(1, (b.r + cue.r) / Math.hypot(b.x - cue.x, b.z - cue.z)))
-    for (const cut of [.6, -.6, .9, -.9, .99, -.99]) {
-      const d = heading(a + edge * cut)
-      if (guide(balls, d).object === b) return d
-    }
-  }
-  return towards(cue, near[0] ?? { x: 0, z: 0 })
-}

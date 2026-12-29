@@ -26,7 +26,7 @@ export function createPlan(canvas: HTMLCanvasElement): View {
     ctx.lineTo(b.x, b.z)
     ctx.stroke()
   }
-  function draw({ pose, balls, shot, guides, movingCue, selected, pullback }: Picture) {
+  function draw({ pose, balls, shot, guides, placement, selected, pullback }: Picture) {
     const tall = h > w * 1.07, home = pose.mode === 'home'
     const bottom = h < 540 ? 62 : tall ? 130 : 90
     const top = h < 540 ? 50 : 74
@@ -123,8 +123,12 @@ export function createPlan(canvas: HTMLCanvasElement): View {
       const p = { x: cue.x - (R + pullback) * d.x - d.z * side, z: cue.z - (R + pullback) * d.z + d.x * side }
       line(p, { x: p.x - 1.45 * d.x, z: p.z - 1.45 * d.z }, '#dbb77d', .018)
     }
+    if (placement) {
+      ctx.lineWidth = Math.max(.004, 1.5 / scale)
+      circle(placement, R, 'transparent', '#fffef7')
+    }
     for (const b of balls) {
-      if (!b.active || b.y < 0) continue
+      if (!b.active || b.y < 0 || (placement && b.i === 0)) continue
       const r = b.r
       const gradient = ctx.createRadialGradient(b.x - r * .22, b.z - r * .36, 0, b.x, b.z, r)
       gradient.addColorStop(0, '#ffffff')
@@ -138,7 +142,7 @@ export function createPlan(canvas: HTMLCanvasElement): View {
       ctx.shadowBlur = ctx.shadowOffsetY = 0
       ctx.shadowColor = 'transparent'
       ctx.lineWidth = .004
-      if (selected === b.i || (movingCue && b.i === 0)) circle(b, r * 1.55, 'transparent', '#ffdf9b')
+      if (selected === b.i) circle(b, r * 1.55, 'transparent', '#ffdf9b')
     }
     ctx.restore()
   }

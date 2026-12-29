@@ -30,7 +30,7 @@ interface TableActions {
   finishEditing(commit: boolean, stance?: CameraMode): void
   finishPlacement(commit: boolean, stance?: CameraMode): void
   placeAt(point: Point2D, confirm: boolean): void
-  updatePosition(): void
+  aimUI(): void
   refresh(): void
   icons(): void
 }
@@ -41,7 +41,7 @@ type Point2D = { x: number, y: number }
  * turn from the host, never retain a frame across a shot or room sync. */
 export function bindTableInput(canvas: HTMLCanvasElement, director: Director, host: TableActions) {
   const { read, action, adjust, mayShoot, finishPlacement, finishEditing, placeAt,
-    strike, retryEnabled, changeCue, icons, refresh, updatePosition } = host
+    strike, retryEnabled, changeCue, icons, refresh, aimUI } = host
   const view = director.view
   const power = el<HTMLInputElement>('power'), lift = el<HTMLInputElement>('lift')
   const aimingKeys = new AimKeys()
@@ -78,10 +78,17 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
       if (delta) turn(delta)
     }
     releaseControls(keepTurn)
-    if (director.mode === 'table' && stance === 'cue' && mayShoot()) turn(0)
-    director.camera(stance, true)
+    if (director.mode !== 'cue' && stance === 'cue' && mayShoot()) {
+      const line = read().aim.direction
+      const standing = director.standingLine(line)
+      if (standing !== line) adjust(standing)
+    }
+    // A trip to the overhead view is observational until the player
+    // deliberately picks a line or turns. Keep any walk around the table.
+    const inspectFromAbove = stance === 'top' || (director.mode === 'top' && stance === 'table')
+    director.camera(stance, !inspectFromAbove)
     icons()
-    updatePosition()
+    aimUI()
   }
   function setSpin(x: number, y: number) {
     const len = Math.max(1, Math.hypot(x, y))
@@ -91,6 +98,7 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
     if (director.moving) return director.walk(delta)
     const { aim, editing } = read()
     if (editing) return director.orbit(-delta / .006, 0)
+    if (director.mode === 'top' && mayShoot()) director.align()
     if (director.mode === 'table' && mayShoot()) {
       delta = director.align(delta)
       if (!delta) return
@@ -153,7 +161,7 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
       const next = tableStep(director.view, editing.balls[i], dx, dy, step / 1000)
       if (!next || !editing.position(i, next)) return flash('readout', 'Blocked', 750)
       director.hover(null)
-      updatePosition()
+      aimUI()
       flash('readout', step + ' mm', 750)
       return
     }
@@ -302,8 +310,10 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
         const white = frame.balls[0]
         const b = tap ? pick(view, frame.balls, x, y, coarse ? 7 : .6) : null
         if (b?.i === 0 || (!b && (Math.abs(p.x) > HALF_LENGTH || Math.abs(p.z) > HALF_WIDTH))) return
-        if (kind === 'look') director.align()
-        if (Math.hypot(p.x - white.x, p.z - white.z) > .018) adjust(towards(white, b ?? p))
+        if (Math.hypot(p.x - white.x, p.z - white.z) > .018) {
+          director.align()
+          adjust(towards(white, b ?? p))
+        }
       }
     },
     wheel(e) {
@@ -335,7 +345,7 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
       pulling = null
       if (cancel || distance < 7 || !mayShoot()) updatePower(power * 100)
       else {
-        updatePosition()
+        aimUI()
         strike(true)
       }
     },

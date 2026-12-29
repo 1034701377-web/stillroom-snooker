@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { contactOpacity, cueLift, firstAim, guide, sightline, towards } from '../src/game/aim.ts'
+import { contactOpacity, cueLift, guide, sightline, towards } from '../src/game/aim.ts'
+import { openingShot } from '../src/game/session.ts'
 import { arrange, freeResult, layout, layouts, LayoutEditor, legalPoint } from '../src/game/practice.ts'
 import { Replay } from '../src/game/replay.ts'
 import { HALF_LENGTH, HALF_WIDTH, POCKETS, RADIUS as R, rack, SPOTS } from '../src/game/table.ts'
-import type { Shot } from '../src/game/types.ts'
 import { initialDirection, simulate } from '../src/physics/index.ts'
-import { inspect, newFrame, settle, targets, validateShot } from '../src/rules/index.ts'
+import { inspect, newFrame, settle, validateShot } from '../src/rules/index.ts'
 
 test('each preset has a legal, playable cue and stable identities', () => {
   for (const preset of layouts) {
@@ -40,7 +40,8 @@ test('the cut, pocket weight and double are ordinary editable practice strokes',
   for (const kind of ['half-ball', 'weight', 'double'] as const) {
     const setup = LayoutEditor.preset(kind)
     const { balls } = setup
-    const shot = setup.opening ?? { direction: firstAim(balls, balls), power: .5, side: 0, vertical: 0, elevation: .035 }
+    const shot = setup.opening
+    assert.ok(shot)
     shot.elevation = cueLift(balls, shot)
     const sim = simulate(balls, shot, { record: false })
     assert.deepEqual(sim.potted, [1])
@@ -57,7 +58,7 @@ test('the cut, pocket weight and double are ordinary editable practice strokes',
       assert.equal(sim.events.find(e => e.kind === 'pot')?.pocket, 1)
     }
     assert.ok(!setup.position(1, balls[0]))
-    if (kind !== 'double') assert.ok(setup.opening)
+    assert.ok(setup.opening)
     assert.ok(setup.position(1, { x: balls[1].x + .002, z: balls[1].z }))
     assert.equal(setup.opening, undefined)
   }
@@ -150,7 +151,7 @@ test('the rack adds consecutive reds and moves a single colour without mutating 
 test('the default break is a playable outside red and stored positions survive playback', () => {
   const before = newFrame()
   const saved = JSON.stringify(before)
-  const shot: Shot = { direction: firstAim(before.balls, targets(before), true), power: .48, vertical: 0, side: 0, elevation: 0 }
+  const shot = openingShot('practice', before, null)
   shot.elevation = cueLift(before.balls, shot)
   const sim = simulate(before.balls, shot)
   assert.deepEqual(sim.firstHits, [15])

@@ -4,7 +4,7 @@ import { DecisionClock } from '../src/game/clock.ts'
 import { newMatch } from '../src/game/match.ts'
 import { LayoutEditor } from '../src/game/practice.ts'
 import { localFormat, openingShot, playShot, receiveShot, retryAllowed, ruleOnJump } from '../src/game/session.ts'
-import { newFrame } from '../src/rules/index.ts'
+import { COLOURS, RED, inspect, newFrame, nominate } from '../src/rules/index.ts'
 
 test('practice bypasses match limits and only the striking seat can enable a duo retry', () => {
   const options = { bestOf: 35, clock: 15 }
@@ -38,6 +38,22 @@ test('one stroke supplies play, redetermination and a remote replay without muta
   assert.equal(revised.sim.frames, stroke.sim.frames)
   assert.equal(revised.restore, restore)
   assert.deepEqual(stroke, first)
+})
+
+test('looking for a red, declaring a colour or changing the layout cannot steer the next stroke', () => {
+  const before = newFrame()
+  const initial = openingShot('practice', before, null)
+  assert.deepEqual(initial.direction, { x: 1, z: 0 })
+  const direction = { x: .8, z: -.6 }
+  const stroke = playShot('practice', before, { ...initial, direction, power: .1 }, 0,
+    { match: newMatch(), frameMs: 0, lift: 0 })
+  const colours = { ...stroke.after, ballOn: COLOURS }
+  assert.equal(inspect(colours).inferredColour, null)
+  for (const frame of [{ ...colours, ballOn: RED }, colours, nominate(colours, 21)]) {
+    for (const mode of ['single', 'practice', 'duo', 'online', 'free'] as const) {
+      assert.deepEqual(openingShot(mode, frame, stroke), { ...initial, direction })
+    }
+  }
 })
 
 test('a free table uses the preset only for the unplayed layout and never awards match points', () => {

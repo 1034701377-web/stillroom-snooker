@@ -1,6 +1,5 @@
 import { simulate } from '../physics/index.ts'
-import { settle, targets } from '../rules/index.ts'
-import { firstAim } from './aim.ts'
+import { settle } from '../rules/index.ts'
 import type { Frame } from './frame.ts'
 import type { Duo, Match, MatchFormat } from './match.ts'
 import { freeResult, type PracticeSetup } from './practice.ts'
@@ -26,12 +25,11 @@ export function retryAllowed(mode: Mode | null, match: Match, before: Frame) {
   return isPractice(mode) || (mode === 'duo' && !!match.format.duo?.seats[before.player].allowRetry)
 }
 
-/** The camera can remain on the last pot even when a drill has no next target. */
+/** A preset can specify a first stroke. No live rack, red or colour ever
+ * supplies a direction. The standing player can change this line before W. */
 export function openingShot(mode: Mode | null, frame: Frame, last: Stroke | null, drill?: PracticeSetup): Shot {
   if (mode === 'free' && frame.balls === drill?.balls && drill.opening) return { ...drill.opening }
-  const on = mode === 'free' ? frame.balls : targets(frame)
-  const direction = mode === 'free' && last?.after === frame && !on.some(b => b.i && b.active)
-    ? last.shot.direction : firstAim(frame.balls, on, !frame.last && mode !== 'free')
+  const direction = last ? { ...last.shot.direction } : { x: 1, z: 0 }
   return { direction, power: .5, side: 0, vertical: 0, elevation: .035 }
 }
 

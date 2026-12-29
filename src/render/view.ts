@@ -38,7 +38,7 @@ export interface Picture {
   rotations?: Float32Array
   cueDots?: boolean
   showPower3D?: boolean
-  /** Cloth hover target ring when standing or placing the cue ball. */
+  /** Editing cursor, separate from the cue-in-hand marker. */
   hoverPoint?: Point | null
   hoverLegal?: boolean
   pullback: number
@@ -46,7 +46,8 @@ export interface Picture {
   carry?: number
   rolling?: boolean
   guides: boolean
-  movingCue: boolean
+  /** A legal point on the cloth. Until confirmed, the white is off the bed. */
+  placement?: Point
   selected: number | null
 }
 export interface View {

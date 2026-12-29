@@ -1,4 +1,5 @@
 import { canRest } from '../physics/geometry.ts'
+import { towards } from './aim.ts'
 import { HALF_WIDTH, RADIUS, rack } from './table.ts'
 import type { Ball, Point, Shot, Simulation } from './types.ts'
 
@@ -57,10 +58,10 @@ export class LayoutEditor {
    * come from the regular shot solver. Moving a ball clears the setup. */
   static preset(kind: Layout) {
     const editor = new LayoutEditor(layout(kind))
-    if (kind === 'half-ball' || kind === 'weight') {
-      const cut = kind === 'half-ball'
-      editor.opening = { direction: cut ? { x: 1, z: 0 } : { x: 0, z: -1 },
-        power: cut ? .5 : .32, vertical: 0, side: 0, elevation: .035 }
+    if (kind === 'straight' || kind === 'double' || kind === 'line-up' || kind === 'half-ball' || kind === 'weight') {
+      const direction = kind === 'half-ball' ? { x: 1, z: 0 }
+        : kind === 'double' ? towards(editor.balls[0], editor.balls[1]) : { x: 0, z: -1 }
+      editor.opening = { direction, power: kind === 'weight' ? .32 : .5, vertical: 0, side: 0, elevation: .035 }
     }
     if (kind === 'pace') {
       // Slightly off square so the returning cue ball misses its own
