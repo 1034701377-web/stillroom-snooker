@@ -159,30 +159,32 @@ function launch(b: Motion, shot: Shot) {
   const side = off * TIP_OFFSET, follow = top * TIP_OFFSET
   const speed = cueSpeed(shot.power, shot.vertical, shot.side)
 
-  // Remove the natural change in shaft tilt with tip height (R * TIP_OFFSET
-  // over the .66 m bridge). Fade the fit near centre and above the trial range.
+  // Blend by total tip offset and lift above the bridge. A half-tip or
+  // .15 effective tilt gives the full fit. Ease back to the steep-cue model
+  // between .275 and .4, without switching off either spin axis first.
   const lean = s + .024 * top
-  const range = Math.max(0, Math.min(1, (.14 - lean) / .04))
-  const high = range * Math.min(1, (2 * top) ** 4)
-  const wide = range * Math.min(1, (2 * off) ** 4)
+  const radius2 = top * top + off * off
+  const load = (4 * radius2) ** 2 + (lean / .15) ** 2
+  const t = Math.max(0, Math.min(1, load, 8 * (.4 - lean)))
+  const range = t * t * (3 - 2 * t)
 
   // Vertical squirt loads the cloth on follow and unloads it on screw.
   // Keep the shaft's actual c and s for the tip and follow-through.
-  const tilt = .08 * top * high
+  const tilt = .08 * top * range
   const down = Math.max(0, s + tilt * c), drop = speed * down
   const plane = c - tilt * (.08 * c + s * Math.max(0, top))
   const loss = Math.min(.1, .025 * Math.max(0, Math.abs(top) * speed - 1))
-  const gain = .06 * (top * top + off * off) + top * (.16 - .085 * Math.abs(top)) - loss
-  const forwardSpin = speed * VERTICAL_SPIN_GAIN * shot.vertical * scale * (1 + high * Math.max(-.08, gain))
+  const gain = .06 * radius2 + top * (.16 - .085 * Math.abs(top)) - loss
+  const forwardSpin = speed * VERTICAL_SPIN_GAIN * shot.vertical * scale * (1 + range * Math.max(-.08, gain))
   const sideSpin = SIDE_SPIN_GAIN * speed * shot.side * scale
 
   // Squirt depends on total offset. A short lateral impulse turns soft
   // shots earlier. Limit it near roll and keep axial side for the rail.
   const base = side * (.115 - .037 * side * side)
   const radial = side * (.116 - .042 * (side * side + follow * follow))
-  const bend = .026 * wide * off * down / (Math.max(.5, speed) * Math.max(.6, 1 - top))
-  const squirt = base + wide * (radial - base) - bend
-  const crossSpin = sideSpin * (s + wide * (.81 * lean - s)) - speed * bend
+  const bend = .026 * range * off * down / (Math.max(.5, speed) * Math.max(.6, 1 - top))
+  const squirt = base + range * (radial - base) - bend
+  const crossSpin = sideSpin * (s + range * (.81 * lean - s)) - speed * bend
   const v = speed * plane / Math.sqrt(1 + squirt * squirt)
   b.vx = v * (x + squirt * z)
   b.vy = 0
@@ -194,9 +196,9 @@ function launch(b: Motion, shot: Shot) {
   if (excess <= 0) slip(b, .115 * speed * down)
   else {
     bounce(b, drop)
-    // Bound the extra shear by the excess normal impulse at hop onset.
-    const offset = Math.max(high * Math.abs(top), wide * Math.abs(off))
-    if (offset) slip(b, Math.min(.4 * b.vy, .04 * offset * speed, (1 + clothRestitution) * excess))
+    // Cap the off-centre shear at .18 m/s on hard, elevated shots.
+    const offset = range * Math.max(Math.abs(top), Math.abs(off))
+    if (offset) slip(b, Math.min(.18, .4 * b.vy, .04 * offset * speed, (1 + clothRestitution) * excess))
   }
   return { x, z, c, s, side, follow, speed }
 }
