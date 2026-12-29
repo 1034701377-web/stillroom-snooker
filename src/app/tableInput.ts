@@ -322,7 +322,7 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
       if (placing) return 'place'
       if (director.mode === 'table') return 'look'
       if (!b && director.cueView) {
-        pulling = grabCue(view, frame.balls[0], aim, x, y, coarse)
+        pulling = grabCue(view, frame.balls[0], director.sightedShot ?? aim, x, y, coarse)
         if (pulling) return 'pull'
       }
       const cloth = view.point(x, y, 0)

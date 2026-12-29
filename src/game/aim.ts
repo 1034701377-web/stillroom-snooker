@@ -1,4 +1,4 @@
-import { HALF_LENGTH, RADIUS as R, TIP_OFFSET } from './table.ts'
+import { HALF_LENGTH, RADIUS as R } from './table.ts'
 import { previewShot } from '../physics/index.ts'
 import type { FlightPoint as GuidePoint, SightTrace } from '../physics/flight.ts'
 export type { FlightPoint as GuidePoint } from '../physics/flight.ts'
@@ -13,37 +13,7 @@ export function towards(from: Point, to: Point): Point {
   return heading(Math.atan2(to.z - from.z, to.x - from.x))
 }
 
-// A level bridge supports the shaft 660 mm behind the tip. Raising
-// the tip for follow lowers the shaft angle. Screw does the reverse.
-const bridgeReach = .66, bridgeRise = .023125
-export const normalLift = Math.atan2(bridgeRise, bridgeReach)
-
-/** The wheel sets additional lift. Neither a cushion nor a ball behind
- * the tip may let the shaft pass through it when the player turns. */
-export function cueLift(balls: readonly Ball[], shot: Shot, lift = 0) {
-  const { x, z } = shot.direction
-  const cue = balls[0], offset = shot.side * TIP_OFFSET * R
-  const base = { x: cue.x - z * offset, z: cue.z + x * offset }
-  const height = R * (1 + TIP_OFFSET * shot.vertical)
-  const toRail = railDistance(base, { x: -x, z: -z }, 0)
-  let angle = Math.atan2(bridgeRise - R * TIP_OFFSET * shot.vertical, Math.hypot(bridgeReach, offset))
-    + clamp(lift, 0, Math.PI / 4)
-  if (toRail < 1.49) angle = Math.max(angle, Math.atan2(.045 + .006 * toRail - height, Math.max(.022, toRail)))
-  for (const b of balls) {
-    if (!b.active || b.i === 0) continue
-    const dx = base.x - b.x, dz = base.z - b.z
-    const t = dx * x + dz * z
-    if (t <= 0 || t > 1.49) continue
-    const width = R + .005 + t * .006
-    const h2 = width ** 2 - (dx * z - dz * x) ** 2
-    if (h2 > 0) {
-      // Tangent of the clearance circle in the vertical plane of the cue.
-      const dr = R - height
-      angle = Math.max(angle, Math.atan2(dr, t) + Math.asin(Math.min(1, Math.sqrt(h2 / (t * t + dr * dr)))))
-    }
-  }
-  return Math.min(Math.PI / 3, angle)
-}
+export { cueLift, normalLift } from './bridge.ts'
 
 /** Fade only the aiming annotation. Rules still need the true first contact. */
 export function contactOpacity(distance: number) {

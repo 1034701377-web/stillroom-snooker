@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { shaftDirection } from '../../game/bridge.ts'
 import { TIP_OFFSET } from '../../game/table.ts'
 import type { Ball, Shot } from '../../game/types.ts'
 import { cueShadow } from './shadows.ts'
@@ -134,7 +135,8 @@ export function createCue() {
     // shoulder. Keep the moving shaft, ferrule and cast shadow in one basis.
     const pitch = elevation + (.012 - elevation) * carry
     const cos = Math.cos(pitch), sin = Math.sin(pitch)
-    const yaw = Math.atan2(direction.z, direction.x) - .034 * carry
+    const shaft = shaftDirection(direction, side, elevation)
+    const yaw = Math.atan2(shaft.z, shaft.x) - .034 * carry
     right.set(-Math.sin(yaw), 0, Math.cos(yaw))
     back.set(-right.z * cos, sin, right.x * cos)
     down.crossVectors(right, back)

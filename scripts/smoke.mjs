@@ -642,6 +642,59 @@ async function checkPaceLink() {
   console.log('Pace control link, one wheel detent, two cushions and retry passed.')
 }
 
+async function checkBridge(p) {
+  await press(p, 'practice')
+  await press(p, 'start-free')
+  await press(p, 'layouts')
+  await press(p, 'layout-empty')
+  await p.keyboard.press('t')
+  await settleView(p)
+  const { balls: [white], pose: { direction } } = await picture(p)
+  const point = await project(p, { x: white.x - direction.x * .64, z: white.z - direction.z * .64 })
+  await press(p, 'ball-7')
+  await p.mouse.click(point.x, point.y)
+  await settleView(p)
+  await p.keyboard.press('w')
+  await settleView(p)
+  // The black, behind the white, prevents a centre-ball strike.
+  const saved = (await picture(p)).shot
+  assert.ok(saved.vertical > .80 && saved.vertical < .95, JSON.stringify(saved))
+  assert.equal(await p.locator('#requested-tip').evaluate(el => el.hidden), false)
+  const spin = () => p.locator('#tip span').evaluate(el => parseFloat(el.style.top))
+  near(await spin(), 50 - saved.vertical * 43, .001)
+  const lift = async deltaY => {
+    await p.locator('#table').evaluate((canvas, deltaY) => {
+      canvas.dispatchEvent(new WheelEvent('wheel', { deltaY, altKey: true }))
+    }, deltaY)
+    await settleView(p)
+    return (await picture(p)).shot
+  }
+  const raised = await lift(-120)
+  assert.equal(raised.vertical, 0)
+  assert.deepEqual(raised.direction, saved.direction)
+  near(await spin(), 50)
+  assert.deepEqual(await lift(120), saved)
+  await shoot(p)
+  await visible(p, 'retry')
+  await p.keyboard.press('Backspace')
+  await p.keyboard.press('w')
+  await settleView(p)
+  assert.deepEqual((await picture(p)).shot, saved)
+  // A retry must remember the chosen centre, not the automatic follow.
+  await p.keyboard.press('t')
+  await settleView(p)
+  const free = await project(p, { x: .6, z: .78 })
+  await p.mouse.click(free.x, free.y)
+  await settleView(p)
+  await p.keyboard.press('w')
+  await settleView(p)
+  assert.equal((await picture(p)).shot.vertical, 0)
+  assert.equal(await p.locator('#requested-tip').evaluate(el => el.hidden), true)
+  near(await spin(), 50)
+  await end(p)
+  console.log('Bridge clearance, reversal, retry and turning back into free space passed.')
+}
+
 async function checkDrills(p) {
   await press(p, 'practice')
   await press(p, 'start-free')
@@ -1259,6 +1312,7 @@ async function checkWebsite(page) {
   await checkFrame(page)
   await checkNomination(page)
   await checkFree(page)
+  await checkBridge(page)
   await checkDrills(page)
   await checkControls(page)
   await checkSingle(page)

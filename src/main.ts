@@ -2,7 +2,7 @@ import { getPlayer } from './agent/index.ts'
 import { recordShot } from './ai/profile.ts'
 import type { Difficulty, TurnDecision } from './ai/types.ts'
 import { Foley } from './audio/foley.ts'
-import { cueLift } from './game/aim.ts'
+import { addressShot } from './game/bridge.ts'
 import type { Frame, Response } from './game/frame.ts'
 import { DecisionClock } from './game/clock.ts'
 import { finishFrame, newMatch } from './game/match.ts'
@@ -33,6 +33,8 @@ import { basicControls, board, breakAward, button, dialog, editor, icon, levels,
 
 const sheetEl = el<HTMLDialogElement>('sheet')
 const power = el<HTMLInputElement>('power'), lift = el<HTMLInputElement>('lift')
+const tipDots = document.querySelectorAll<HTMLElement>('#tip span, #cue-dot i')
+const requestedTip = el('requested-tip')
 const foley = new Foley()
 const room = new RoomClient(online)
 const settings = preferences()
@@ -223,15 +225,20 @@ function watching() {
   return mode === 'online' && room.peerOnline && !mine() && !director.moving ? remoteAim : null
 }
 
-function sendPreview() {
+function address() {
+  return addressShot(frame.balls, aim, manualLift)
+}
+
+function sendPreview(cue?: Shot) {
   if (mode !== 'online' || !readyToPlay() || frame.actions.length) return
-  room.sendAim(tablePreview(frame, aim, director.cueView || !director.view.threeD, placing))
+  room.sendAim(tablePreview(frame, cue ?? address(), director.cueView || !director.view.threeD, placing))
 }
 
 function updatePosition() {
   if (director.moving || !mode) return
-  aim.elevation = cueLift(frame.balls, aim, manualLift)
-  const degrees = Math.round(aim.elevation * 180 / Math.PI) + '°'
+  const cue = address()
+  showContact(cue)
+  const degrees = Math.round(cue.elevation * 180 / Math.PI) + '°'
   if (el('lift-value').textContent !== degrees) el('lift-value').textContent = degrees
   const ready = readyToPlay()
   const preview = watching()
@@ -241,7 +248,7 @@ function updatePosition() {
   el('game').toggleAttribute('data-preview', !!preview)
   const showCue = preview ? (preview.stance ?? 'cue') === 'cue' :
     !placing && ready && (director.cueView || !director.view.threeD)
-  director.show(editing?.balls ?? shown.balls, preview ?? aim, pullback, showCue, showCue && ready && prefs.guides, {
+  director.show(editing?.balls ?? shown.balls, preview ?? cue, pullback, showCue, showCue && ready && prefs.guides, {
     observing: !!preview,
     editing: !!editing,
     placement: marker,
@@ -250,7 +257,7 @@ function updatePosition() {
   })
   if (mode === 'online' && ready && !frame.actions.length) {
     clearTimeout(previewTimer)
-    sendPreview()
+    sendPreview(cue)
     // The two throttles have independent clocks. After the last event,
     // send one quiet update in case jitter suppressed the final position.
     previewTimer = window.setTimeout(sendPreview, 2 * AIM_INTERVAL_MS)
@@ -292,16 +299,24 @@ function updateDesk() {
   el('game').toggleAttribute('data-decision', !!text && (!!frame.actions.length || !!jump))
 }
 
+function showContact(cue: Shot) {
+  for (const item of tipDots) {
+    item.style.left = 50 + cue.side * 43 + '%'
+    item.style.top = 50 - cue.vertical * 43 + '%'
+  }
+  requestedTip.hidden = Math.abs(cue.vertical - aim.vertical) < .02
+  if (!requestedTip.hidden) {
+    requestedTip.style.left = 50 + aim.side * 43 + '%'
+    requestedTip.style.top = 50 - aim.vertical * 43 + '%'
+  }
+}
+
 function aimUI() {
   updatePosition()
   power.value = String(Math.round(aim.power * 1000) / 10)
   el('strength').textContent = power.value + '%'
   if (mode === 'free') el('drill-power').textContent = power.value + '%'
   lift.value = String(Math.round(manualLift * 180 / Math.PI))
-  for (const item of document.querySelectorAll<HTMLElement>('#tip span, #cue-dot i')) {
-    item.style.left = 50 + aim.side * 43 + '%'
-    item.style.top = 50 - aim.vertical * 43 + '%'
-  }
   liveLabels()
   updateDesk()
 }
@@ -429,7 +444,7 @@ function strike(selected?: Shot, drawn = false) {
   if (!mode || (!selected && !mayShoot())) return
   if (!selected && placing) return notify(director.view.threeD ? 'Place the white or press W to aim' : 'Place the white first')
   if (tickClock()) return
-  const shot: Shot = { ...(selected || aim) }
+  const shot = selected ? { ...selected } : address()
   const takeover = !selected && frame.actions.includes('play-on')
   const before = takeover ? respond(frame, 'play-on') : frame
   if (takeover && before.winner !== null) {
@@ -446,7 +461,9 @@ function strike(selected?: Shot, drawn = false) {
   }
   if (takeover && !commit(before)) return
   stopClock()
-  const stroke = playShot(mode, before, shot, clock.shotSeconds, { match, frameMs: clock.frameMs, lift: manualLift })
+  const stroke = playShot(mode, before, shot, clock.shotSeconds, {
+    match, frameMs: clock.frameMs, lift: manualLift, requestedHeight: selected ? shot.vertical : aim.vertical
+  })
   if (mode === 'online' && !room.startShot(before, shot, stroke.after)) {
     refresh()
     return notify('Waiting for the other player')
@@ -505,7 +522,7 @@ function retry() {
   clock.reset(last.restore.frameMs, last.elapsed * 1000)
   match = last.restore.match
   frame = last.before
-  aim = { ...last.shot }
+  aim = { ...last.shot, vertical: last.restore.requestedHeight ?? last.shot.vertical }
   manualLift = last.restore.lift
   jump = last = null
   director.camera('table', true)

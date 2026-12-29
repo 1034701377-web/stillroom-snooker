@@ -37,7 +37,7 @@ export function openingShot(mode: Mode | null, frame: Frame, last: Stroke | null
 // Only the current stroke can be retried. Preserve its exact match, active
 // time and requested lift together, including a stroke that finishes a frame.
 export interface PlayedStroke extends Stroke {
-  restore?: { match: Match, frameMs: number, lift: number }
+  restore?: { match: Match, frameMs: number, lift: number, requestedHeight?: number }
 }
 
 export function playShot(mode: Mode, before: Frame, shot: Shot, elapsed: number, restore: NonNullable<PlayedStroke['restore']>): PlayedStroke {

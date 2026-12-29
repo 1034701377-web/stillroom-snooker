@@ -1,4 +1,5 @@
 import { clamp } from '../game/aim.ts'
+import { shaftDirection } from '../game/bridge.ts'
 import { RADIUS, TIP_OFFSET } from '../game/table.ts'
 import type { Ball, Shot } from '../game/types.ts'
 import type { View } from '../render/view.ts'
@@ -64,7 +65,8 @@ export function dragTurn(dx: number, dt: number, fine: boolean, touch: boolean) 
 /** Only a press on the projected shaft can begin a stroke. On small screens
  * the available pull is limited by the edge of the canvas. */
 export function grabCue(view: View, ball: Ball, shot: Shot, x: number, y: number, touch: boolean) {
-  const { direction: d, elevation } = shot
+  const { elevation } = shot
+  const d = shaftDirection(shot.direction, shot.side, elevation)
   const rise = Math.sin(elevation), slope = Math.cos(elevation)
   const lift = shot.vertical * RADIUS * TIP_OFFSET, side = shot.side * RADIUS * TIP_OFFSET
   function shaft(t: number, offset = side) {
