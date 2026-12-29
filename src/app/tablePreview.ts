@@ -10,6 +10,7 @@ export function tablePreview(frame: Frame, shot: Shot, visible: boolean, marker:
   if (frame.inHand) {
     const { x, z } = marker ?? frame.balls[0]
     preview.cuePosition = { x, z }
+    if (marker) preview.cueOrigin = { x: frame.balls[0].x, z: frame.balls[0].z }
   }
   if (frame.freeBall) {
     if (frame.freeBallNominee !== null || frame.freeBallDeclined) preview.nomination = frame.freeBallNominee
@@ -24,6 +25,8 @@ export function tablePreview(frame: Frame, shot: Shot, visible: boolean, marker:
  * player's choice affect the spectator's copy, never the room revision. */
 export function spectatorFrame(frame: Frame, preview: AimPreview | null): Frame {
   if (!preview) return frame
-  const placed = preview.cuePosition && preview.stance !== 'placing' ? placeCue(frame, preview.cuePosition) : frame
+  const accepted = preview.stance === 'placing' ? preview.cueOrigin : preview.cuePosition
+  const white = frame.balls[0]
+  const placed = accepted && (accepted.x !== white.x || accepted.z !== white.z) ? placeCue(frame, accepted) : frame
   return preview.nomination === undefined ? placed : nominate(placed, preview.nomination)
 }

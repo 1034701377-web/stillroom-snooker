@@ -136,7 +136,7 @@ function sight() {
     cursor = 0
     const thick = pose.mode === 'cue' ? .003 : clamp(8 / width, .004, .012)
     if (selected !== null && balls[selected]?.active) ring(balls[selected], R * 1.47, brass, thick, .73)
-    if (placement) ring(placement, R, neutral, Math.min(thick * .58, .005), .92)
+    if (placement?.point) ring(placement.point, R, placement.legal ? neutral : invalid, Math.min(thick, .007), .97)
     else if (hoverPoint) ring(hoverPoint, R * 1.22, hoverLegal === false ? invalid : hoverLegal ? neutral : amber, thick, .88)
     if (shot && guides && balls[0].active) {
       const { path, end, object, opacity, after } = sightline(balls, shot)
@@ -206,6 +206,7 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     },
     draw(picture, now) {
       const moving = setCamera(picture.pose, w, h, now)
+      picture.placement?.reproject?.()
       const next = picture.refresh === 'next' || (moving && picture.refresh !== 'paused')
       vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
       // A last step may change the matrix even when no more camera frames

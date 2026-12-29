@@ -29,6 +29,15 @@ export interface Pose {
   /** A reversal covers only the unfinished part of a full motion. */
   stanceDuration?: number
 }
+/** An empty marker means the mouse is outside the cloth. The white
+ * stays at its last accepted position until a legal click. */
+export interface Placement {
+  point: Point | null
+  legal: boolean
+  /** The local pointer stays on screen as the eye moves. A remote
+   * player's ring already has fixed table coordinates. */
+  reproject?(): void
+}
 export interface Picture {
   /** Director will redraw, or the clock has stopped. Otherwise the
    * camera alone decides whether this is the final frame. */
@@ -50,8 +59,7 @@ export interface Picture {
   carryWithPlayer?: boolean
   rolling?: boolean
   guides: boolean
-  /** A legal point on the cloth. Until confirmed, the white is off the bed. */
-  placement?: Point
+  placement?: Placement
   selected: number | null
 }
 export interface View {

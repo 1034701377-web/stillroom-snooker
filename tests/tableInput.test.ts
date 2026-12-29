@@ -25,7 +25,7 @@ function table(t: TestContext, placing = false) {
   let draw!: FrameRequestCallback, picture!: Picture
   const elements = new Map<string, EventTarget>()
   const doc = Object.assign(new EventTarget(), {
-    hidden: false,
+    hidden: false, activeElement: null as EventTarget | null,
     getElementById(id: string) {
       if (!elements.has(id)) elements.set(id, new EventTarget())
       return elements.get(id)!
@@ -43,6 +43,7 @@ function table(t: TestContext, placing = false) {
   t.mock.method(performance, 'now', () => now)
   const captures = new Set<number>()
   const canvas = Object.assign(new EventTarget(), {
+    focus() { doc.activeElement = canvas },
     setPointerCapture(id: number) { captures.add(id) },
     hasPointerCapture(id: number) { return captures.has(id) },
     releasePointerCapture(id: number) { captures.delete(id) }
@@ -74,7 +75,7 @@ function table(t: TestContext, placing = false) {
         aimUI()
       })
     },
-    finishPlacement(_commit, stance = 'table') {
+    finishPlacement(stance = 'table') {
       placing = false
       input.release()
       director.camera(stance, true)
@@ -85,29 +86,57 @@ function table(t: TestContext, placing = false) {
   })
   director.camera('table', true)
   aimUI()
-  function key(name: string, at: number, down = true, shiftKey = false, dispatched = at) {
+  function key(name: string, at: number, down = true, shiftKey = false, dispatched = at, altKey = false) {
     now = dispatched
-    const e = Object.assign(new Event(down ? 'keydown' : 'keyup'), { key: name, shiftKey })
+    const e = Object.assign(new Event(down ? 'keydown' : 'keyup', { cancelable: true }), { key: name, shiftKey, altKey })
     Object.defineProperty(e, 'timeStamp', { value: at })
     doc.dispatchEvent(e)
+    return e.defaultPrevented
   }
   function paint(at: number) {
     now = at
     draw(at)
     return picture.pose
   }
-  function pointer(type: string, x: number, y: number, pointerType: string, button = 0, shiftKey = false) {
+  function pointer(type: string, x: number, y: number, pointerType: string, button = 0, shiftKey = false, altKey = false) {
     canvas.dispatchEvent(Object.assign(new Event(type), {
-      pointerType, pointerId: 1, shiftKey, clientX: x, clientY: y, button, buttons: type === 'pointerup' ? 0 : button === 2 ? 2 : 1
+      pointerType, pointerId: 1, shiftKey, altKey, clientX: x, clientY: y, button, buttons: type === 'pointerup' ? 0 : button === 2 ? 2 : 1
     }))
   }
   const mouse = (type: string, x: number, y: number, button = 0) => pointer(type, x, y, 'mouse', button)
   function wheel(deltaY: number) {
     canvas.dispatchEvent(Object.assign(new Event('wheel'), { deltaY, deltaMode: 0 }))
   }
-  return { key, paint, mouse, pointer, wheel, doc, director, shots, input, frame,
+  return { key, paint, mouse, pointer, wheel, doc, canvas, director, shots, input, frame,
     get picture() { return picture }, get aim() { return aim } }
 }
+
+test('spin hands control back to A/D with either order of key release', t => {
+  const game = table(t)
+  game.key('w', 1000)
+  assert.ok(game.key('Alt', 2200, true, false, 2200, true))
+  // A plain browser shortcut without a preceding spin stays untouched.
+  assert.equal(game.key('d', 2210, true, false, 2210, true), false)
+  near(bearing(game.aim), 0)
+  game.key('d', 2220, false)
+  for (const event of ['pointerdown', 'pointerup']) {
+    game.pointer(event, event === 'pointerdown' ? 300 : 340, 350, 'mouse', 0, false, true)
+  }
+  assert.ok(game.aim.side > .2)
+  assert.equal(game.doc.activeElement, game.canvas)
+  assert.ok(game.key('d', 2240, true, false, 2240, true))
+  assert.ok(game.key('Alt', 2250, false))
+  const at = bearing(game.aim)
+  assert.ok(at < 0)
+  game.paint(2380)
+  assert.ok(bearing(game.aim) < at)
+  game.key('d', 2390, false)
+  game.paint(2800)
+  const end = bearing(game.aim)
+  game.key('a', 2810)
+  game.paint(2910)
+  assert.ok(bearing(game.aim) > end)
+})
 
 test('camera and strike buttons share the event clock with held keyboard turns', t => {
   const game = table(t)

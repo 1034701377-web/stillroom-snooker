@@ -137,7 +137,7 @@ export function controls(threeD: boolean) {
       row('<kbd>V</kbd>', 'Switch between standing and aiming.') +
       row('<kbd>Shift</kbd>' + mouse('click'), 'While standing, click a ball or a spot on the cloth to line up.') :
       row(mouse('click'), 'Click or drag on the cloth to line up.')}
-    ${row('<kbd>P</kbd>', 'Move the ring inside the D. Click to place the white, Esc to cancel.')}
+    ${row('<kbd>P</kbd>', 'Click a clear spot in the D. A red ring means it is blocked or outside. W keeps the current spot.')}
     ${row('<kbd>G</kbd> / <kbd>M</kbd>', 'Guide / sound')}
     ${row('Edit', 'Arrow keys move the selected ball 1 mm. Hold Shift for 0.25 mm.')}
     ${row('<kbd>Backspace</kbd>', 'Retry a shot where allowed. Shift + R also works.')}

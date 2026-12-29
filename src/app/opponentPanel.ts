@@ -1,5 +1,5 @@
 import { opponent } from './player.ts'
-import { control, el } from '../ui/dom.ts'
+import { control, el, focusTable } from '../ui/dom.ts'
 import type { Driver } from '../ui/markup.ts'
 
 /** One bridge for the public player API and the opponent settings sheet.
@@ -29,9 +29,13 @@ export function opponentPanel(onRegistered: () => void) {
   el('send').addEventListener('submit', e => {
     e.preventDefault()
     const field = el<HTMLInputElement>('words')
-    if (opponent.sendPlayerMessage(field.value)) field.value = ''
-    else field.setCustomValidity('Enter a plain text message without angle brackets.')
-    field.reportValidity()
+    if (opponent.sendPlayerMessage(field.value)) {
+      field.value = ''
+      focusTable()
+    } else {
+      field.setCustomValidity('Enter a plain text message without angle brackets.')
+      field.reportValidity()
+    }
   })
   el('words').addEventListener('input', () => el<HTMLInputElement>('words').setCustomValidity(''))
   document.addEventListener('change', event => {
@@ -72,7 +76,8 @@ export function opponentPanel(onRegistered: () => void) {
     const panel = el('conversation')
     panel.hidden = !panel.hidden
     control('chat').setAttribute('aria-expanded', String(!panel.hidden))
-    if (!panel.hidden) el('words').focus()
+    if (panel.hidden) focusTable()
+    else el('words').focus({ preventScroll: true })
   }
 
   return { get driver() { return driver }, clear, connect, toggle }

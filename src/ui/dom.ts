@@ -1,6 +1,10 @@
 export const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 export const control = (key: string) => document.querySelector<HTMLButtonElement>(`button[data-do="${key}"]`)!
 
+export function focusTable() {
+  el('table').focus({ preventScroll: true })
+}
+
 let noticeTimer = 0
 let celebrationTimer = 0
 export function notify(text: string, duration = 2100) {

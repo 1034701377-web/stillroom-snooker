@@ -121,9 +121,9 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     if (e.pointerType === 'mouse' && e.buttons > 4) return
     canvas.setPointerCapture(e.pointerId)
     const p = { x: e.clientX, y: e.clientY }
-    handlers.hover(null)
     points.set(e.pointerId, p)
     if (points.size > 1) {
+      handlers.hover(null)
       if (!pinched) cancel()
       pinched = true
       return
@@ -137,6 +137,7 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     }
     else if (e.button) active = 'orbit'
     else active = handlers.begin(p.x, p.y, e.pointerType !== 'mouse')
+    if (active !== 'place') handlers.hover(null)
   })
   function move(e: PointerEvent) {
     const ending = e.type === 'pointerup'

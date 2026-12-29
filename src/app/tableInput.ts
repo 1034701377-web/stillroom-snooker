@@ -28,8 +28,8 @@ interface TableActions {
   action(id: string): void
   strike(drawn?: boolean): void
   finishEditing(commit: boolean, stance?: CameraMode): void
-  finishPlacement(commit: boolean, stance?: CameraMode): void
-  placeAt(point: Point2D, confirm: boolean): void
+  finishPlacement(stance?: CameraMode): void
+  placeAt(point: Point2D | null, confirm: boolean): void
   aimUI(): void
   refresh(): void
   icons(): void
@@ -53,10 +53,21 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
   const power = el<HTMLInputElement>('power'), lift = el<HTMLInputElement>('lift')
   const aimingKeys = new AimKeys()
   let unpaintedStep = false
+  let usingAlt = false
   let activeGesture: number | null = null
   let pulling: ReturnType<typeof grabCue> = null
 
+  function focusCue() {
+    if (document.activeElement !== canvas) canvas.focus({ preventScroll: true })
+  }
+
+  function useAlt() {
+    usingAlt = true
+    focusCue()
+  }
+
   function releaseControls(keepTurn = false) {
+    usingAlt = false
     if (!keepTurn) aimingKeys.cancel()
     director.crouch(false)
     releasePointers()
@@ -67,7 +78,7 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
 
   function acceptPlacement(at: number, stance: CameraMode = 'table') {
     animateTurning(at)
-    finishPlacement(true, stance)
+    finishPlacement(stance)
   }
 
   function camera(next?: CameraMode, at = performance.now(), reset = false) {
@@ -158,9 +169,10 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
 
   function keyboard(e: KeyboardEvent) {
     const { mode, modal, aim, placing, editing } = read()
-    if (e.ctrlKey || e.metaKey || e.altKey || modal || document.hidden) return
+    if (e.ctrlKey || e.metaKey || modal || document.hidden) return
     const key = controlKey(e)
     if (!mode) {
+      if (e.altKey) return
       if (!el('home').hidden && (key === 'arrowdown' || key === 'arrowup')) {
         e.preventDefault()
         const choices = Array.from(el('menu').querySelectorAll('button'))
@@ -171,8 +183,24 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
       return
     }
     if (e.target === el('words')) {
-      if (key === 'escape') action('chat')
+      if (key === 'escape' && !e.isComposing) {
+        e.preventDefault()
+        action('chat')
+      }
       return
+    }
+    // An Alt-only release can activate the browser menu on Windows.
+    // The body may have focus after a toolbar click, not just the canvas.
+    if (key === 'alt') {
+      if (!e.repeat) usingAlt = false
+      if (director.cueView || !view.threeD) e.preventDefault()
+      return
+    }
+    if (e.altKey) {
+      // A/D can land just before the modifier comes up. Dropping that
+      // first keydown loses the entire held turn, including every repeat.
+      if (!usingAlt || (key !== 'a' && key !== 'd')) return
+      e.preventDefault()
     }
     if (e.target instanceof HTMLButtonElement && (e.key === 'Enter' || e.key === ' ')) return
     if (e.target instanceof HTMLInputElement && key.startsWith('arrow')) return
@@ -196,7 +224,7 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
     switch (key) {
       case 'escape':
         if (!el('more').hidden) action('more')
-        else if (placing && !el('placement').hidden) finishPlacement(false)
+        else if (placing && !el('placement').hidden) finishPlacement()
         else if (!el('spin-panel').hidden) action('spin')
         else if (editing) action('cancel-edit')
         else action('menu')
@@ -251,7 +279,12 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
 
   document.addEventListener('keydown', keyboard)
   document.addEventListener('keyup', e => {
-    if (controlKey(e) === 'x') director.crouch(false)
+    const key = controlKey(e)
+    if (key === 'alt' && usingAlt) {
+      usingAlt = false
+      e.preventDefault()
+      if (!read().modal && document.activeElement !== el('words')) focusCue()
+    } else if (key === 'x') director.crouch(false)
     else changeTurning(e)
   })
   function loseFocus() {
@@ -268,8 +301,14 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
   lift.addEventListener('input', () => {
     changeCue(read().aim, Number(lift.value) * Math.PI / 180)
   })
-  for (const slider of [power, lift]) slider.addEventListener('pointerup', () => slider.blur())
-  const releaseSpin = spinPad(el('tip'), setSpin)
+  const pad = el('tip')
+  const releaseSpin = spinPad(pad, setSpin)
+  for (const control of [pad, lift, power]) {
+    control.addEventListener('pointerup', focusCue)
+    // A tap can focus the control again via a compatibility mouse event
+    // after pointerup. Leave keyboard activation and Tab navigation alone.
+    control.addEventListener('click', e => { if (e.detail) focusCue() })
+  }
   const releasePointers = gestures(canvas, {
     place(p, confirm, event) {
       if (confirm) animateTurning(eventTime(event))
@@ -282,7 +321,6 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
         const p = view.point(cursor.x, cursor.y)
         return director.hover(p && i !== null ? p : null, !!p && i !== null && legalPoint(editing.balls, i, p))
       }
-      if (!cursor || !mayShoot()) return director.hover(null)
       if (placing) return placeAt(cursor, false)
       director.hover(null)
     },
@@ -363,6 +401,7 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
       if (!change) return
       el('turn').hidden = true
       if (change.kind === 'lift') {
+        useAlt()
         // Keep the requested lift independent of changes in tip height
         // and clearance. Reversing the wheel returns to the same setting.
         const angle = clamp(manualLift + change.radians, 0, Math.PI / 4)
@@ -375,7 +414,10 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
     },
     spin(dx, dy) {
       const { placing, aim } = read()
-      if (mayShoot() && !placing && (director.cueView || !view.threeD) && (dx || dy)) setSpin(aim.side + dx * tipTravel, aim.vertical - dy * tipTravel)
+      if (mayShoot() && !placing && (director.cueView || !view.threeD) && (dx || dy)) {
+        useAlt()
+        setSpin(aim.side + dx * tipTravel, aim.vertical - dy * tipTravel)
+      }
     },
     releaseCue(cancel, event) {
       if (!pulling) return

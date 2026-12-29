@@ -37,6 +37,9 @@ test('the room accepts a real foul and rejects malformed or displaced positions'
 test('preview placement requires a free spot inside the D while in hand', () => {
   const placing: Aim = { ...aim, stance: 'placing', cuePosition }
   assert.ok(validAim(placing, frame))
+  assert.ok(validAim({ ...placing, cueOrigin: frame.balls[0] }, frame))
+  assert.ok(!validAim({ ...placing, cueOrigin: { x: BAULK + .1, z: 0 } }, frame))
+  assert.ok(!validAim({ ...placing, stance: 'cue', cueOrigin: cuePosition }, frame))
   assert.ok(!validAim(aim, result)) // decision pending
   assert.ok(!validAim(aim, { ...frame, winner: 0, ballOn: 0 }))
   assert.ok(validAim({ ...placing, stance: 'cue' }, frame))

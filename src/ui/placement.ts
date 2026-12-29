@@ -1,34 +1,43 @@
 import type { Frame } from '../game/frame.ts'
-import { BAULK, D_RADIUS, RADIUS } from '../game/table.ts'
+import { BAULK, HALF_LENGTH, HALF_WIDTH } from '../game/table.ts'
 import type { Point } from '../game/types.ts'
-import type { View } from '../render/view.ts'
+import type { Placement, View } from '../render/view.ts'
 import { canPlaceCue } from '../rules/index.ts'
 
-/** The placement ring is drawn on the cloth, so intersect that same
- * plane even at a low viewing angle. Only a confirmed point moves the ball. */
-export function placementTarget(view: Pick<View, 'point'>, frame: Frame, previous: Point,
-  { x, y }: { x: number; y: number }, confirm: boolean): Point | null {
-  const hit = view.point(x, y, 0)
-  if (!hit) return null
-  if (canPlaceCue(frame, hit)) return hit
-  // A click on the ring itself still works at the baulk line.
-  if (confirm) return Math.hypot(previous.x - hit.x, previous.z - hit.z) <= RADIUS ? previous : null
-  const dx = Math.min(0, hit.x - BAULK)
-  const radius = Math.hypot(dx, hit.z)
-  if (hit.x > BAULK + RADIUS || radius > D_RADIUS + RADIUS) return null
-  const scale = D_RADIUS / Math.max(D_RADIUS, radius)
-  const target = { x: BAULK + dx * scale, z: hit.z * scale }
-  if (canPlaceCue(frame, target)) return target
-  // Slide the preview up to an obstruction without crossing it.
-  const between = (k: number) => ({
-    x: previous.x + (target.x - previous.x) * k,
-    z: previous.z + (target.z - previous.z) * k
-  })
-  let low = 0, high = 1
-  for (let i = 0; i < 10; i++) {
-    const k = (low + high) / 2
-    if (canPlaceCue(frame, between(k))) low = k
-    else high = k
+export const noMarker: Placement = { point: null, legal: false }
+type Cursor = { x: number, y: number } | null
+
+/** A turn can start or finish between pointer events. Resolve a click
+ * against the displayed eye and each draw against its new eye. */
+export class PlacementCursor implements Placement {
+  point: Point | null = null
+  legal = false
+  #cursor: Cursor = null
+  #target: (cursor: Cursor) => Placement
+
+  constructor(target: (cursor: Cursor) => Placement) {
+    this.#target = target
   }
-  return between(low)
+
+  reproject(cursor = this.#cursor) {
+    this.#cursor = cursor
+    const { point, legal } = this.#target(cursor)
+    if (this.point?.x === point?.x && this.point?.z === point?.z && this.legal === legal) return false
+    this.point = point
+    this.legal = legal
+    return true
+  }
+}
+
+/** Keep the marker exactly under the cursor, including invalid spots.
+ * A ball centre projects above the cloth, so intersect the bed at y = 0. */
+export function placementTarget(view: Pick<View, 'point'>, frame: Frame,
+  cursor: Cursor): Placement {
+  if (!cursor) return noMarker
+  const hit = view.point(cursor.x, cursor.y, 0)
+  if (!hit || Math.abs(hit.x) > HALF_LENGTH || Math.abs(hit.z) > HALF_WIDTH) return noMarker
+  // Pointer coordinates are floats. Round-trip points on the baulk line
+  // can miss it by a fraction of a micrometre.
+  const point = Math.abs(hit.x - BAULK) < 1e-6 ? { x: BAULK, z: hit.z } : hit
+  return { point, legal: canPlaceCue(frame, point) }
 }

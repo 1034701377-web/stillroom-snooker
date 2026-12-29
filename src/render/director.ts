@@ -3,7 +3,7 @@ import type { Ball, Point, Shot } from '../game/types.ts'
 import type { Foley } from '../audio/foley.ts'
 import { rotationsFor } from '../physics/index.ts'
 import { clamp, heading, normalLift } from '../game/aim.ts'
-import type { CameraMode, Picture, Pose, View } from './view.ts'
+import type { CameraMode, Picture, Placement, Pose, View } from './view.ts'
 import { createPlan } from './plan.ts'
 import { contactMs, cueMotion, deliveryMs, lowerMs, readyGap, riseMs, sightPitch, smooth, standMs } from './stroke.ts'
 
@@ -226,7 +226,7 @@ export class Director {
 
   show(balls: Ball[], direction: Shot, pullback: number, visible: boolean, guides: boolean,
     { placement, selected = null, showPower3D = false, editing = false, observing = false, lift }: {
-      placement?: Point, selected?: number | null, showPower3D?: boolean, editing?: boolean, observing?: boolean, lift?: number
+      placement?: Placement, selected?: number | null, showPower3D?: boolean, editing?: boolean, observing?: boolean, lift?: number
     } = {}) {
     if (this.replay) return
     // The opponent can move the shaft without swinging the viewer around

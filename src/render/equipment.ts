@@ -28,12 +28,11 @@ export function createEquipment(multisample: boolean) {
   const matrix = new THREE.Matrix4()
   const orientation = new THREE.Quaternion()
   const position = new THREE.Vector3(), scale = new THREE.Vector3()
-  function updateBalls({ balls, rotations, cueDots, placement }: Picture) {
-    dots.value = !!cueDots && balls[0].active && !placement
+  function updateBalls({ balls, rotations, cueDots }: Picture) {
+    dots.value = !!cueDots && balls[0].active
     let i = 0
     for (const { i: id, active, x, y, z, r, n } of balls) {
-      // Removing it here also removes its shadow and all reflected copies.
-      if (!active || (placement && id === 0)) continue
+      if (!active) continue
       centres[i].set(x, y, z, r)
       colours[i] = pigments[n]
       if (rotations && rotations.length >= 4 * (id + 1)) orientation.fromArray(rotations, id * 4).normalize()
