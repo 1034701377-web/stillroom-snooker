@@ -15,7 +15,7 @@ import { RoomClient, type RoomEvent } from './net/room.ts'
 import { initialDirection, simulate } from './physics/index.ts'
 import { Director, openTable } from './render/director.ts'
 import { drawGap, readyGap } from './render/stroke.ts'
-import { pick, type CameraMode } from './render/view.ts'
+import { pick, tableStep, type CameraMode } from './render/view.ts'
 import { canPlaceCue, concede, inspect, newFrame, nominate, placeCue, respond, settle, targets, validateShot } from './rules/index.ts'
 import { AimKeys, controlKey, turnSide } from './ui/aimKeys.ts'
 import { gestures, grabCue, spinPad, tipTravel, wheelPixels } from './ui/gestures.ts'
@@ -806,6 +806,7 @@ function finishEditing(commit: boolean, stance: CameraMode = 'table') {
     aim = initialAim()
   }
   editing = null
+  el('readout').hidden = true
   notify('')
   director.camera(stance, true)
   refresh()
@@ -1010,6 +1011,20 @@ function keyboard(e: KeyboardEvent) {
   if (e.target instanceof HTMLButtonElement && (e.key === 'Enter' || e.key === ' ')) return
   if (e.target instanceof HTMLInputElement && key.startsWith('arrow')) return
   if (key === 'shift') return changeTurning(e)
+  if (editing && key.startsWith('arrow')) {
+    e.preventDefault()
+    const i = editing.selected
+    if (i === null || !editing.balls[i].active) return
+    const step = e.shiftKey ? .25 : 1
+    const dx = Number(key === 'arrowright') - Number(key === 'arrowleft')
+    const dy = Number(key === 'arrowdown') - Number(key === 'arrowup')
+    const next = tableStep(director.view, editing.balls[i], dx, dy, step / 1000)
+    if (!next || !editing.position(i, next)) return flash('readout', 'Blocked', 750)
+    director.hover(null)
+    updatePosition()
+    flash('readout', step + ' mm', 750)
+    return
+  }
   if (e.repeat && !(key.startsWith('arrow') && document.activeElement === el('tip'))) return
   switch (key) {
     case 'escape':

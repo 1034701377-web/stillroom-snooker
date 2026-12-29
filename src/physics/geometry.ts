@@ -52,6 +52,34 @@ rail(A, B, -1, 0, A, corner, middle)
 rail(0, B, -1, 0, A, middle, corner)
 rail(-A, B, 0, -1, 2 * B, corner, corner)
 
+/** A stationary ball needs slate below its centre and clearance around
+ * its equator. The shelf continues past the straight nose between jaws. */
+export function canRest(point: Point, radius: number) {
+  const { x, z } = point
+  const ax = Math.abs(x), az = Math.abs(z)
+  if (ax <= A - radius && az <= B - radius) return true
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return false
+  let supported = ax <= A && az <= B
+  for (const p of POCKETS) {
+    const u = x - p.x, v = z - p.z
+    const distance2 = u * u + v * v
+    if (distance2 < p.r * p.r) return false
+    // Only the table-facing shelf is playable. The rim behind the hole
+    // also has a large radial distance, but belongs to the pocket leather.
+    if (distance2 < (p.r + radius) ** 2 && u * Math.sign(p.x) + v * Math.sign(p.z) < 0) supported = true
+  }
+  if (!supported) return false
+  for (const k of knuckles) {
+    if ((x - k.x) ** 2 + (z - k.z) ** 2 < (radius + k.r) ** 2 - 1e-12) return false
+  }
+  for (const f of flats) {
+    const u = x - f.x, v = z - f.z
+    const along = Math.max(0, Math.min(f.length, u * f.nz - v * f.nx))
+    if ((u - along * f.nz) ** 2 + (v + along * f.nx) ** 2 < radius ** 2 - 1e-12) return false
+  }
+  return true
+}
+
 /** The smaller quadratic root, written this way to avoid cancellation on
  * thin cuts and nearly touching surfaces. */
 export function timeOfContact(c: number, b: number, a: number, limit: number) {

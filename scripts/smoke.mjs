@@ -472,6 +472,19 @@ async function checkFree(p) {
   await drag(p, black.x, black.y, 51, 22)
   await settleView(p)
   near((await project(p, 21)).x, black.x + 51, 2)
+  const beforeStep = (await picture(p)).balls[21]
+  const pixel = await project(p, 21)
+  const shiftBall = async (key, from, mm) => {
+    await p.keyboard.press(key)
+    await settleView(p)
+    const b = (await picture(p)).balls[21]
+    near(Math.hypot(b.x - from.x, b.z - from.z) * 1000, mm, .0001)
+    return b
+  }
+  const step = await shiftBall('ArrowRight', beforeStep, 1)
+  assert.ok((await project(p, 21)).x > pixel.x)
+  await shiftBall('Shift+ArrowUp', step, .25)
+  assert.ok((await project(p, 21)).y < pixel.y)
   await press(p, 'remove')
   await settleView(p)
   assert.equal((await picture(p)).balls[21].active, false)

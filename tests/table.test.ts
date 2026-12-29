@@ -34,6 +34,27 @@ test('editing rejects collisions, jaws, outside points and removing the white', 
   assert.equal(arrange(next, 21, null)[21].active, false)
 })
 
+test('the editor accepts real hangers but excludes the slate cut, curved jaws and back leather', () => {
+  const balls = layout('empty')
+  for (const sz of [-1, 1]) {
+    const edge = HALF_WIDTH - .016
+    assert.ok(legalPoint(balls, 1, { x: 0, z: sz * (edge - .0001) }))
+    assert.ok(!legalPoint(balls, 1, { x: 0, z: sz * (edge + .0001) }))
+    assert.ok(!legalPoint(balls, 1, { x: .061, z: sz * (HALF_WIDTH - .005) }))
+    assert.ok(!legalPoint(balls, 1, { x: 0, z: sz * (HALF_WIDTH + .112) }))
+    for (const sx of [-1, 1]) {
+      assert.ok(legalPoint(balls, 1, { x: sx * (HALF_LENGTH - .022), z: sz * (HALF_WIDTH - .022) }))
+      assert.ok(!legalPoint(balls, 1, { x: sx * (HALF_LENGTH - .020), z: sz * (HALF_WIDTH - .020) }))
+      // This resting point from a rail shot is fractionally past the
+      // straight cushion in X, but still clear of the rounded facing.
+      const hanger = { x: sx * (HALF_LENGTH + .00016), z: sz * (HALF_WIDTH - .04866) }
+      const laid = arrange(balls, 1, hanger)
+      assert.ok(laid[1].active)
+      assert.ok(!legalPoint(laid, 2, { x: hanger.x - sx * .001, z: hanger.z }))
+    }
+  }
+})
+
 test('the rack adds consecutive reds and moves a single colour without mutating the original layout', () => {
   const original = layout('empty')
   const draft = new LayoutEditor(original)

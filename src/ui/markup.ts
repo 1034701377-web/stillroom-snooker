@@ -148,6 +148,7 @@ export function controls(threeD: boolean) {
       row(mouse('click'), 'Click or drag on the cloth to line up.')}
     ${row('<kbd>P</kbd>', 'Move the white in the D. Click to place, Esc to cancel.')}
     ${row('<kbd>G</kbd> / <kbd>M</kbd>', 'Guide / sound')}
+    ${row('Edit', 'Arrow keys move the selected ball 1 mm. Hold Shift for 0.25 mm.')}
     ${row('<kbd>Backspace</kbd>', 'Retry a shot where allowed. Shift + R also works.')}
   </dl></section>
   <section><h3>While aiming</h3><dl>

@@ -56,6 +56,18 @@ export interface View {
   point(x: number, y: number, height?: number): Point | null
 }
 
+/** One measured step on the cloth in a screen direction, even after
+ * orbiting the table. Project on the plane of the ball centres. */
+export function tableStep(view: View, from: Point, dx: number, dy: number, distance: number) {
+  const pixel = view.project(from, RADIUS)
+  const end = view.point(pixel.x + dx, pixel.y + dy, RADIUS)
+  if (!end) return null
+  const x = end.x - from.x, z = end.z - from.z
+  const length = Math.hypot(x, z)
+  if (!(length > 0)) return null
+  return { x: from.x + distance * x / length, z: from.z + distance * z / length }
+}
+
 export function pick(view: View, balls: readonly Ball[], x: number, y: number, slop: number) {
   let best = Infinity
   let result: Ball | null = null

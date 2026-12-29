@@ -1,4 +1,5 @@
-import { HALF_LENGTH, HALF_WIDTH, POCKETS, RADIUS, rack } from './table.ts'
+import { canRest } from '../physics/geometry.ts'
+import { RADIUS, rack } from './table.ts'
 import type { Ball, Point, Simulation } from './types.ts'
 
 export type Layout = 'line-up' | 'rack' | 'straight' | 'empty'
@@ -22,8 +23,7 @@ export function layout(kind: Layout): Ball[] {
 
 /** Dragging and tapping share the same limits, including at the pocket lips. */
 export function legalPoint(balls: Ball[], i: number, p: Point): boolean {
-  return Math.abs(p.x) <= HALF_LENGTH - RADIUS && Math.abs(p.z) <= HALF_WIDTH - RADIUS
-    && !POCKETS.some(q => Math.hypot(p.x - q.x, p.z - q.z) < q.r + .006)
+  return canRest(p, RADIUS)
     && !balls.some(b => b.i !== i && b.active && Math.hypot(b.x - p.x, b.z - p.z) < RADIUS + b.r - 1e-8)
 }
 
