@@ -133,6 +133,57 @@ test('neither an existing fall nor a slow catch in the net gains kinetic energy'
   }
 })
 
+test('a ball can catch the back leather after clearing the jaw, before reaching the net', () => {
+  for (const [i, p] of POCKETS.entries()) {
+    for (const speed of [.1, 1.6]) {
+      const b = inside(i, p.r - R - .008, 0), sim = emptySimulation()
+      b.y = .0039
+      b.vy = -1
+      b.vx = speed * p.nx
+      b.vz = speed * p.nz
+      for (let n = 0; n < 20; n++) {
+        const before = energy(b)
+        bed(b, n * .003, sim, .003)
+        assert.equal(b.active, false)
+        assert.ok(energy(b) <= before + 1e-12)
+        assert.ok(Math.hypot(b.x - p.x, b.z - p.z) + R <= p.r + 1e-12)
+        b.x += b.vx * .003
+        b.z += b.vz * .003
+        b.y += b.vy * .003
+      }
+      assert.deepEqual(sim.potted, [0])
+      assert.deepEqual(sim.events.map(e => e.kind), speed > 1 ? ['pot', 'leather'] : ['pot'])
+      if (speed > 1) {
+        assert.equal(sim.events[1].pocket, i)
+        assert.equal(sim.events[1].t, .006)
+        assert.ok(Math.abs(sim.events[1].speed - speed) < 1e-9)
+      }
+    }
+  }
+})
+
+test('the well contains a sideways drop under both ends of the slate chord', () => {
+  for (const [i, p] of POCKETS.entries()) for (const sign of [-1, 1]) {
+    const b = inside(i, R - p.shelf + .0002, 0), sim = emptySimulation()
+    b.y = .0038
+    b.vy = -.5
+    b.vx = -3 * sign * p.nz - .2 * p.nx
+    b.vz = 3 * sign * p.nx - .2 * p.nz
+    for (let n = 0; n < 22; n++) {
+      const before = energy(b)
+      bed(b, n / 240, sim)
+      const x = b.x - p.x, z = b.z - p.z
+      assert.ok(energy(b) <= before + 1e-12)
+      assert.ok(Math.hypot(x, z) + R <= p.r + 1e-12)
+      assert.ok(x * p.nx + z * p.nz + p.shelf >= R - 1e-12)
+      b.x += b.vx / 240
+      b.z += b.vz / 240
+      b.y += b.vy / 240
+    }
+    assert.deepEqual(sim.potted, [0])
+  }
+})
+
 test('a jaw crossed in the same step as the drop only counts before capture', () => {
   for (const i of [1, 4]) for (const sign of [-1, 1]) {
     const b = inside(i, 0, sign * .033)

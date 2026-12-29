@@ -31,12 +31,6 @@ function leave(b: Body, t: number, sim: Simulation, pocket: number) {
   if (pocket >= 0) {
     sim.events.push({ t, kind: 'pot', i: b.i, speed, pocket })
     sim.potted.push(b.i)
-    // Below the slate the pocket net takes out the horizontal momentum.
-    const x = POCKETS[pocket].x - b.x, z = POCKETS[pocket].z - b.z
-    const distance = Math.hypot(x, z)
-    const drift = distance ? Math.min(5, Math.hypot(b.vx, b.vz) / distance) : 0
-    b.vx = x * drift
-    b.vz = z * drift
   } else {
     sim.events.push({ t, kind: 'off', i: b.i, speed })
     sim.outOfBounds.push(b.i)
@@ -45,21 +39,25 @@ function leave(b: Body, t: number, sim: Simulation, pocket: number) {
 }
 
 // Beyond the ends of the rubber, two short sides meet a semicircle.
-// Return the incident speed for sound, or undefined if the lining is clear.
 // A sliding contact with zero incidence still supports the ball.
-function lining(b: Body, i: number, x: number, z: number, d: number, back: number) {
-  const p = POCKETS[i], radius = p.r - b.r
-  if (d <= radius || back < leatherStart(i, b.r)) return
-  const side = Math.min(0, back)
+function touchLining(b: Body, t: number, sim: Simulation, x: number, z: number, d: number, back: number) {
+  const i = b.pocket, p = POCKETS[i], radius = p.r - b.r
+  if (d <= radius) return false
+  const leather = back >= leatherStart(i, b.r)
+  if (!leather && b.active) return false
+  // Below the jaws the well follows the whole slate cut, including
+  // the arc in front of the diameter.
+  const side = b.active ? Math.min(0, back) : 0
   const dx = x - side * p.nx, dz = z - side * p.nz
-  const distance = back < 0 ? Math.hypot(dx, dz) : d
+  const distance = side < 0 ? Math.hypot(dx, dz) : d
   const overlap = distance - radius
-  if (overlap <= 0) return
+  if (overlap <= 0) return false
   const nx = dx / distance, nz = dz / distance
   const speed = b.vx * nx + b.vz * nz
-  if (speed <= 0) return
+  if (b.active && speed <= 0) return false
   b.x -= nx * overlap
   b.z -= nz * overlap
+  if (speed <= 0) return true
   // A straight flight conserves angular momentum about the pocket.
   // h is the tangential speed at the arc. The outgoing line meets
   // the short side first if its side intersection is in front of
@@ -67,7 +65,7 @@ function lining(b: Body, i: number, x: number, z: number, d: number, back: numbe
   const h = (x * b.vz - z * b.vx) / radius
   const forward = b.vx * p.nx + b.vz * p.nz
   const across = b.vz * p.nx - b.vx * p.nz
-  const impact = forward + Math.sign(across) * h <= 0
+  const impact = b.active && forward + Math.sign(across) * h <= 0
     ? Math.abs(across)
     : Math.sqrt(Math.max(0, b.vx * b.vx + b.vz * b.vz - h * h))
   // The full reaction limits shear. Only incidence can bounce or
@@ -81,7 +79,35 @@ function lining(b: Body, i: number, x: number, z: number, d: number, back: numbe
   // kinetic energy lost here, even if the ball is already falling.
   const loss = speed * speed - rebound * rebound + shear * (2 * along - shear)
   b.vy = Math.max(b.vy - .36 * speed, -Math.sqrt(b.vy * b.vy + loss))
-  return impact
+  if (impact > .06 && leather && b.y > -b.r)
+    sim.events.push({ t, kind: 'leather', i: b.i, speed: impact, pocket: i })
+  return true
+}
+
+// Clearing the cushion and reaching the net are separate. The leather
+// extends about one radius below the bed. A committed pot can still hit
+// that wall, but can never rejoin play or strike a live ball.
+function descend(b: Body, t: number, sim: Simulation) {
+  const p = POCKETS[b.pocket]
+  // Clamp against the front chord first. A later radial correction
+  // towards the centre cannot put the ball back through the chord.
+  const back = (b.x - p.x) * p.nx + (b.z - p.z) * p.nz
+  const overlap = b.r - p.shelf - back
+  if (overlap > 0) {
+    b.x += overlap * p.nx
+    b.z += overlap * p.nz
+    const speed = Math.min(0, b.vx * p.nx + b.vz * p.nz)
+    b.vx -= speed * p.nx
+    b.vz -= speed * p.nz
+  }
+  const dx = b.x - p.x, dz = b.z - p.z
+  touchLining(b, t, sim, dx, dz, Math.hypot(dx, dz), Math.max(back, b.r - p.shelf))
+  if (b.y > -b.r) return
+  // The net gathers the ball towards its centre without adding energy.
+  const x = b.x - p.x, z = b.z - p.z, distance = Math.hypot(x, z)
+  const drift = distance ? Math.min(5, Math.hypot(b.vx, b.vz) / distance) : 0
+  b.vx = -x * drift
+  b.vz = -z * drift
 }
 
 /** Contact with a pocket is first a loss of support. The ball can still
@@ -100,14 +126,11 @@ function overPocket(b: Body, i: number, t: number, sim: Simulation) {
   b.pocket = i
   if (b.y < potHeight) {
     leave(b, t, sim, i)
+    descend(b, t, sim)
     return true
   }
 
-  const impact = lining(b, i, x, z, d, back)
-  if (impact !== undefined) {
-    if (impact > .06) sim.events.push({ t, kind: 'leather', i: b.i, speed: impact, pocket: i })
-    return true
-  }
+  if (touchLining(b, t, sim, x, z, d, back)) return true
 
   // Cross-section through the cloth edge: the centre rolls along an arc
   // of radius R about the lip until gravity separates ball and slate.
@@ -135,7 +158,10 @@ function overPocket(b: Body, i: number, t: number, sim: Simulation) {
 }
 
 export function bed(b: Body, t: number, sim: Simulation, dt = 1 / 240) {
-  if (!b.active) return
+  if (!b.active) {
+    if (b.pocket >= 0) descend(b, t, sim)
+    return
+  }
   if (b.sy && b.y === b.r && !b.vy && b.pocket < 0) dampSide(b, dt)
   const ax = Math.abs(b.x), az = Math.abs(b.z)
   let onSlate = ax <= A && az <= B
