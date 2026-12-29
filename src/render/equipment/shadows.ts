@@ -1,25 +1,16 @@
 import * as THREE from 'three'
 import { diffuserY, sampleLamp } from './light.ts'
-import { HALF_LENGTH, HALF_WIDTH, POCKETS, type Pocket } from '../../game/table.ts'
-
-function overHole(p: Pocket) {
-  return `{
-    vec2 offset = a - vec2(${p.x.toFixed(7)}, ${p.z.toFixed(7)});
-    if (dot(offset, offset) < ${p.r ** 2} &&
-        dot(offset, vec2(${p.nx.toFixed(8)}, ${p.nz.toFixed(8)})) > -${p.shelf}) discard;
-  }`
-}
+import { HALF_LENGTH, HALF_WIDTH } from '../../game/table.ts'
+import { aperture } from './aperture.ts'
 
 // Keep transparent shadows on the cloth when a ball runs into a pocket.
 const bed = /* glsl */ `
   varying vec2 cloth;
+  ${aperture}
   void clipToBed() {
     vec2 a = abs(cloth);
     if (a.x > ${HALF_LENGTH} || a.y > ${HALF_WIDTH}) discard;
-    if (a.y > ${HALF_WIDTH - 0.06}) {
-      ${overHole(POCKETS[5])}
-      ${overHole(POCKETS[4])}
-    }
+    if (a.y > ${HALF_WIDTH - 0.06} && pocketDepth(a) > 0.) discard;
   }
 `
 

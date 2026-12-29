@@ -83,6 +83,11 @@ export function finish(surface: 'walnut' | 'leather' | 'wool', grain: Texture) {
             rgb += vec3(.077, .051, .031) * stitch;
           #endif
           rgb *= light * (.82 + .18 * pool);
+          #ifdef LEATHER
+            // Soft return off the cloth at the seam with the lower binding.
+            rgb += vec3(.0052,.0037,.0032) * (1. - smoothstep(0., .023, world.y))
+              * (1. - smoothstep(.1, .36, light));
+          #endif
         #endif
         gl_FragColor = vec4(rgb, 1.);
         #include <tonemapping_fragment>
@@ -110,9 +115,9 @@ export function pocketLining() {
         vec2 cord = clamp((vec2(.064) - dist) / edge + .5, vec2(0.), vec2(1.));
         cord = mix(cord, vec2(.128), smoothstep(vec2(.48), vec2(.99), edge));
         float weave = max(cord.x, cord.y) + .26 * min(cord.x, cord.y);
-        float light = (1. - smoothstep(.022, .118, bag.y)) * smoothstep(.014, .025, bag.y);
-        vec3 rgb = vec3(.003,.0024,.0021) * (1. - smoothstep(.012,.055,bag.y));
-        rgb += vec3(.035,.027,.018) * light * weave;
+        float light = (1. - smoothstep(.025, .104, bag.y)) * smoothstep(.017, .035, bag.y);
+        vec3 rgb = vec3(.0055, .004, .0031) * (1. - smoothstep(0., .055, bag.y));
+        rgb += vec3(.022,.016,.011) * light * weave;
         gl_FragColor = vec4(rgb, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

@@ -2,10 +2,12 @@ import * as THREE from 'three'
 import { HALF_LENGTH, HALF_WIDTH } from '../../game/table.ts'
 import { height } from '../room/paint.ts'
 import { diffuserY, sampleLamp } from './light.ts'
+import { aperture } from './aperture.ts'
 
 // The PMREM is captured at the bed origin. Project walls back to that
 // probe and resolve the nearer lamp, cloth and balls in world space.
 const room = /* glsl */ `
+  ${aperture}
   // Integral of a compact, smooth filter over a strip. The two edges
   // overlap continuously when its entire image fits in one pixel.
   float strip(float x, float radius, float blur) {
@@ -136,6 +138,13 @@ const room = /* glsl */ `
     float shadow = (1. - smoothstep(.26, 1.92, length(bed - ball.xz) / ball.w))
                  * saturate(2. - ball.y / ball.w);
     vec3 baize = vec3(.036, .158, .044) * (.16 + .89 * pool) * (1. - .62 * shadow);
+    // A mirror ray near a jaw sees the shaded edge or the binding.
+    // Below the bed it cannot see the top face of the cloth at all.
+    if (abs(bed.y) > ${HALF_WIDTH - .09} && fabric > 0.) {
+      float edge = min(border.y, -pocketDepth(bed));
+      baize *= .055 + .945 * smoothstep(-.022, .088, edge);
+    }
+    if (p.y < 0.) return vec3(.007, .005, .004);
     if (fabric >= 1.) return baize;
 
     vec3 ambience = vec3(.04, .035, .03);
@@ -234,6 +243,34 @@ const gloss = /* glsl */ `
 
   float height = max(p.y / ball.w, 0.);
   float contact = .135 + .865 * height / (height + .067);
+  float glass = 1.;
+  if (ball.y < ball.w) {
+    // The incoming light and the mirror ray must both clear the slate.
+    // Use the centre of the diffuser with a widening penumbra for the
+    // pigment, but resolve the exact reflected direction for the gloss.
+    float fall = 1. - smoothstep(0., ball.w, ball.y);
+    float depth = max(0., -p.y);
+    vec3 central = lampDirections[1];
+    float edge = pocketDepth(p.xz + central.xz * (depth / central.y));
+    float blur = .007 + .62 * depth;
+    float open = smoothstep(-blur, blur, edge);
+    float well = smoothstep(-.098, .008, ball.y);
+    float lit = (.16 + .84 * open) * (.10 + .84 * smoothstep(-.028, .033, p.y));
+    contact = mix(contact, well * lit, fall);
+    float exitDepth = pocketDepth(p.xz + ray.xz * (depth / max(.15, ray.y)));
+    float clear = smoothstep(-.006, .005, exitDepth);
+    glass = mix(1., clear * well, smoothstep(0., .011, depth));
+  }
+  // At the jaws a low reflection sees the dark lining. The upper
+  // hemisphere still picks up the wall lights and the opening above.
+  if (abs(ball.z) > ${HALF_WIDTH - .15}) {
+    float hood = smoothstep(-.098, .018, pocketDepth(ball.xz));
+    float low = 1. - smoothstep(.016, .071, p.y);
+    float behind = smoothstep(-.065, .018, pocketDepth(p.xz));
+    float screened = hood * (1. - smoothstep(.041, .113, p.y + .089 * ray.y));
+    reflection = mix(reflection, vec3(.009,.006,.004), .86 * screened);
+    contact *= 1. - .53 * behind * low;
+  }
   float ao = contact * (1. - .83 * min(blocked, 1.));
   float rim = 1. - max(mu, sqrt(.43 * fp.pixel));
   float fresnel = .044 + .956 * pow(saturate(rim), 5.);
@@ -253,7 +290,7 @@ const gloss = /* glsl */ `
   if (peak > 1.) body *= (2.64 - 1.64 * exp((1. - peak) / 1.64)) / peak;
   vec3 surface = body * (1. - fresnel) * ao
                + fresnel * mix(reflection, neighbour, coverage) * contact;
-  float visible = contact * (1. - coverage);
+  float visible = contact * (1. - coverage) * glass;
   // Crossfade from resolved glass to its area over roughly 22 to 9 px of radius.
   float distant = smoothstep(.046, .116, fp.pixel);
   vec3 outgoingLight = surface;

@@ -5,7 +5,7 @@ import {
 import type { Group } from 'three'
 import { BAULK, D_RADIUS, HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, pocketArc, pocketDepth, SPOTS } from '../../game/table.ts'
 import { offset, radial } from './stock.ts'
-import type { Profile, Stock, wool } from './stock.ts'
+import type { Profile, Stock, Vertex, wool } from './stock.ts'
 
 export const clothColor = new Color().setRGB(.018, .077, .023, LinearSRGBColorSpace)
 export const keyHeight = 2.72
@@ -117,15 +117,22 @@ export function bed(group: Group, materials: Stock, nap: ReturnType<typeof wool>
     const { start, end } = pocketArc(p)
     const rim = Array.from({ length: count }, (_, i) => radial(start + (end - start) * i / (count - 1)))
     const opening = rim.map(n => new Vector2(p.x + n.x * p.r, p.z + n.z * p.r))
-    const lip: Profile = [[-.005, -.012, .08], [-.004, -.005, .19], [-.002, -.001, .38], [0, 0, .53]]
+    // Cloth turns down over the front chord. The rounded wall behind
+    // it is a dark binding continuous with the pocket leather.
+    const lip: Profile = [[-.005, -.012, .045], [-.004, -.005, .08], [-.002, -.001, .16], [0, 0, .24]]
     const well: Profile = [[-p.r, -.16, .08], [-.016, -.15, .11], [-.005, -.09, .23], [-.005, -.012, .51]]
-    for (const [profile, surface] of [[lip, materials.cloth], [well, materials.lining]] as const) {
-      surface.grid(count, profile.length - 1, (i, j) => {
-        const [d, y, light] = profile[j]
-        const q = offset(p, rim[i % count], p.r + d)
-        return [q.x, y, q.z, i / count, y * 5, light]
-      })
+    const arc = (end - start) * p.r
+    const perimeter = arc + 2 * Math.sqrt(p.r ** 2 - p.shelf ** 2)
+    function section(i: number, [d, y, light]: Profile[number]): Vertex {
+      const q = offset(p, rim[i % count], p.r + d)
+      // Reserve the chord's share of the circumference. A single
+      // straight edge should carry as many cords per metre as the arc.
+      const u = i === count ? 1 : i / (count - 1) * arc / perimeter
+      return [q.x, y, q.z, u, y * 5, light]
     }
+    materials.cloth.grid(1, lip.length - 1, (i, j) => section(i + count - 1, lip[j]))
+    materials.lining.grid(count - 1, lip.length - 1, (i, j) => section(i, lip[j]))
+    materials.lining.grid(count, well.length - 1, (i, j) => section(i, well[j]))
     return opening
   })
   // Triangulate each pocket locally. Slivers running between opposing jaws
