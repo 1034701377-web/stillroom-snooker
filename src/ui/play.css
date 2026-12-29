@@ -12,22 +12,26 @@
 #scores, #rule-banner, #turn, #foul, #spectator, #notice, #placement, #announcement, #readout, #shortcuts {
   pointer-events: none;
 }
-#scores { position: absolute; inset: var(--top) var(--right) auto var(--left); text-transform: uppercase; font-size: 22px; font-weight: 600 }
-.player, .middle, .solo-title { position: absolute; display: flex; align-items: center; height: 46px; gap: 16px;
-  background: var(--pc-slab); border-radius: 2px; max-width: 38vw }
-.player.left { left: 0; padding-left: 18px }
-.player.right { right: 0; flex-direction: row-reverse; padding-right: 18px }
-.name { color: var(--pc-text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: .065em }
-.break { white-space: nowrap; color: var(--pc-soft); font-size: 16px }
-.score { display: grid; place-content: center; background: var(--pc-velvet-hover); font-size: 30px; font-weight: 700;
-  min-width: 58px; height: 100%; border-radius: 2px }
+#scores { position: absolute; inset: var(--top) var(--right) auto var(--left); text-transform: uppercase;
+  font-size: clamp(20px, 1.48vw, 29px); font-weight: 600 }
+.player, .middle, .solo-title { position: absolute; display: flex; align-items: center;
+  height: clamp(41px, 3.3vw, 54px); gap: clamp(10px, 1.1vw, 20px);
+  background: var(--pc-slab); border-radius: 2px; max-width: calc(50% - 6px) }
+#scores:has(.middle) .player { max-width: calc(50% - clamp(100px, 6.75vw, 132px)) }
+.player.left { left: 0; padding-left: clamp(12px, 1.25vw, 22px) }
+.player.right { right: 0; flex-direction: row-reverse; padding-right: clamp(12px, 1.25vw, 22px) }
+.name { color: #f0ece5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: .055em }
+.break { white-space: nowrap; color: #c0bbb3; font-size: .75em; letter-spacing: .045em }
+#ball-on { display: flex; align-items: center; font-size: 0 }
+.score { display: grid; place-content: center; background: #fff1e61c; font-size: 1.36em; font-weight: 700;
+  min-width: 2em; height: 100%; border-radius: 2px; letter-spacing: .01em }
 .active .score { background: var(--pc-amber); color: var(--pc-on-key) }
-.middle { left: 50%; translate: -50%; padding: 0 16px; gap: 10px }
+.middle { left: 50%; translate: -50%; padding: 0 14px; gap: 9px }
 .middle small { color: var(--pc-soft); font-size: .78em }
 .middle time { min-width: 36px; text-align: center }
 .middle small ~ time { padding-left: 12px; border-left: 1px solid var(--pc-line) }
 .urgent { color: var(--pc-amber) }
-.solo-title { padding-inline: 18px }
+.solo-title { padding-inline: 16px }
 #pause, #instant-replay, #skip, #chat, #editor, #desk, #more, .actions, #spin-panel, #stances, #dock {
   position: absolute; background: var(--pc-slab); border-radius: 3px;
 }
@@ -37,11 +41,12 @@
 #game[data-solo] .player { max-width: calc(100vw - var(--left) - var(--right) - 2 * var(--target) - 16px) }
 #pause:hover, #instant-replay:hover, #skip:hover { background: var(--pc-slab-solid); color: var(--pc-amber) }
 #skip { bottom: var(--bottom); right: var(--right) }
+.player .ball { width: clamp(17px, 1.29vw, 23px); height: clamp(17px, 1.29vw, 23px) }
 .ball, #cue-dot, #tip {
   display: inline-block; position: relative; vertical-align: middle; border-radius: 50%;
   width: 22px; height: 22px; --paint: #f4edda;
-  background: radial-gradient(ellipse 26% 13% at 39% 21%, #fff9, transparent),
-    radial-gradient(circle at 44% 34%, transparent 24%, #0002 50%, #0009 76%, #fff3 94%), var(--paint);
+  background: radial-gradient(ellipse 27% 12% at 43% 22%, #fffeeec9 14%, #fff7 38%, transparent 75%),
+    radial-gradient(circle at 46% 32%, transparent 18%, #0002 41%, #0009 72%, #fff3 98%), var(--paint);
   box-shadow: inset 0 -2px 3px #0004, 0 2px 4px #0009;
 }
 .ball[data-n="1"] { --paint: #c90719 }
@@ -76,28 +81,39 @@
 #announcement, .award { padding: 6px 38px; color: var(--pc-amber); border-block: 2px solid var(--pc-amber-rim);
   text-transform: uppercase; font-size: 32px; font-weight: 700; letter-spacing: .1em }
 .award { margin-bottom: 12px; font-size: 22px; padding-inline: 0 }
-#shortcuts { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap;
-  gap: 6px 16px; position: absolute; bottom: calc(var(--bottom) + 3px); right: var(--right);
-  color: var(--pc-text-strong); font-size: 16px; font-weight: 600; letter-spacing: .05em;
-  text-transform: uppercase; text-shadow: 0 1px 3px black, 0 0 6px #000a }
-#shortcuts span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap }
-#game[data-stance="cue"] #shortcuts { max-width: 47vw }
-#shortcuts .mouse { width: 29px; height: 29px; margin-inline: -3px; filter: drop-shadow(0 1px 2px #000a) }
+#shortcuts { display: flex; align-items: center; justify-content: flex-end;
+  gap: 6px clamp(10px, 1.15vw, 22px); position: absolute; bottom: var(--bottom); right: var(--right);
+  height: var(--target); color: #e9e4dc; font-size: clamp(13px, 1.07vw, 19px); font-weight: 600; letter-spacing: .06em;
+  text-transform: uppercase; text-shadow: 0 1px 3px #000b; transition: opacity .2s }
+#shortcuts span { display: inline-flex; align-items: center; gap: .36em; white-space: nowrap }
+#shortcuts .mouse { width: 1.85em; height: 1.85em; margin-inline: -.24em; filter: drop-shadow(0 1px 2px #000a) }
+#shortcuts kbd { padding-inline: .33em; height: 1.32em; min-width: 1.32em; line-height: 1.15;
+  background: #f4eee3db; border-radius: 2px; box-shadow: 0 1px 3px #0007 }
+#shortcuts kbd + svg { margin-left: -.1em }
+#game:has(#readout:not([hidden])) #shortcuts { opacity: .7 }
+
 kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding-inline: 6px;
   font: inherit; font-weight: 700; line-height: 1; color: var(--pc-on-key); text-shadow: none; letter-spacing: .03em;
   background: var(--pc-key); border-radius: 4px; box-shadow: inset 0 1px #fffc, 0 2px #9b988e, 0 3px 4px #0009 }
-#first-help { position: absolute; top: calc(var(--top) + 62px); left: var(--left); width: 300px;
-  padding: 18px; border-radius: 5px; box-shadow: var(--shadow); background: var(--pc-slab-solid); text-align: center;
+#first-help { position: absolute; top: calc(var(--top) + 55px); left: var(--left); width: 217px;
+  padding: 12px 16px; border-radius: 3px; box-shadow: var(--shadow); background: var(--pc-slab);
   pointer-events: none; animation: appear .18s ease-out }
 #first-help button { pointer-events: auto }
 #readout { left: auto; right: var(--right); translate: none; bottom: calc(var(--bottom) + 60px);
   font-size: 16px; padding: 3px 9px; animation: dissolve .85s ease forwards }
 @keyframes dissolve { 0%, 82% { opacity: .88 } 100% { opacity: 0 } }
-#table-tools { position: absolute; bottom: var(--rail); left: var(--left); display: grid; justify-items: start; gap: 5px; z-index: 2 }
-#desk, #more, .actions { position: static }
+#table-tools { position: absolute; bottom: var(--rail); left: var(--left); display: grid; justify-items: start; gap: 5px; z-index: 2;
+  pointer-events: none }
+#desk, #more, .actions { position: static; pointer-events: auto }
 #desk, #more, #editor, #chat, #spin-panel { box-shadow: var(--shadow); padding: 12px }
 #desk { max-width: min(460px, 92vw); border-top: 2px solid var(--pc-amber) }
 #desk:has(.foul) { border-color: var(--pc-foul) }
+#desk:has(.cause) { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px }
+#desk:has(.cause) .cap { margin: 0 }
+#desk .cause { font-size: 16px; color: #d6cdc2; line-height: 1.14; letter-spacing: .025em }
+#desk .cause:empty { display: none }
+#desk .cause + .acts { width: 100% }
+#desk p { margin: 5px 0 9px }
 .cap { margin-bottom: 9px; font-weight: 600; font-size: 20px }
 .foul { color: var(--pc-danger) }
 .required { color: var(--pc-amber) }
@@ -106,7 +122,15 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 .acts, .actions { display: flex; gap: 4px; flex-wrap: wrap }
 .acts button { flex: 1; padding: 0 10px; white-space: nowrap }
 .acts button:has(.ball) { padding: 0 }
-.actions button { padding-inline: 12px }
+.actions button { padding-inline: 12px; font-size: clamp(16px, 1.13vw, 21px); gap: 7px; background: transparent }
+.actions button:hover { background: var(--pc-velvet-hover) }
+.actions button + button { border-left: 1px solid var(--pc-line-soft) }
+.actions button[data-do="more"] svg { stroke-width: 3.6 }
+.actions button[data-do="more"] { padding-inline: 0 }
+.actions button[data-do="nominate"] i { display: none; width: 19px; height: 19px }
+.actions { gap: 0 }
+.actions svg { width: 18px; height: 18px; stroke-width: 1.85 }
+.actions button:disabled { color: #ada79f; opacity: .6 }
 #chat { right: var(--right); top: calc(var(--top) + 98px); max-height: calc(100dvh - var(--top) - 110px); overflow-y: auto }
 #editor { display: flex; padding: 5px; text-align: center; left: 50%; bottom: var(--bottom);
   translate: -50% 0; width: max-content; gap: 6px; max-width: calc(100vw - var(--left) - var(--right)) }
@@ -131,17 +155,14 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
   background: #a31515; box-shadow: 0 0 0 1px #fff8 }
 #tip::before { content: ''; position: absolute; inset: 7%; border-radius: 50%; border: 1px solid #1115;
   background: linear-gradient(#1114,#1114) center/1px 100% no-repeat, linear-gradient(#1114,#1114) center/100% 1px no-repeat }
-@media (pointer: fine) and (min-width: 651px) and (max-width: 1420px) {
-  #game[data-stance="cue"] #shortcuts { display: grid; grid-template-columns: repeat(3, max-content); column-gap: 14px }
-}
-@media (pointer: fine) and (min-width: 651px) and (max-width: 940px) {
-  #game[data-stance="cue"] #shortcuts { grid-template-columns: repeat(2, max-content) }
+@media (pointer: fine) and (min-width: 651px) and (max-width: 900px) {
+  #game[data-stance="cue"] #shortcuts { display: grid; grid-template-columns: repeat(3, max-content); gap: 2px 12px; height: auto }
 }
 @media (pointer: fine) and (min-width: 1250px) {
   #placement { bottom: var(--bottom) }
 }
 @media (pointer: fine) and (min-width: 950px) and (max-width: 1249px) {
-  #placement { bottom: var(--bottom); left: 39%; font-size: 15px; padding-inline: 9px }
+  #placement { bottom: var(--bottom); left: 46%; font-size: 15px; padding-inline: 9px }
   #game:has(#placement:not([hidden])) #shortcuts { max-width: 37vw; flex-wrap: wrap; justify-content: flex-end; gap: 4px }
 }
 @media (max-width: 950px) {
@@ -149,12 +170,14 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
   .player { gap: 8px }
 }
 @media (max-width: 650px) {
-  .player { max-width: 48%; gap: 5px; height: 40px; font-size: 17px }
+  #pause, #instant-replay { top: calc(var(--top) + 44px) }
+  .player, #scores:has(.middle) .player { max-width: calc(50% - 4px); gap: 5px; height: 40px; font-size: 17px }
   .player.left { padding-left: 6px }
   .player.right { padding-right: 6px }
   .score { min-width: 33px; font-size: 22px }
   .break { font-size: 12px }
-  .middle { top: 44px; height: 32px; font-size: 18px }
+  .middle { top: 44px; height: 32px; font-size: 18px; padding-inline: 10px; gap: 7px }
+  #game:has(#instant-replay:not([hidden])) .middle { left: min(50%, calc(100% - 2 * var(--target) - 86px)) }
   #rule-banner { top: calc(var(--top) + 80px); font-size: 16px; padding: 4px }
   .player .ball { width: 16px; height: 16px }
   #placement, #turn, #spectator, #foul { font-size: 16px; padding: 6px 10px }
@@ -178,6 +201,11 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 }
 @media (pointer: coarse), (any-pointer: coarse) and (max-width: 900px) {
   #shortcuts, #game[data-stance="cue"] #shortcuts, #readout, #placement span:first-of-type { display: none }
+  #game[data-decision] :is(#dock, #placement) { display: none }
+  #game[data-decision] #desk { gap: 6px 9px; padding: 7px }
+  #game[data-decision] .cap { font-size: 17px }
+  #game[data-decision] .cause { font-size: 15px }
+  #game[data-decision] .acts button { padding-inline: 8px }
   #placement span:last-child { display: inline }
   #game:has(#spin-panel:not([hidden])) :is(#placement, #stances) { visibility: hidden }
   #game:not([data-waiting]) { --rail: calc(var(--bottom) + 65px) }
@@ -205,11 +233,30 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
   #stances { left: auto; right: var(--right); bottom: var(--rail) }
   #table-tools { bottom: var(--rail) }
   #desk { max-width: calc(100vw - 2 * var(--left)); margin-bottom: 4px }
+  #game[data-decision] { --rail: var(--bottom) }
+  #game[data-decision] #desk { margin-bottom: 0; max-width: calc(100vw - var(--left) - var(--right)) }
   .actions button, #stances button { font-size: 15px; padding-inline: 6px }
+  .actions button span { display: none }
+  .actions button[data-do="nominate"] i { display: block }
+  .actions svg { width: 20px; height: 20px }
   #placement, #spectator, #turn, #foul { bottom: calc(var(--rail) + 58px) }
   #game:has(#desk:not([hidden])) #foul { bottom: calc(var(--rail) + 222px); left: 50%; max-width: 89vw }
 }
 
-@media (pointer: coarse) and (min-width: 681px) and (max-height: 520px) {
-  #placement { left: 34%; bottom: calc(var(--bottom) + 7px); font-size: 15px; padding: 5px 8px }
+@media (pointer: coarse) and (min-width: 681px), (any-pointer: coarse) and (min-width: 681px) and (max-width: 900px) {
+  #game[data-decision] #desk { position: fixed; bottom: var(--bottom); right: var(--right); max-width: min(54vw, 460px) }
+}
+
+@media (pointer: coarse) and (min-width: 681px) and (max-height: 540px),
+       (any-pointer: coarse) and (min-width: 681px) and (max-width: 900px) and (max-height: 540px) {
+  #stances { bottom: calc(var(--bottom) + 6px) }
+  #stances button { padding-inline: 4px; font-size: 15px; width: 44px }
+  #table-tools { bottom: calc(var(--bottom) + 6px) }
+  #game:has(#stances:not([hidden])) .actions { margin-left: 146px }
+  .actions button { padding: 0 }
+  .actions button span { display: none }
+  .actions button[data-do="nominate"] i { display: block }
+  #game:has(#placement:not([hidden])) #dock { visibility: hidden }
+  #placement { left: 73%; bottom: calc(var(--bottom) + 10px); font-size: 16px; padding: 6px 10px }
+  #game[data-decision] #desk, #dock { width: auto; left: max(46vw, calc(var(--left) + 284px)); max-width: none }
 }

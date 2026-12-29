@@ -13,7 +13,7 @@ const visible = (page, name) => action(page, name).waitFor({ state: 'visible' })
 const press = (page, name) => action(page, name).click()
 const visibleText = (page, text) => page.getByText(text, { exact: true }).first().waitFor({ state: 'visible' })
 
-async function open(address = url, mobile = false) {
+async function open(address = url, mobile = false, plan = false) {
   const page = await browser.newPage(mobile
     ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1.5, hasTouch: true, isMobile: true }
     : { viewport: { width: 1280, height: 720 } })
@@ -65,6 +65,12 @@ async function open(address = url, mobile = false) {
       return update.call(this, target, offset, data, ...args)
     }
   })
+  if (plan) await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+      return kind === 'webgl2' ? null : getContext.call(this, kind, ...args)
+    }
+  })
   await page.goto(address, { waitUntil: 'domcontentloaded' })
   await page.locator('#loading').waitFor({ state: 'hidden', timeout: 45000 })
   return page
@@ -74,7 +80,9 @@ async function shoot(p) {
   await p.keyboard.press('Space')
   // Skip only a rolling shot. A short miss can finish before the button appears.
   await p.waitForFunction(() => !document.querySelector('#skip').hidden || !document.querySelector('#table-tools').hidden)
-  if (await action(p, 'skip').isVisible()) await press(p, 'skip')
+  // Check and activate within one browser turn. A shot can settle while
+  // Playwright waits for a visible Skip button to become stable.
+  await p.locator('#skip').evaluate(button => { if (!button.hidden) button.click() })
 }
 
 const picture = p => p.evaluate(() => window.picture)
@@ -178,10 +186,14 @@ async function checkFrame(p) {
   await drag(p, 440, 310, 160, 2)
   await settleView(p)
   assert.ok(Math.abs((await picture(p)).pose.azimuth) > .8)
-  await p.mouse.click(620, 357)
+  // Project a known clear patch after orbiting. A captured screen coordinate
+  // can land on the far wall after a change to the standing camera.
+  const patch = await project(p, { x: .12, z: .18 }, 0)
+  await p.mouse.click(patch.x, patch.y)
   await settleView(p)
   near((await picture(p)).pose.azimuth, 0)
   const heading = angle(await picture(p))
+  near(heading, Math.atan2(.27, 1.33), .006)
   await p.keyboard.press('d')
   await settleView(p)
   near(angle(await picture(p)) - heading, .005)
@@ -608,6 +620,93 @@ async function checkClocks(p) {
   console.log('Paused clock, time foul, shoot-out expiry and re-spotted Black passed.')
 }
 
+// Test the actual occupied rectangles, including text after web fonts load.
+async function clearHUD(p, label) {
+  const collisions = await p.evaluate(async () => {
+    await document.fonts.ready
+    const names = ['.left.player', '.right.player', '.middle', '#pause', '#instant-replay', '#stances',
+      '#dock', '#desk', '.actions', '#placement', '#shortcuts']
+    const rects = [], issues = []
+    for (const name of names) {
+      const elem = document.querySelector(name)
+      if (!elem?.getClientRects().length || getComputedStyle(elem).visibility === 'hidden') continue
+      const r = elem.getBoundingClientRect()
+      if (r.left < 0 || r.top < 0 || r.right > innerWidth + .5 || r.bottom > innerHeight + .5) issues.push(name + ' clipped')
+      for (const b of elem.matches('button') ? [elem] : elem.querySelectorAll('button:enabled')) {
+        if (!b.getClientRects().length || getComputedStyle(b).visibility === 'hidden') continue
+        const box = b.getBoundingClientRect()
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+        if (!b.contains(hit)) issues.push(b.dataset.do + ' blocked by ' + (hit?.id || hit?.tagName))
+      }
+      for (const [other, q] of rects) {
+        if (Math.min(r.right, q.right) > Math.max(r.left, q.left) + .5 &&
+          Math.min(r.bottom, q.bottom) > Math.max(r.top, q.top) + .5) issues.push(name + ' overlaps ' + other)
+      }
+      rects.push([name, r])
+    }
+    return issues
+  })
+  assert.deepEqual(collisions, [], label + ' ' + JSON.stringify(p.viewportSize()) + ' ' + collisions.join(', '))
+}
+
+async function checkSmallDisplays(p) {
+  await end(p)
+  await action(p, 'duo').tap()
+  await p.locator('#format').selectOption('35')
+  await p.locator('#clock').selectOption('60')
+  await p.locator('#first').fill('Alexandra Lawrence')
+  await p.locator('#second').fill('Kenneth Montgomery')
+  await p.locator('#allow-retry').check()
+  await action(p, 'start-duo').tap()
+  await visibleText(p, '(35)')
+  const sizes = [[320, 568], [390, 844], [768, 1024], [568, 320], [734, 390], [844, 390]]
+  for (const [width, height] of sizes) {
+    await p.setViewportSize({ width, height })
+    await clearHUD(p, 'cue ball in hand')
+  }
+  await action(p, 'cue').tap()
+  await minimum(p)
+  await action(p, 'strike').tap()
+  await visible(p, 'respond-replace')
+  await p.locator('#desk .cause').waitFor()
+  for (const [width, height] of sizes) {
+    await p.setViewportSize({ width, height })
+    await clearHUD(p, 'after a miss')
+  }
+  await action(p, 'respond-replace').tap()
+  await visible(p, 'strike')
+  await clearHUD(p, 'after replacement')
+  assert.equal(await p.locator('#turn').isVisible(), false, 'avoid two stacked notices')
+  await end(p)
+  await action(p, 'practice').tap()
+  await action(p, 'start-free').tap()
+  await action(p, 'done').tap()
+  await p.setViewportSize({ width: 320, height: 568 })
+  await clearHUD(p, 'free table')
+  await action(p, 'edit').tap()
+  await visible(p, 'done')
+  console.log('Small screens, long names, series clock, foul choices and cue controls passed.')
+}
+
+async function checkPlan() {
+  const p = await open(url, false, true)
+  try {
+    await press(p, 'practice')
+    await press(p, 'start-practice')
+    await p.keyboard.press('Escape')
+    await p.locator('#game[data-stance="top"] #scores .player').waitFor()
+    assert.ok(await p.locator('#table').evaluate(c => !!c.getContext('2d')))
+    await minimum(p)
+    await shoot(p)
+    await visible(p, 'replay')
+    await press(p, 'retry')
+    assert.equal(await p.locator('#power').inputValue(), '1')
+    console.log('Canvas fallback without WebGL, shot and retry passed.')
+  } finally {
+    await p.close()
+  }
+}
+
 async function checkTouch() {
   const p = await open(url, true)
   try {
@@ -631,6 +730,7 @@ async function checkTouch() {
     await action(p, 'strike').tap()
     await action(p, 'skip').tap()
     await p.locator('#scores .active').getByText('Player 2').waitFor()
+    await checkSmallDisplays(p)
   } finally {
     await p.close()
   }
@@ -734,6 +834,7 @@ try {
   await checkSingle(page)
   await checkEndpoint(page)
   await checkTouch()
+  await checkPlan()
   await checkRoom(page)
   await checkScorecards(page)
   await checkClocks(page)

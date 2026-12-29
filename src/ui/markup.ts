@@ -4,6 +4,10 @@ import type { Match } from '../game/match.ts'
 import type { Ball } from '../game/types.ts'
 
 const paths: Record<string, string> = {
+  next: 'M9 5l7 7-7 7',
+  layout: 'M2 5h20v14H2z M7 5v14 M7 9a3 3 0 1 0 0 6 M13 12h.1 M18 9h.1 M17 15h.1',
+  retry: 'M8 4 3 9l5 5 M3 9h12a5.5 5.5 0 1 1 0 11h-4',
+  more: 'M5 12h.1 M12 12h.1 M19 12h.1',
   controls: 'M3 5.5h18v13H3z M6 9h.1m2.8 0H9m2.9 0h.1m2.9 0h.1m2.9 0h.1 M6 12h.1m2.8 0H9m2.9 0h.1m2.9 0h.1m2.9 0h.1 M8.7 15H15',
   settings: 'M3 6h4m4 0h10 M3 12h10m4 0h4 M3 18h5m4 0h9 M7 6a2 2 0 1 1 4 0 2 2 0 1 1-4 0 M13 12a2 2 0 1 1 4 0 2 2 0 1 1-4 0 M8 18a2 2 0 1 1 4 0 2 2 0 1 1-4 0',
   audio: 'M3 9h4l5-4v14l-5-4H3z M15 8q4 4 0 8 M18 5q7 7 0 14',
@@ -15,7 +19,7 @@ const paths: Record<string, string> = {
   close: 'M5 5l14 14 M5 19 19 5',
   edit: 'M4 16 16 4q1-1 2 0l2 2q1 1 0 2L8 20l-5 1z M14 6l4 4 M12 20h9',
   skip: 'M4 5l10 7-10 7z M18 5v14',
-  rack: 'M12 3 2 20h20z M12 10v.1 M9 15v.1 M15 15v.1',
+  rack: 'M11 3.9a1.15 1.15 0 0 1 2 0l8.6 14.8a1.2 1.2 0 0 1-1 1.8H3.4a1.2 1.2 0 0 1-1-1.8z M12 10v.1 M9 15v.1 M15 15v.1',
 }
 
 export const icon = (key: string) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}" ${key === 'pause' || key === 'replay' ? 'fill="currentColor" fill-rule="evenodd" stroke="none"' : ''}/></svg>`
@@ -35,8 +39,8 @@ function mouse(kind: 'spin' | 'wheel' | 'drag' | 'click') {
 export function shortcuts(stance: string, placing: boolean) {
   const key = (text: string) => `<kbd>${text}</kbd>`
   const hints = stance === 'cue'
-    ? [[key('S'), 'Stand'], [key('Space'), 'Shot'], [key('Alt') + ' + ' + mouse('spin'), 'Add spin'],
-      [key('C'), 'Clear spin'], [mouse('wheel'), 'Set power'], [key('Alt') + ' + ' + mouse('wheel'), 'Elevation']]
+    ? [[key('S'), 'Stand'], [key('Space'), 'Strike'], [mouse('wheel'), 'Power'],
+      [key('Alt') + mouse('spin'), 'Spin'], [key('C'), 'Centre'], [key('Alt') + mouse('wheel'), 'Lift']]
     : placing ? [[key('W'), 'Aim'], [key('Esc'), 'Cancel']]
     : stance === 'top' ? [[key('W'), 'Aim'], [key('S'), 'Stand'], [key('T'), 'Return'], [mouse('click'), 'Target']]
     : [[key('W'), 'Aim'], [key('X'), 'Crouch'], [key('T'), 'Top'], [mouse('drag'), 'Look'], [key('R'), 'Reset']]
@@ -64,7 +68,7 @@ export interface Preferences {
   difficulty: Difficulty
 }
 const cancel = button('close', 'Cancel', 'key')
-const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+export const escapeText = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 
 export function chooseFormat(bestOf: number) {
   const options = Array.from({ length: 18 }, (_, i) => {
@@ -87,20 +91,21 @@ function setup(panel: Panel, prefs: Preferences, driver: Driver) {
         <label class="choice">Allow retry<input type="checkbox" id="allow-retry"></label>
         ${format}${clock}</section><div class="split">${cancel}${button('start-duo', 'Start match', 'primary')}</div>`, 'One device', false)
     case 'single': {
-      const subtitles = ['Room for error', 'Adapts to your game', 'Tight safety and long pots']
+      const subtitles = ['Forgiving opponent', 'Adapts to your shots', 'Long pots and tight safety']
       const rows = Object.entries(levels).map(([id, name], i) => {
-        const dots = Array.from({length: 10}, (_, j) =>
-          `<i style="--fill:${Math.min(1, Math.max(0, [3.5, 6.5, 9][i] - j)) * 100}%"></i>`).join('')
-        return button('level-' + id, `<span>${name}<small>${subtitles[i]}</small></span><span class="rating" aria-hidden="true">${dots}</span>`, 'level ' + id)
+        const rating = [0, 1, 2].map(j => `<i${j <= i ? ' class="lit"' : ''}></i>`).join('')
+        return button('level-' + id, `<span>${name}<small>${subtitles[i]}</small></span>
+          <span class="rating" aria-hidden="true">${rating}</span>${icon('next')}`, 'level')
       })
-      return sheet('Select level', `<section>${rows.join('')}${format}${clock}</section>${cancel}`,
-        driver === 'local' ? 'Single Player' : driver === 'demo' ? 'Simulated LLM' : 'LLM opponent', false)
+      const opponent = driver === 'local' ? 'Choose an opponent' : driver === 'demo' ? 'Demo opponent' : 'LLM opponent'
+      return sheet('Single Player', `<section class="setup">${format}${clock}
+        <h3>${opponent}</h3>${rows.join('')}</section>`)
     }
     case 'practice':
-      return sheet('Practice', `<section>
-        ${button('start-practice', '<span>Standard Frame<small>Solo · Full rack with scoring</small></span>', 'level')}
-        ${button('start-free', '<span>Free Table<small>Set up your own shots</small></span>', 'level')}
-        </section>${cancel}`, '', false)
+      return sheet('Practice', `<section class="setup">
+        ${button('start-practice', icon('rack') + '<span>Standard Frame<small>Play a full rack with scoring</small></span>' + icon('next'), 'level')}
+        ${button('start-free', icon('layout') + '<span>Free Table<small>Set up a shot or choose a drill</small></span>' + icon('next'), 'level')}
+        </section>`)
     case 'private':
       return sheet('Private Room', `<section>${format}
         ${button('create', 'Create & copy invite link', 'primary')}
@@ -116,31 +121,50 @@ export function sheet(title: string, content: string, kicker = '', closable = tr
     `<h2 id="sheet-title">${title}</h2>${content}`
 }
 
-export function basicControls(first = false) {
+export function basicControls() {
   return `<div class="basic">
-    <h2 ${first ? '' : 'id="sheet-title"'}>Basic Controls</h2>
-    <div class="guide-keys">
-      <span><kbd>W</kbd>Aiming mode</span>
-      <span><kbd>A</kbd>Left</span><span><kbd>S</kbd>Stand</span><span><kbd>D</kbd>Right</span>
-    </div>
-    <div class="guide-look">${mouse('drag')} Mouse drag to look around</div>
-    <div class="guide-look"><kbd>R</kbd> Reset view</div>
-    <p>More controls appear at bottom right as you aim.</p>
-    ${button(first ? 'dismiss-help' : 'close', 'Close', 'key')}
+    <div class="cap">Your first shot</div>
+    <div class="hint"><kbd>W</kbd><span>Aim</span></div>
+    <div class="hint"><kbd>A</kbd><kbd>D</kbd><span>Turn</span></div>
+    <div class="hint">${mouse('wheel')}<span>Scroll for power</span></div>
+    <div class="hint"><kbd>Space</kbd><span>Strike</span></div>
+    <button data-do="dismiss-help" class="icon" aria-label="Dismiss tips">${icon('close')}</button>
   </div>`
 }
 
 export function controls(threeD: boolean) {
-  if (threeD && matchMedia('(pointer: fine) and (min-width: 651px)').matches) return basicControls()
-  return sheet('Controls', `<dl>
-    ${threeD ? '<dt>Stand</dt><dd>S to stand. Drag to look around, click a target, scroll to zoom. X to crouch. R resets the camera.</dd><dt>Aim</dt><dd>W to aim. Drag to aim, right-drag to lean. T toggles overhead. V cycles views.</dd>' : '<dt>Aim</dt><dd>Click or drag on the cloth to aim.</dd>'}
-    <dt>Turn</dt><dd>A / D or ← / →. Hold Shift for precision.</dd>
-    <dt>Shot</dt><dd>Scroll while aiming or use ↑ / ↓ for power. Space to strike${threeD ? ', or pull and release the shaft' : ''}.</dd>
-    <dt>Spin</dt><dd>Alt + move for side, top or screw. C to centre. Alt + scroll for elevation.</dd>
-    <dt>In hand</dt><dd>Click inside the D to place. P to reposition, Esc to cancel.</dd>
-    <dt>Retry</dt><dd>Backspace or Shift + R when enabled.</dd>
-    <dt>Touch</dt><dd>Tap a target or drag in Aim. Use two fingers to orbit or pinch. Tap the white button for spin.</dd>
-    </dl>${button('close', 'Back', 'key')}`)
+  const row = (label: string, action: string) => `<div><dt>${label}</dt><dd>${action}</dd></div>`
+  const desk = `<section><h3>At the table</h3><dl>
+    ${threeD ? row('<kbd>W</kbd> / <kbd>S</kbd>', 'Aim / stand') +
+      row(mouse('drag'), 'Drag to look. Click a ball to line up.') +
+      row('<kbd>X</kbd> / <kbd>R</kbd>', 'Crouch / reset view') +
+      row('<kbd>T</kbd> / <kbd>V</kbd>', 'Overhead / cycle views') +
+      row(mouse('wheel'), 'Zoom while standing') :
+      row(mouse('click'), 'Click or drag on the cloth to line up.')}
+    ${row('<kbd>P</kbd>', 'Move the white in the D. Click to place, Esc to cancel.')}
+    ${row('<kbd>G</kbd> / <kbd>M</kbd>', 'Guide / sound')}
+    ${row('<kbd>Backspace</kbd>', 'Retry a shot where allowed. Shift + R also works.')}
+  </dl></section>
+  <section><h3>While aiming</h3><dl>
+    ${row('<kbd>A</kbd> / <kbd>D</kbd>', 'Turn left or right. Tap to nudge, hold to accelerate.')}
+    ${row(mouse('wheel'), 'Scroll up for less power, down for more.')}
+    ${row('Arrow keys', 'Left and right to aim. Up adds power, down reduces it.')}
+    ${row('<kbd>Shift</kbd>', 'Fine aim or power adjustment')}
+    ${row('<kbd>Alt</kbd> + ' + mouse('spin'), 'Move the tip for spin')}
+    ${row('<kbd>C</kbd>', 'Centre the tip')}
+    ${row('<kbd>Alt</kbd> + ' + mouse('wheel'), 'Raise or lower the cue')}
+    ${threeD ? row('Right drag', 'Lean to inspect the angle') : ''}
+    ${row('<kbd>Space</kbd>', threeD ? 'Strike, or pull and release the cue. Press again to skip play.' : 'Strike or skip play')}
+  </dl></section>`
+  const touch = `<section><h3>Touch controls</h3><dl>
+    ${row('Target', 'Tap a ball to line up. Tap inside the D to place the white.')}
+    ${threeD ? row('View', 'Drag to look around. Use two fingers to orbit or pinch to zoom.') : ''}
+    ${row('Aim', threeD ? 'Tap Aim, then drag sideways. Move slowly for fine control.' : 'Drag on the cloth to turn.')}
+    ${row('Spin', 'Tap the white ball by the power bar. Drag the dot and set elevation.')}
+    ${row('Strike', 'Adjust the power slider, then tap Strike.')}
+  </dl></section>`
+  const coarse = matchMedia('(pointer: coarse), (any-pointer: coarse) and (max-width: 900px)').matches
+  return sheet('Basic Controls', `<div class="manual">${coarse ? touch : desk}</div>`)
 }
 
 export const toggle = (act: string, label: string, on: boolean) =>
@@ -166,7 +190,7 @@ export function about() {
 export function board(frame: Frame, match: Match, players: string[], mode: Mode) {
   if (mode === 'free') return '<span class="solo-title">Free Table</span>'
   const seat = (n: Seat) => `<div class="player ${n ? 'right' : 'left'} ${frame.player === n ? 'active' : ''}">
-    <span class="name">${escape(players[n])}</span>${frame.player === n ? '<span id="ball-on"></span>' : ''}
+    <span class="name">${escapeText(players[n])}</span>${frame.player === n ? '<span id="ball-on"></span>' : ''}
     <span class="break">${n ? '' : 'Brk '}${frame.player === n ? frame.breakPoints : 0}${n ? ' Brk' : ''}</span>
     <span class="score">${frame.scores[n]}</span></div>`
   if (mode === 'practice') return seat(0)
@@ -197,7 +221,7 @@ export function breakAward(points: number) {
 }
 
 function result(frame: Frame, match: Match, players: string[], mode: Mode, canRetry: boolean) {
-  players = players.map(escape)
+  players = players.map(escapeText)
   const won = frame.winner!
   const done = match.winner !== null
   const solo = mode === 'practice'
@@ -247,7 +271,7 @@ export function dialog(page: Sheet, state: SheetState) {
   switch (page) {
     case 'menu':
       html = sheet(title, `<section>
-        ${button('close', 'Resume')}
+        ${button('close', 'Resume', 'primary')}
         ${canReplay ? button('replay', 'Replay last shot') : ''}
         ${canRetry ? button('retry', 'Retry shot') : ''}
         ${mode === 'single' ? button('opponent', 'AI Opponent / LLM') : ''}

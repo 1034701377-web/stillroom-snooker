@@ -1,6 +1,10 @@
 import type { Frame, Inspection } from '../game/frame.ts'
 import { COLOURS } from '../rules/index.ts'
-import { button, names, orb, responses } from './markup.ts'
+import { button, escapeText, names, orb, responses } from './markup.ts'
+
+export function failureReason(frame: Frame) {
+  return frame.last?.reasons.join(' · ').replace('No contact', 'Missed ball on') ?? ''
+}
 
 export function labels(f: Frame, info: Inspection, moving: boolean) {
   const on = f.ballOn === COLOURS ? f.nominatedColour ?? info.inferredColour : Math.log2(f.ballOn)
@@ -33,7 +37,8 @@ export function decisionCard(frame: Frame, info: Inspection, appeal: boolean, co
       : ''
     const choices = appeal ? button('appeal', 'Appeal', 'appeal') + button('accept', 'Continue')
       : frame.actions.map(key => button('respond-' + key, responses[key])).join('')
-    return `<div class="cap ${outcome?.score < 0 ? 'foul' : ''}">${prompt}</div>${reason ? '<p>' + reason + '</p>' : ''}<div class="acts">${choices}</div>`
+    const detail = reason ? `<p>${reason}</p>` : `<span class="cause">${escapeText(failureReason(frame))}</span>`
+    return `<div class="cap ${outcome?.score < 0 ? 'foul' : ''}">${prompt}</div>${detail}<div class="acts">${choices}</div>`
   }
   if (nominating && (frame.freeBall || frame.ballOn === COLOURS)) {
     const free = frame.freeBall

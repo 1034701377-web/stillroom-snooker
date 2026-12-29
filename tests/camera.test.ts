@@ -67,6 +67,10 @@ test('all six pockets fit at normal zoom through a full revolution on wide, squa
           point.set(x, .041, z).project(camera)
           assert.ok(Math.abs(point.x) < 1 && Math.abs(point.y) < 1 && Math.abs(point.z) < 1,
             `${width}×${height}, ${state.mode} at ${deg}° tilt ${state.tilt} cropped a pocket`)
+          if (width < height * .92 && state.mode === 'table' && !state.crouchInspect && !state.editing) {
+            assert.ok((1 - point.y) * height / 2 > 98, 'leave room for the score and replay button')
+            assert.ok((1 + point.y) * height / 2 > 145, 'referee choices must leave the near pocket clear')
+          }
           if (state.editing) {
             const bottom = (point.y + 1) * height / 2
             assert.ok(bottom > (width < 720 ? 112 : 63), 'the rack must stay below the playing surface')

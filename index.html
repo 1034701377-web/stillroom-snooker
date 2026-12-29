@@ -49,12 +49,12 @@
       <div id="readout" hidden></div>
       <div id="table-tools">
         <section id="more" hidden></section>
-        <div id="desk" hidden></div>
+        <div id="desk" role="status" hidden></div>
         <div class="actions">
-          <button data-do="retry">Retry Shot</button>
-          <button data-do="edit" data-icon="edit">Edit</button>
-          <button data-do="nominate">Nominate</button>
-          <button data-do="more" aria-label="Table options" aria-expanded="false">•••</button>
+          <button data-do="retry" data-icon="retry" title="Retry shot (Backspace)" aria-label="Retry shot"><span>Retry Shot</span></button>
+          <button data-do="edit" data-icon="edit" aria-label="Edit table"><span>Edit</span></button>
+          <button data-do="nominate" aria-label="Nominate ball"><i class="ball" data-n="-1" aria-hidden="true"></i><span>Nominate</span></button>
+          <button data-do="more" data-icon="more" aria-label="Table options" aria-expanded="false"></button>
         </div>
       </div>
       <div id="editor" hidden></div>

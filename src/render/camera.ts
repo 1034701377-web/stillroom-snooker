@@ -129,9 +129,13 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       az += pose.azimuth
       tilt = clamp(1.09 + (pose.tilt - .47) * 1.7, .6, 1.52)
       fov = 53
-      y = .105
+      // Leave the score and replay controls above both far pockets, and
+      // reserve the foot of the table for touch controls or a referee call.
+      const top = clamp(108 / h, .108, .23)
       const bottom = clamp(154 / h, .17, .3)
-      length = fit(az, tilt, aspect, fov, .115, bottom, y) / zoom
+      y = (bottom - top) / 2 + .052
+      goal.set(0, R, 0)
+      length = fit(az, tilt, aspect, fov, top, bottom, y, goal) / zoom
       const bias = clamp(zoom - 1, 0, .82)
       goal.set(cue.x * bias, R, cue.z * bias)
     } else {

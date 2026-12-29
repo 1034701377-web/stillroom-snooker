@@ -18,7 +18,7 @@ import { drawGap, readyGap } from './render/stroke.ts'
 import { pick, type CameraMode } from './render/view.ts'
 import { canPlaceCue, concede, inspect, newFrame, nominate, placeCue, respond, settle, targets, validateShot } from './rules/index.ts'
 import { gestures, grabCue, spinPad, wheelPixels } from './ui/gestures.ts'
-import { decisionCard, labels } from './ui/hud.ts'
+import { decisionCard, failureReason, labels } from './ui/hud.ts'
 import { basicControls, board, breakAward, button, dialog, editor, icon, levels, shortcuts, toggle,
   type Mode, type Driver, type Preferences, type Sheet } from './ui/markup.ts'
 
@@ -241,7 +241,7 @@ function start(kind: Mode, nextFrame = false, received?: Frame) {
   enterTurn()
   if (showHelp && !editing && kind !== 'online' && director.view.threeD &&
       matchMedia('(pointer: fine) and (min-width: 950px) and (min-height: 580px)').matches) {
-    el('first-help').innerHTML = basicControls(true)
+    el('first-help').innerHTML = basicControls()
     el('first-help').hidden = false
     rememberHelp()
   }
@@ -358,6 +358,7 @@ function updateDesk() {
   const desk = el('desk')
   replaceHtml(desk, text)
   desk.hidden = !text
+  el('game').toggleAttribute('data-decision', !!text && (!!frame.actions.length || !!jump))
 }
 
 function aimUI() {
@@ -430,17 +431,19 @@ function enterTurn(resetAim = true, restored = false) {
     return show('result')
   }
   refresh()
-  if (restored) {
-    if (frame.misses >= 2) flash('turn', 'Final warning · Next miss loses frame', 3500)
+  if (frame.misses >= 2 && mine() && !frame.actions.length) {
+    notify('')
+    flash('turn', 'Final warning · Next miss loses frame', 3500)
+  } else if (restored) {
+    el('turn').hidden = true
   } else if (practice() && frame.last && frame.last.score < 0) {
     flash('foul', `Foul · ${-frame.last.score} · ${frame.last.reasons.join(' · ')}`, 2400)
   } else if (frame.last && frame.last.score < 0 && (frame.actions.length || frame.last.reasons.includes('Shot clock expired'))) {
-    flash('foul', frame.last.reasons.join(' · ').replace('No contact', 'Missed ball on'), 3100)
+    if (!el('desk').querySelector('.cause')) flash('foul', failureReason(frame), 3100)
   } else if (!editing && !practice() && mine() && !frame.actions.length) {
     const turn = mode === 'single' || mode === 'online' ? 'Your turn' : players()[frame.player]
     const target = labels(frame, inspect(frame, initialDirection(aim)), false).target
-    if (frame.misses >= 2) flash('turn', 'Final warning · Next miss loses frame', 3500)
-    else if (!placing) flash('turn', turn + ' · On ' + target, 1900)
+    if (!placing && el('notice').hidden) flash('turn', turn + ' · On ' + target, 1900)
   }
   runOpponent()
 }
@@ -636,6 +639,7 @@ function show(page: Sheet, verdict?: string) {
     cancelTurn()
   }
   modal = page
+  sheetEl.dataset.panel = page
   sheetEl.innerHTML = dialog(page, {
     mode, frame, match, players: players(), prefs, verdict, threeD: director.view.threeD,
     canReplay: !!last && !director.moving && !editing,
@@ -644,6 +648,8 @@ function show(page: Sheet, verdict?: string) {
     canConcede: !practice() && !director.moving && mine() && inspect(frame).canConcede
   })
   if (!sheetEl.open) sheetEl.showModal()
+  else sheetEl.querySelector<HTMLElement>('button, select, input')?.focus({ preventScroll: true })
+  sheetEl.scrollTop = 0
 }
 function dismiss() {
   if (!modal) return
