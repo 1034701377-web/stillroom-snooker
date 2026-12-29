@@ -232,7 +232,14 @@ export function createOpenAICompatibleAgent({ baseUrl, model, apiKey, systemProm
     })
     if (!response.ok) throw new Error('Agent request failed (' + response.status + ')')
     const data = await response.json()
-    const reply = JSON.parse(data.choices[0].message.content)
+    const content = data.choices?.[0]?.message?.content
+    if (typeof content !== 'string') throw new TypeError('Missing player reply')
+    // Accept a single, complete Markdown code block. Never hunt for a
+    // move inside commentary, or choose between several conflicting moves.
+    const text = content.trim()
+    const fenced = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(text)
+    const reply = JSON.parse(fenced?.[1] ?? text)
+    if (!reply || typeof reply !== 'object' || Array.isArray(reply)) throw new TypeError('Invalid player reply')
     return { turnId: turn.turnId, ...reply }
   }
 }

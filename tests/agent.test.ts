@@ -219,3 +219,22 @@ test('OpenAI compatible requests are opt-in, keyless by default and keep credent
   }
   assert.equal(calls.length, 2)
 })
+
+test('a model can wrap a move in one code block without bypassing turn or shot validation', async t => {
+  t.after(clearChat)
+  const driver = createOpenAICompatibleAgent({ baseUrl: 'http://localhost:1234/v1', model: 'fixture' })
+  const frame = newFrame()
+  let content: unknown
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ choices: [{ message: { content } }] }))
+  const move = JSON.stringify({ shot: attack.shot })
+  const fenced = (move: string) => '```json\n' + move + '\n```'
+  const play = () => chooseWithAgent(frame, plan, driver, signal())
+  for (content of [fenced(move), '  ```JSON\r\n' + move + '\r\n```\n', '```\n' + move + '\n```']) {
+    assert.equal((await play())?.source, 'agent')
+  }
+  for (content of [null, [move], 'null', '[]', 'Try this ' + fenced(move), fenced(move) + '\n' + fenced(move),
+    fenced(JSON.stringify({ turnId: 'old', shot: attack.shot })),
+    fenced(JSON.stringify({ shot: { ...attack.shot, power: 2 } }))]) {
+    assert.equal((await play())?.source, 'local')
+  }
+})

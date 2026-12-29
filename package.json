@@ -6,7 +6,8 @@
   "description": "An original, browser-native snooker room.",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && tsc -p server && vite build",
+    "check:game": "tsc -p tsconfig.game.json",
+    "build": "npm run check:game && tsc --noEmit && tsc -p server && vite build",
     "room": "npm run build && wrangler dev --local",
     "offline": "node scripts/offline.mjs",
     "smoke:offline": "npm run offline && node scripts/smoke.mjs --offline",

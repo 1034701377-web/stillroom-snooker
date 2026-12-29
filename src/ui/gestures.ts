@@ -1,3 +1,4 @@
+import { clamp } from '../game/aim.ts'
 import { RADIUS, TIP_OFFSET } from '../game/table.ts'
 import type { Ball, Shot } from '../game/types.ts'
 import type { View } from '../render/view.ts'
@@ -25,6 +26,26 @@ interface Handlers {
 export function wheelPixels(delta: number, mode: number) {
   if (!Number.isFinite(delta)) return 0
   return mode === 1 ? delta * 40 : mode === 2 ? delta * 79 : delta
+}
+
+/** Preserve subpixel travel while keeping repeated detents reversible. */
+export function powerFromPercent(percent: number) {
+  return clamp(Math.round(percent * 1e7), 0, 1e9) / 1e9
+}
+
+type WheelInput = Pick<WheelEvent, 'deltaY' | 'deltaMode' | 'altKey' | 'shiftKey'>
+type WheelEffect = { kind: 'power', percent: number } | { kind: 'lift', radians: number } |
+  { kind: 'zoom', factor: number }
+
+/** A wheel event affects exactly one control. Shift reveals the same power
+ * in figures, and only reduces the steps for elevation and camera zoom. */
+export function wheelEffect(event: WheelInput, target: 'cue' | 'camera' | 'ignore'): WheelEffect | null {
+  const pixels = wheelPixels(event.deltaY, event.deltaMode)
+  if (!pixels || target === 'ignore') return null
+  const step = event.shiftKey ? .1 : 1
+  if (target === 'camera') return { kind: 'zoom', factor: Math.exp(-pixels * .001 * step) }
+  if (event.altKey) return { kind: 'lift', radians: -pixels * .0002 * step }
+  return { kind: 'power', percent: pixels * .05 }
 }
 
 // 80 µm at the tip per CSS pixel. Device pixel ratio and the current
