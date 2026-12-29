@@ -49,6 +49,7 @@ export interface Picture {
 }
 export interface View {
   threeD: boolean
+  adaptive?: boolean
   draw(picture: Picture, now: number): boolean | void
   resize(): void
   project(p: Point, height?: number): { x: number; y: number }

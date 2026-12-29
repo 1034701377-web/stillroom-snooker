@@ -7,5 +7,6 @@ dist/
 .playwright/
 .playwright-cli/
 output/playwright/
+output/offline/
 .test-output/
 .DS_Store

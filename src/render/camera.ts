@@ -69,7 +69,8 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
   let last = '', width = 0, height = 0
   let transition: {
     start: number, duration: number, yaw: number, pitch: number, span: number,
-    focus: THREE.Vector3, ox: number, oy: number, fov: number, framePitch: number
+    focus: THREE.Vector3, ox: number, oy: number, fov: number, framePitch: number,
+    finalYaw: number, walk: boolean
   } | undefined
   return (pose: Pose, w: number, h: number, now: number) => {
     const { cue, direction: d, zoom, mode, follow } = pose
@@ -207,13 +208,21 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
     }
     const stance = mode + (pose.editing ? '-edit' : pose.crouchInspect ? '-inspect' : '')
     const resized = width !== w || height !== h
+    // A new turn or a retry can put the white at the other end of the
+    // table. An exponential correction spends a quarter of that journey
+    // on its first frame. Ease both ends of this automatic walk instead.
+    const deltaYaw = wrap(az - yaw)
+    const travel = Math.abs(deltaYaw) + .7 * goal.distanceTo(focus)
+    const walk = last === 'table' && last === stance && !transition && !previous &&
+      !pose.turn && !pose.azimuth && !pose.follow && travel > .32
     if (resized) transition = undefined
-    else if (last !== stance) {
+    else if (last !== stance || walk) {
       // Capture the interpolated eye, even when W / S reverses a move.
       // At a fixed apparent size, the overhead camera is many metres
       // farther away. Interpolate the frustum span to avoid a dolly zoom.
-      transition = { start: now - (pose.stanceMs ?? 0),
-        duration: mode === 'cue' ? lowerMs : last === 'cue' ? standMs :
+      transition = { start: walk ? now : now - (pose.stanceMs ?? 0),
+        finalYaw: yaw + deltaYaw, walk,
+        duration: walk ? Math.min(760, 180 + 174 * travel) : mode === 'cue' ? lowerMs : last === 'cue' ? standMs :
           mode === 'top' || last.startsWith('top') ? 540 : 375,
         yaw, pitch, span: distance * halfFov(camera.fov), focus: focus.clone(), ox, oy, fov: camera.fov, framePitch }
     }
@@ -226,20 +235,30 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       const t = clamp((now - from.start) / from.duration, 0, 1)
       const k = t * t * (3 - 2 * t)
       focus.lerpVectors(from.focus, goal, k)
-      yaw = from.yaw + wrap(az - from.yaw) * k
+      // Unwrap the destination against the previous destination. Reaching
+      // the opposite end while holding A/D must not switch arc mid-walk.
+      const shift = wrap(az - from.finalYaw)
+      from.finalYaw += shift
+      if (pose.turn && from.walk) from.yaw += shift
+      yaw = mix(from.yaw, from.finalYaw, k)
       pitch = mix(from.pitch, tilt, k)
       framePitch = mix(from.framePitch, aimUp, k)
       camera.fov = mix(from.fov, fov, k)
       distance = from.span * (length * halfFov(fov) / from.span) ** k / halfFov(camera.fov)
       ox = mix(from.ox, x, k)
       oy = mix(from.oy, y, k)
+      if (from.walk && zoom === 1) {
+        const compact = clamp((660 - h) / 220, 0, 1)
+        const top = tall ? clamp(108 / h, .108, .23) : .09
+        const bottom = tall ? clamp(154 / h, .17, .3) : .103 + .111 * compact
+        distance = Math.max(distance, fit(yaw, pitch, aspect, camera.fov, top, bottom, oy, focus))
+      }
       if (t < 1) moving = true
       else transition = undefined
     } else {
       // Small changes track the player immediately. Ease only large moves
       // such as a new target on the other side of the cue ball.
-      const delta = wrap(az - yaw)
-      const error = Math.abs(delta) + Math.abs(tilt - pitch) + Math.abs(aimUp - framePitch) + Math.abs(length - distance) / length +
+      const error = Math.abs(deltaYaw) + Math.abs(tilt - pitch) + Math.abs(aimUp - framePitch) + Math.abs(length - distance) / length +
         goal.distanceTo(focus) + Math.abs(camera.fov - fov) / 45 + Math.abs(x - ox) + Math.abs(y - oy)
       // Key travel already includes acceleration and braking. At low
       // frame rates a single step may span several degrees. Easing it
@@ -250,7 +269,7 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       focus.lerp(goal, k)
       // Assign the angle itself at rest. Repeatedly adding a wrapped 2π
       // residue otherwise toggles the last bit of the projection matrix.
-      yaw = k === 1 ? az : yaw + delta * k
+      yaw = k === 1 ? az : yaw + deltaYaw * k
       pitch += (tilt - pitch) * k
       framePitch += (aimUp - framePitch) * k
       distance += (length - distance) * k

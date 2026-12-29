@@ -207,6 +207,7 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   const ray = new THREE.Raycaster(), pointer = new THREE.Vector2()
   return {
     threeD: true,
+    adaptive: true,
     resize() {
       w = Math.max(1, canvas.clientWidth)
       h = Math.max(1, canvas.clientHeight)
@@ -220,7 +221,7 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
       const next = picture.refresh === 'next' || (moving && picture.refresh !== 'paused')
       const rolling = !!picture.rolling && !moving
       const precise = picture.pose.turn === 'fine' && !moving
-      const load = !next || precise ? 'still' : rolling && background.ready ? 'cached' : 'moving'
+      const load = !this.adaptive || !next || precise ? 'still' : rolling && background.ready ? 'cached' : 'moving'
       const scale = budget.scale(now, w * h * ratio ** 2, load)
       if (ratio * scale !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio * scale)
       table.setEye(camera.position)

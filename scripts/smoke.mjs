@@ -5,7 +5,8 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 
-const url = process.argv[2] || 'http://127.0.0.1:8787'
+const offline = process.argv[2] === '--offline'
+const url = offline ? new URL('../output/offline/Stillroom.html', import.meta.url).href : process.argv[2] || 'http://127.0.0.1:8787'
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' })
 const errors = []
 const action = (page, name) => page.locator(`button[data-do="${name}"]:visible`).first()
@@ -22,6 +23,15 @@ async function open(address = url, mobile = false, plan = false) {
     if (m.type() === 'error') errors.push(m.text().slice(0, 150))
   })
   page.setDefaultTimeout(30000)
+  if (offline) {
+    await page.context().setOffline(true)
+    page.on('request', request => {
+      if (/^https?:/.test(request.url())) errors.push('External request in offline mode')
+    })
+    await page.goto(address)
+    await visible(page, 'single')
+    return page
+  }
   // Wrap the public View boundary in this browser only. The real scene still
   // draws every frame. Project world points through its live camera so these
   // interactions survive changes in FOV, aspect, and cue-ball close-up size.
@@ -146,6 +156,25 @@ async function checkFrame(p) {
   await p.locator('#first-help').waitFor()
   await press(p, 'dismiss-help')
   assert.equal(await p.locator('#first-help').isVisible(), false)
+  await press(p, 'menu')
+  await press(p, 'settings')
+  const hints = action(p, 'hints')
+  await hints.focus()
+  await p.keyboard.press('Space')
+  assert.equal(await hints.getAttribute('aria-pressed'), 'false')
+  assert.ok(await hints.evaluate(b => document.activeElement === b))
+  await press(p, 'adaptive')
+  await press(p, 'close')
+  assert.equal(await p.locator('#shortcuts').isVisible(), false)
+  assert.equal(await p.evaluate(() => window.view.adaptive), false)
+  await press(p, 'more')
+  await press(p, 'settings')
+  await press(p, 'hints')
+  await press(p, 'adaptive')
+  await press(p, 'close')
+  assert.equal(await p.locator('#shortcuts').isVisible(), true)
+  assert.equal(await p.evaluate(() => window.view.adaptive), true)
+  await settleView(p)
   const idle = await p.evaluate(() => window.poses.length)
   await p.waitForTimeout(200)
   assert.equal(await p.evaluate(() => window.poses.length), idle, 'idle table should not redraw')
@@ -235,6 +264,10 @@ async function checkFrame(p) {
   await settleView(p)
   const aligned = await picture(p)
   near(angle(aligned), Math.atan2(-aligned.balls[0].z, -aligned.balls[0].x))
+  await p.keyboard.press('Space')
+  await visibleText(p, 'Press W to aim')
+  await p.keyboard.press('Enter')
+  assert.equal(await p.locator('#table-tools').isVisible(), true, 'inspecting the table must not take a shot')
   await p.keyboard.press('ArrowDown')
   await settleView(p)
   await p.keyboard.down('x')
@@ -444,6 +477,10 @@ async function checkFree(p) {
   assert.equal((await picture(p)).balls[21].active, false)
   await press(p, 'done')
   await shoot(p)
+  await settleView(p)
+  const cleared = await picture(p)
+  assert.equal(cleared.balls.filter(b => b.active).length, 1)
+  near(angle(cleared), -Math.PI / 2)
   await press(p, 'retry')
   await press(p, 'edit')
   await press(p, 'layouts')
@@ -881,8 +918,29 @@ async function checkScorecards(host) {
   console.log('Both players can independently read the final scorecard.')
 }
 
-try {
-  const page = await open()
+async function checkPortable(p) {
+  assert.equal(await action(p, 'private').count(), 0)
+  const workers = []
+  p.on('worker', worker => workers.push(worker.url()))
+  await press(p, 'about')
+  const credits = await p.locator('#sheet a[href^="blob:"]').evaluate(async a => (await fetch(a.href)).text())
+  assert.match(credits, /saira-extra-condensed/i)
+  await press(p, 'close')
+  await press(p, 'practice')
+  await press(p, 'start-practice')
+  await p.keyboard.press('w')
+  await p.locator('#game[data-stance="cue"]').waitFor({ state: 'attached' })
+  await shoot(p)
+  await visible(p, 'retry')
+  await p.keyboard.press('Backspace')
+  await p.locator('#placement').waitFor()
+  await end(p)
+  await checkSingle(p)
+  assert.equal(new Set(workers.filter(url => url.startsWith('blob:'))).size, 2)
+  console.log('Offline play with bundled AI, appeal worker and credits passed.')
+}
+
+async function checkWebsite(page) {
   await checkFrame(page)
   await checkFree(page)
   await checkControls(page)
@@ -893,6 +951,12 @@ try {
   await checkRoom(page)
   await checkScorecards(page)
   await checkClocks(page)
+}
+
+try {
+  const page = await open()
+  if (offline) await checkPortable(page)
+  else await checkWebsite(page)
   assert.deepEqual(errors, [])
 } finally {
   if (errors.length) console.error(errors)

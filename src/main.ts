@@ -31,11 +31,14 @@ const foley = new Foley()
 const room = new RoomClient(online)
 const prefKey = 'stillroom.options.v1'
 let showHelp = true
-const prefs: Preferences = { audio: true, guides: true, record: true, dots: false, clock: 0, bestOf: 1, difficulty: 'matched' }
+const prefs: Preferences = {
+  audio: true, guides: true, record: true, dots: false, hints: true, adaptive: true,
+  clock: 0, bestOf: 1, difficulty: 'matched'
+}
 try {
   showHelp = !localStorage.getItem('stillroom.controls.v1')
   const saved = JSON.parse(localStorage.getItem(prefKey) || '{}')
-  for (const key of ['audio', 'guides', 'record', 'dots'] as const) {
+  for (const key of ['audio', 'guides', 'record', 'dots', 'hints', 'adaptive'] as const) {
     if (typeof saved[key] === 'boolean') prefs[key] = saved[key]
   }
   if ([0, 15, 30, 60, 600].includes(saved.clock)) prefs.clock = saved.clock
@@ -62,11 +65,11 @@ let director: Director
 let mode: Mode | null = null
 let frame = newFrame()
 let match = newMatch()
+let last: Stroke | null = null
 let aim: Shot = initialAim()
 let manualLift = 0
 let startTime = 0
 let suspendedAt = 0
-let last: Stroke | null = null
 let lastLift = 0
 let jump: Stroke | null = null
 let editing: LayoutEditor | null = null
@@ -135,7 +138,11 @@ function players() {
 function initialAim(): Shot {
   const opening = !frame.last && mode !== 'free'
   const on = mode === 'free' ? frame.balls : targets(frame)
-  return { direction: firstAim(frame.balls, on, opening), power: .5, side: 0, vertical: 0, elevation: .035 }
+  // Keep watching the pocket after the final ball of a drill. There
+  // is no next target to justify a walk back around the table.
+  const direction = mode === 'free' && last?.after === frame && !on.some(b => b.i && b.active)
+    ? last.shot.direction : firstAim(frame.balls, on, opening)
+  return { direction, power: .5, side: 0, vertical: 0, elevation: .035 }
 }
 function notify(text: string, duration = 2100) {
   const notice = el('notice')
@@ -241,7 +248,7 @@ function start(kind: Mode, nextFrame = false, received?: Frame) {
   el('game').hidden = false
   director.camera('table', true)
   enterTurn()
-  if (showHelp && !editing && kind !== 'online' && director.view.threeD &&
+  if (showHelp && prefs.hints && !editing && kind !== 'online' && director.view.threeD &&
       matchMedia('(pointer: fine) and (min-width: 950px) and (min-height: 580px)').matches) {
     el('first-help').innerHTML = basicControls()
     el('first-help').hidden = false
@@ -264,13 +271,14 @@ function icons() {
   el('record').setAttribute('aria-pressed', String(prefs.record))
   el('record').querySelector('span')!.textContent = prefs.record ? 'On' : 'Off'
   director.cueDots = prefs.dots
+  director.view.adaptive = prefs.adaptive
   el('game').dataset.stance = director.mode
   el('instant-replay').hidden = !last || director.moving || !!modal || !!editing
   el('skip').hidden = !director.canSkip || !!modal
   el('stances').hidden = !director.view.threeD || !!editing || director.moving
   for (const b of el('stances').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.do === director.mode))
   replaceHtml(el('shortcuts'), shortcuts(director.mode, !!placing))
-  el('shortcuts').hidden = !director.view.threeD || !!editing || director.moving || !mine()
+  el('shortcuts').hidden = !prefs.hints || !director.view.threeD || !!editing || director.moving || !mine()
 }
 
 function stopClock() {
@@ -895,13 +903,16 @@ function action(id: string) {
       dismiss()
       if (commit(concede(frame))) enterTurn()
       return
-    case 'audio': case 'guides': case 'record': case 'dots':
+    case 'audio': case 'guides': case 'record': case 'dots': case 'hints': case 'adaptive':
       prefs[id] = !prefs[id]
       savePreferences()
       foley.setEnabled(prefs.audio)
       if (id === 'audio' && prefs.audio) foley.unlock()
-      if (modal === 'settings') show('settings')
-      if (!el('more').hidden) el('more').querySelector(`[data-do="${id}"] .value`)!.textContent = prefs[id] ? 'On' : 'Off'
+      // Preserve keyboard focus and scroll position while toggling options.
+      for (const value of document.querySelectorAll(`[data-do="${id}"] .value`)) {
+        value.textContent = prefs[id] ? 'On' : 'Off'
+        value.parentElement!.setAttribute('aria-pressed', String(prefs[id]))
+      }
       icons()
       if (mode) updatePosition()
       return
@@ -1038,13 +1049,13 @@ function keyboard(e: KeyboardEvent) {
       break
     case ' ':
       if (director.canSkip) director.skip()
-      else if (director.mode !== 'table' || placing) strike()
+      else if (director.cueView || !director.view.threeD || placing) strike()
       else if (mayShoot()) notify('Press W to aim', 900)
       break
     case 'enter':
       if (editing) finishEditing(true)
       else if (placing) finishPlacement(true)
-      else if (director.mode !== 'table') strike()
+      else if (director.cueView || !director.view.threeD) strike()
       break
     case 'arrowup': case 'arrowdown': case 'arrowleft': case 'arrowright': {
       if (!mayShoot()) return
@@ -1297,7 +1308,7 @@ async function boot() {
   foley.setEnabled(prefs.audio)
   bind(canvas)
   home()
-  room.joinFromURL()
+  if (location.protocol !== 'file:') room.joinFromURL()
   el('loading').hidden = true
   canvas.addEventListener('webglcontextrestored', () => director.invalidate())
 }

@@ -8,6 +8,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && tsc -p server && vite build",
     "room": "npm run build && wrangler dev --local",
+    "offline": "node scripts/offline.mjs",
+    "smoke:offline": "npm run offline && node scripts/smoke.mjs --offline",
     "deploy": "npm run check && wrangler deploy",
     "smoke": "node scripts/smoke.mjs",
     "preview": "vite preview",

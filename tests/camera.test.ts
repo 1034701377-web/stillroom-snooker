@@ -112,6 +112,38 @@ test('the eye keeps up with a held key on both sides of the angle wrap, even at 
   }
 })
 
+test('a change of ends eases in and out, keeps pockets in frame and never flips across 180°', () => {
+  const direction = new Vector3()
+  for (const [w, h] of sizes) {
+    const eye = new PerspectiveCamera(42, 1, .012, 52)
+    const rig = cameraRig(eye)
+    const start = pose(), end = pose(Math.PI - .01)
+    end.cue = { ...end.cue, x: A - .11, z: B - .09 }
+    rig(start, w, h, 1)
+    const before = eye.position.clone()
+    assert.equal(rig(end, w, h, 2150), true)
+    assert.ok(before.distanceTo(eye.position) < 1e-6)
+    const angles = [0]
+    for (let frame = 1; frame <= 52; frame++) {
+      if (frame === 20) end.direction = heading(-Math.PI + .01)
+      const moving = rig(end, w, h, 2150 + frame * 1000 / 60)
+      eye.getWorldDirection(direction)
+      const a = Math.atan2(direction.z, direction.x)
+      const delta = a - angles.at(-1)!
+      const step = Math.atan2(Math.sin(delta), Math.cos(delta))
+      assert.ok(step >= -1e-6 && step < .14, String(step))
+      angles.push(angles.at(-1)! + step)
+      for (const x of [-A - .05, 0, A + .05]) for (const z of [-B - .05, B + .05]) {
+        const p = new Vector3(x, .041, z).project(eye)
+        assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y)) < 1)
+      }
+      if (frame === 52) assert.equal(moving, false)
+    }
+    assert.ok(angles[1] < .01)
+    assert.ok(Math.abs(angles.at(-1)! - Math.PI - .01) < 1e-6)
+  }
+})
+
 test('mouse inspection changes the view without moving the eye or steering the cue', () => {
   for (const mode of ['table', 'cue'] as const) for (const [w, h] of sizes.slice(0, 4)) {
     const eye = new PerspectiveCamera(42, 1, .012, 52)

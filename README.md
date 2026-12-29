@@ -1,50 +1,71 @@
 <p align="center"><img src="./public/mark.svg" width="64" alt=""></p>
 
 <h1 align="center">Stillroom · Snooker</h1>
-<p align="center">A first-person 3D snooker simulator for the web · <a href="https://stillroom-snooker.llk15091092127.workers.dev/"><strong>Play now</strong></a></p>
+<p align="center">A private snooker room in your browser · <a href="https://stillroom-snooker.llk15091092127.workers.dev/"><strong>Play online</strong></a></p>
 
-一间静谧的深夜私人球房，一张 12 英尺赛级斯诺克球台。采用电影级 ACES 色调映射与定制球房 HDRI 反射、真实第一人称 3D 走台与俯身瞄准操控、克鲁斯堡全英文转播界面，打开网页即可与自适应本地 AI、同机双人/人格分裂、大模型对手或远程好友开局。
+深夜的一间球房，一张 12 英尺斯诺克球台。想先试试手感，可以打开 **Practice → Free Table**，选一个练习球形，俯身瞄准，打完后按 `Backspace` 从同一杆重来。线上站点运行最近一次部署的版本。要体验当前分支，请按下文在本地运行。
 
-## 选一张球桌
+## 键鼠操作
 
-| 首页入口 | 玩法 |
+| 操作 | 按键 |
 | --- | --- |
-| **Single Play** | 选择 `Easy`、`Matched` 或 `Challenge` 自适应 AI（支持侧塞走位与多库解球），支持单局至 35 局 18 胜与可选单杆/整局限时赛（含 10 分钟 Shoot-Out）。 |
-| **Duo Play** | 同机双人或“人格分裂”模式：可自定义双方席位名、开启重打开关、选择 1～35 局赛制与限时赛。 |
-| **Practice** | `Standard Frame`（完整开局、正式规则与一键 `Retry Shot`）或 `Free Table`（右侧三维摆球架自由布球、预设球形与 `Retry Shot`）。 |
-| **Private Room** | 复制一次性链接邀请好友远程入座，支持多局赛制、实时瞄准预览与断线重连。详见 [联机说明](docs/multiplayer.md)。 |
+| 俯身瞄准、站起 | `W` / `S`，也可以用 `↑` / `↓` |
+| 绕白球向左、向右走位 | `A` / `D` 或 `←` / `→`。轻点小幅调整，按住逐渐加速，按住 `Shift` 配合 `A` / `D` 或方向键微调 |
+| 转头观察 | 站立或俯身时按住鼠标左键或右键拖动。击球方向保持不变，`R` 回正视线 |
+| 低位看球 | 站立时按住 `X`，松开回到原高度 |
+| 俯视选线 | `T` 切换俯视，点击台面或目标球定方向，再按 `T` 返回。`V` 循环切换视角 |
+| 力度 | 俯身后向上滚动减力，向下滚动加力。按住 `Shift` 可细调 |
+| 杆法 | `Alt` 加拖动调整击点，`C` 回中心。`Alt` 加滚轮调抬杆角度，后方的球和库边限制最低角度 |
+| 出杆 | 俯身后按 `Space`。画面出现 Skip 后再按一次可快进到停球 |
+| 白球在手 | 在 D 区点击落点，或按 `W` 接受当前位置并俯身。`P` 重新摆放，`Esc` 取消预览 |
+| 重打上一杆 | 练习或允许重打的同机对局按 `Backspace` 或 `Shift` + `R`。自由摆球编辑中 `Backspace` 移除选中的球 |
+| 辅助 | `G` 开关瞄准线，`M` 开关声音。远于半台的目标不显示黄色切角和出球方向 |
 
-## 第一人称 3D 操控
+触摸输入使用独立的手势与触控栏。在主菜单打开键盘图标，或从局内菜单选择 **Controls**，可以查看适合当前设备的说明。熟悉操作后，可以在 **Settings** 里关闭 **Keyboard hints**，收起画面下方的键位提示。
 
-- **站立看台（默认 / `S`）**：鼠标左键拖动 360° 自由环视球台，`A`/`D` 或左右方向键绕母球走位（按住 `Shift` 微调），滚轮缩放，`R` 复位视角，`T` 切换正俯视。
-- **俯身瞄准（`W` 俯身，`X` 低位贴杆，`S` 站起）**：
-  - 鼠标左键水平拖动或 `A`/`D`/方向键精细瞄准；右键拖动可小幅偏头观察薄厚角度。
-  - **滚轮**调力度（台面三维力度条实时显示），按 `Space` 或拉杆松手出杆。
-  - **`Alt + 鼠标拖动`** 直接在母球上调高低杆与左右侧塞（实时移动球杆击点并显示击点准星），**`C`** 键清塞回中。
-  - **`Alt + 滚轮`** 调整抬杆角度，球杆自动避让后方障碍球与库边。
-- **D 区摆球**：白球在手时直接在 D 区点击或拖动落点。
-- **触屏设备（iOS / iPadOS / Android）**：自动切换为暗绒转播触控栏，支持 `Stand / Aim / Top` 视角切换、双指环视缩放、击点盘与拉条出杆。
+**Adaptive resolution** 默认开启。连续转身时若绘制吃力，游戏会暂时降低渲染分辨率。停手和按住 Shift 微调时恢复清晰。希望转身全程维持相同清晰度，可以关闭这项设置。
 
-## 架构与特性
+## 玩法
 
-- **渲染与材质（[src/render/](src/render/)）**：ACES Filmic 色调映射 + 定制球房 HDRI `PMREMGenerator` 环境反射、Strachan 赛级毛呢法线/粗糙度与自然粉笔线、清漆胡桃木库边、荔枝纹黑皮袋口、支持真实三维四元数自转的酚醛树脂球体（可选母球 Pro-Cup 红点）与柔和接触阴影。静止时按需渲染，零空转开销。
-- **物理引擎（[src/physics/](src/physics/)）**：240Hz 连续碰撞时刻（TOI）求解，校准赛级库边恢复系数（0.78–0.86）与加塞碰库耦合、球体三维四元数旋转记录与回放插值。
-- **规则与裁判（[src/rules/](src/rules/)）**：完整 WPBSA 2024–25 规则——红彩交替、彩球指定、粉球复位、自由球判定、贴球与推击、跳球、连击、三失判负警告、`No Miss`、单人犯规 `Appeal` 独立 Worker 复核、超分非模态认输与平局争黑。
-- **AI 与大模型接口（[src/ai/](src/ai/)、[src/agent/](src/agent/)）**：本地 Worker 自适应选杆（支持加塞走位与多库解球）；设置面板内置离线模拟 LLM 对手与 OpenAI 兼容接口（密钥仅存浏览器内存，支持自定义击球参数与侧边对话抽屉），详见 [模型接入说明](docs/players.md)。
-- **双真人联机（[server/](server/)、[src/net/](src/net/)）**：Cloudflare Workers + 可休眠 SQLite Durable Objects，支持多局赛制、实时瞄准同步与断线恢复。
+- **Single Player** 可选 Easy、Matched 或 Challenge。开启 Record Shots 后，电脑对手按本机记录的表现调整。关闭后暂停学习。
+- **Two Players** 适合同机轮流打，或一个人扮演两个不同选手。可自定席位名及重打规则。
+- **Practice** 提供单人计分的 Standard Frame 和自由摆球的 Free Table。可以改球形、确认本次摆位并重打上一杆。
+- **Private Room** 通过邀请链接远程对局，支持瞄准预览和断线重连。详见[联机说明](docs/multiplayer.md)。
 
-## 本地运行
+可配置赛制的模式支持单局到 35 局 18 胜。单机比赛可选 15、30、60 秒出杆时钟或 10 分钟限时局。
 
-需要 Node.js 22.12+ 与 npm：
+## 单文件离线版
+
+在装好依赖的仓库中运行 `npm run offline`，把生成的 `output/offline/Stillroom.html` 复制到电脑上，用浏览器直接打开即可。字体、3D 场景、音效、本地对手、判罚复核都在文件内。同机双人和练习可用。远程双人房请用网站，外部大模型需要另行配置可访问的服务。
+
+运行 `npm run smoke:offline` 会重新生成单文件，再用断网模式的 Chrome 从磁盘打开并测试。
+
+## 开发与测试
+
+使用 Node.js 22.12 或更新版本及 npm。在仓库根目录运行
 
 ```sh
 npm ci
-npm run dev       # 本地开发
-npm run check     # 全部 75 项单元测试 + TypeScript + 生产构建
-npm run room      # 本地 Cloudflare Workers + Durable Objects 联机运行
-npm run smoke     # Playwright 端到端冒烟测试
+npm run dev
 ```
+
+`npm run dev` 启动 Vite，适合调试单机游戏。完整验证和本地双人房用以下命令
+
+```sh
+npm run check
+npm run room
+```
+
+`check` 依次运行单元测试、客户端和服务端 TypeScript 检查以及生产构建。`room` 构建页面并启动本地 Wrangler。保持它运行，在另一个终端执行 `npm run smoke`，用已安装的 Chrome 和隔离的浏览器配置检查 `http://127.0.0.1:8787`。端到端测试会创建并关闭一个本地房间，用本地模拟响应验证模型接口。
+
+## 实现
+
+- [3D 球房](src/render/) 以米为单位构建球台、袋口和球具。灯罩、台呢明暗、球面反射与接触阴影共同决定低视角下的球边。静止时按需绘制。连续慢帧时降低运动中的渲染分辨率，停稳和精调时恢复细节。WebGL 2 不可用时切换到平面球台。
+- [击球与回放](src/physics/) 按 240 Hz 积分并计算步内碰撞时间。击点、抬杆、侧旋、碰库和球体转动进入模拟。瞄准辅助与实际击球共用首段运动计算。
+- [裁判](src/rules/) 处理红彩交替、彩球复位、自由球、贴球、犯规、重摆、连续失误与争黑。争议球可用 Appeal 复核。规则和碰撞均为游戏模拟。
+- [本地对手](src/ai/) 在 Worker 中试算进攻、防守、薄碰回开球区、多库解球和击球误差。另有[大模型接口](docs/players.md)，可使用离线示例或配置兼容接口。
+- [联机](server/) 使用 Cloudflare Workers 与 Durable Objects 维护房间，浏览器在本地完成三维绘制。[客户端](src/net/) 处理入座、消息和重连。
 
 ## 来源与许可
 
-规则、对手、练习、同机玩法与克鲁斯堡全英文转播 UI 体系延续自我的 [PCOL Snooker Enhancements](https://github.com/1034701377-web/pcol-snooker-enhancements)。使用 Three.js 与自托管 `@fontsource/saira-extra-condensed`，详见 [第三方声明](public/licenses.txt)。
+规则、练习工具和对手延续自我的 [PCOL Snooker Enhancements](https://github.com/1034701377-web/pcol-snooker-enhancements)。球房、球具和画面着色由本项目生成。使用 Three.js 和自托管的 Saira Extra Condensed 字体，详见[第三方声明](public/licenses.txt)。

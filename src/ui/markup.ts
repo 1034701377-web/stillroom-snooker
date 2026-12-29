@@ -65,6 +65,8 @@ export interface Preferences {
   audio: boolean
   guides: boolean
   dots: boolean
+  hints: boolean
+  adaptive: boolean
   clock: number
   record: boolean
   bestOf: number
@@ -170,14 +172,16 @@ export function controls(threeD: boolean) {
 }
 
 export const toggle = (act: string, label: string, on: boolean) =>
-  button(act, `${label}<span class="value">${on ? 'On' : 'Off'}</span>`)
+  `<button data-do="${act}" aria-pressed="${on}">${label}<span class="value">${on ? 'On' : 'Off'}</span></button>`
 
-export function settings(p: Preferences) {
+export function settings(p: Preferences, threeD: boolean) {
   return sheet('Settings', `<section class="options">
     ${toggle('audio', 'Sound', p.audio)}
     ${toggle('guides', 'Aiming guide', p.guides)}
     ${toggle('record', 'Record shots', p.record)}
     ${toggle('dots', 'Cue ball dots', p.dots)}
+    ${threeD && matchMedia('(pointer: fine)').matches ? toggle('hints', 'Keyboard hints', p.hints) : ''}
+    ${threeD ? toggle('adaptive', 'Adaptive resolution', p.adaptive) : ''}
     ${button('opponent', 'AI Opponent / LLM')}
     </section><p>With recording on, the AI learns from your shots in Single Player. Your statistics stay on this device.</p>`)
 }
@@ -286,7 +290,7 @@ export function dialog(page: Sheet, state: SheetState) {
         </section>`, match.format.bestOf > 1 ? 'Best of ' + match.format.bestOf : '')
       break
     case 'controls': html = controls(threeD); break
-    case 'settings': html = settings(prefs); break
+    case 'settings': html = settings(prefs, threeD); break
     case 'about': html = about(); break
     case 'layouts':
       html = sheet('Set the table', `<section>
