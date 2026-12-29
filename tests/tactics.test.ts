@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { chooseTurn, executeCandidate } from '../src/ai/index.ts'
 import { approach } from '../src/ai/escapes.ts'
+import { baulkOptions, returnPace } from '../src/ai/safety.ts'
+import { layout, options } from '../src/ai/geometry.ts'
+import { BAULK } from '../src/game/table.ts'
+import { snooker } from '../src/rules/geometry.ts'
 import { simulate, type CueContact } from '../src/physics/index.ts'
 import { newFrame, settle, validateShot } from '../src/rules/index.ts'
 import { FOUL } from '../src/rules/stroke.ts'
@@ -69,4 +73,56 @@ test('escape correction stops at the first blocker, even when the white later cr
   assert.equal(line.gap, .8)
   assert.equal(line.rails, 0)
   assert.equal(line.correction, 0)
+})
+
+test('the delivered safety returns to baulk with cover when the reds are held at the other end', () => {
+  const positions: Layout[] = [
+    { 0: [-1.69, .1295], 4: null },
+    { 0: [-1.3, .1295], 1: null, 5: null, 9: null, 13: null },
+    { 0: [-.91, .3145], 6: null, 10: null },
+    { 0: [-1.69, .6845], 12: null }
+  ]
+  for (const difficulty of ['matched', 'challenge'] as const) {
+    let returns = 0, covers = 0
+    for (const drill of positions) {
+      const frame = position(drill, true)
+      const decision = chooseTurn({ ...challenge, difficulty, frame })
+      assert.ok(decision.shot && decision.trials <= challenge.maxTrials)
+      const sim = simulate(frame.balls, decision.shot, { record: false })
+      const next = settle(frame, decision.shot, sim)
+      assert.equal(next.last!.foulCode, 0)
+      if (next.last!.score || sim.balls[0].x >= BAULK) continue
+      assert.ok(sim.events.some(e => e.kind === 'cushion' && e.i === 0))
+      assert.ok(layout(next).quality < .2)
+      returns++
+      if (snooker(next.balls, next.ballOn).snookered) covers++
+    }
+    assert.ok(returns >= 3)
+    assert.ok(covers >= 2)
+  }
+})
+
+test('a return line cannot supplant an open red, or infer pace from different contacts', () => {
+  const frame = position({ 0: [0, .31], 1: [0, -.21], 16: [-1.04, -.29], 17: [-1.04, .29],
+    18: [-1.04, 0], 20: [.86, 0], 21: [1.42, 0] })
+  const decision = chooseTurn({ ...challenge, frame })
+  assert.ok(decision.shot)
+  assert.equal(settle(frame, decision.shot, simulate(frame.balls, decision.shot, { record: false })).last!.score, 1)
+  const rack = position({ 0: [-1.3, .1295], 2: null }, true)
+  const on = options(rack)
+  assert.equal(baulkOptions({ ...rack, inHand: true }, on, []).length, 0)
+  assert.equal(baulkOptions({ ...rack, freeBall: true }, on, []).length, 0)
+  const lanes = baulkOptions(rack, on, [])
+  assert.ok(lanes.length > 2)
+  const plan = lanes[0]
+  const candidate = { ...decision.shortlist[0], ...plan, predicted: { ...decision.shortlist[0].predicted,
+    score: 0, firstHits: [plan.target], cue: { x: .25, z: .42 } } }
+  const lines = new Map()
+  assert.equal(returnPace(lines, candidate), undefined)
+  const stronger = { ...candidate, shot: { ...candidate.shot, power: candidate.shot.power + .05 },
+    predicted: { ...candidate.predicted, cue: { x: -.63, z: .31 } } }
+  assert.equal(returnPace(lines, { ...stronger, predicted: { ...stronger.predicted, firstHits: [0] } }), undefined)
+  assert.equal(returnPace(lines, { ...stronger, shot: { ...stronger.shot, direction: lanes[1].shot.direction } }), undefined)
+  const refined = returnPace(lines, stronger)
+  assert.ok(refined && refined.shot.power > stronger.shot.power && refined.shot.power <= .79)
 })

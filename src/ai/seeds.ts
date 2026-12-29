@@ -6,6 +6,7 @@ import type { Ball, Point, Shot } from '../game/types.ts'
 import { cueSpeed, initialDirection, powerForSpeed, rollingDistance, SLIDE_DECEL, speedForDistance, VERTICAL_SPIN_GAIN } from '../physics/index.ts'
 import { canPlaceCue, COLOURS, inspect, nominate, placeCue, RED } from '../rules/index.ts'
 import { banks, doubles } from './cushions.ts'
+import { baulkOptions } from './safety.ts'
 import { escapeLines } from './escapes.ts'
 import { handSpots } from '../rules/geometry.ts'
 import { clamp, cross, diameter, distance, dot, lanes, offset, options, pocketLine,
@@ -291,6 +292,13 @@ export function seeds(frame: Frame, angle: number) {
   result.push(...controls.slice(i))
   for (const p of controls) {
     result.push({ ...p, shot: stroke(p.shot.direction, p.shot.power + .075, .25) })
+  }
+  // Keep the strongest direct pot first on short budgets. Interleave
+  // long safeties with attacks rather than postponing them until the end.
+  const returns = baulkOptions(frame, on, attacks)
+  const first = (attacks[0]?.quality ?? 0) > .28 ? 10 : 2
+  for (let j = 0; j < returns.length; j += 4) {
+    result.splice(first + j * 2, 0, ...returns.slice(j, j + 4))
   }
   // A centre line can run straight into the edge of a snooker. Keep a real
   // cushion route available when all visible direct contacts are very thin.

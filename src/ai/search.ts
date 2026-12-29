@@ -3,15 +3,16 @@
 import { cueLift } from '../game/aim.ts'
 import type { Frame } from '../game/frame.ts'
 import { HALF_LENGTH } from '../game/table.ts'
-import type { Simulation } from '../game/types.ts'
+import type { Point, Simulation } from '../game/types.ts'
 import { simulate, type CueContact } from '../physics/index.ts'
 import { handSpots, snooker } from '../rules/geometry.ts'
-import { COLOURS, inspect, remainingPoints, respond, settle, targets } from '../rules/index.ts'
+import { COLOURS, inspect, RED, remainingPoints, respond, settle, targets } from '../rules/index.ts'
 import { clamp, distance, lanes, layout, railGap, rotate, worth } from './geometry.ts'
 import { deliver, executeCandidate, execution, newProfile } from './profile.ts'
 import type { Execution } from './profile.ts'
 import { FOUL } from '../rules/stroke.ts'
 import { approach } from './escapes.ts'
+import { returnPace } from './safety.ts'
 import { attack, diverse, escapePlans, placements, prepare, seeds, withSide } from './seeds.ts'
 import type { Candidate, Plan, TurnDecision, TurnRequest } from './types.ts'
 
@@ -110,7 +111,20 @@ function evaluate(frame: Frame, plan: Plan, after: Frame, sim: Simulation, skill
     const baulk = .5 - cue.x / (2 * HALF_LENGTH)
     const nearest = Math.min(...targets(after).map(t => distance(t, cue)))
     const hidden = next.hidden ? (trailing ? 7 : 1.75) : 0
-    const contain = .6 * rail + .55 * clamp(nearest / 2) + .25 * baulk
+    // A long leave has to protect the white from EVERY red, including a
+    // loose one in baulk. An easy pot for the opponent erases the bonus.
+    const reds = after.ballOn === RED
+    const separation = clamp((nearest - .53) / 1.52)
+    const deep = clamp((baulk - .48) / .39)
+    const safe = clamp(1 - 3.5 * next.quality - 1.6 * next.alternative)
+    const covered = reds && safe && !!snooker(after.balls, RED).snookered
+    // A short leave among reds can look deceptively good to a direct-pot
+    // search. Without a colour for cover, combinations and containing
+    // replies are available even when there is no clear pocket line.
+    const close = covered || next.hidden ? 0 : clamp((.82 - nearest) / .7)
+    const contain = reds
+      ? .31 * rail + .42 * separation + .11 * baulk + safe * (1.16 * deep * separation + (covered ? .36 : 0)) - .68 * close
+      : .6 * rail + .55 * clamp(nearest / 2) + .25 * baulk
     const opening = plan.kind === 'break' ? 4 * (baulk - .6) : 0
     const leak = potential * (margin > 0 ? 1.2 : 1)
     return hidden + contain + opening - leak - .45
@@ -177,7 +191,8 @@ export function chooseTurn(request: TurnRequest): TurnDecision {
     return { trial, line, sim }
   }
 
-  let positionPairs = 0
+  let positionPairs = 0, paceTrials = 0
+  const returnLines = new Map<Point, Candidate>()
   const escapes: Omit<Attempt, 'loss'>[] = []
   for (const [index, plan] of plans.entries()) {
     if (!room(legal ? .53 : .87)) break
@@ -194,9 +209,13 @@ export function chooseTurn(request: TurnRequest): TurnDecision {
     } else if (plan.kind === 'escape' && !predicted.foulCode && line && line.rails) {
       escapes.push({ plan, line })
     }
+    if (paceTrials < 2) {
+      const pace = returnPace(returnLines, trial.candidate)
+      if (pace) { plans.splice(index + 1, 0, pace); paceTrials++ }
+    }
     // Spend at most six trials on running/check side, only for routes
     // where a successful pot actually takes the white to a cushion.
-    if (positionPairs < 3 && !plan.shot.side && predicted.score > 0 && after.winner === null &&
+    if (positionPairs < 3 && plan.pocket !== null && !plan.shot.side && predicted.score > 0 && after.winner === null &&
         sim.events.some(e => e.i === 0 && e.kind === 'cushion')) {
       const travel = distance(start.balls[0], start.balls[plan.target]) - 2 * start.balls[0].r
       plans.splice(index + 1, 0, withSide(plan, .38, travel), withSide(plan, -.38, travel))
@@ -237,17 +256,31 @@ export function chooseTurn(request: TurnRequest): TurnDecision {
     const current = centred.get(line.rails)
     if (!current || Math.abs(line.correction) < Math.abs(current.line!.correction)) centred.set(line.rails, trial)
   }
-  const pool = [...new Set([...ranked.slice(0, 2), ...centred.values(), ...lanes])].slice(0, 6)
-  const safety = ranked.find(t => t.candidate.pocket === null && !t.candidate.predicted.score)
-  if (safety && !pool.includes(safety)) pool[pool.length - 1] = safety
+  const safety = ranked.filter(t => t.candidate.pocket === null && !t.candidate.predicted.score)
+  const defences = safety.slice(0, 1)
+  if (returnLines.size) {
+    // Include a second path home. A nominal snooker or a fluked red is
+    // unlikely to survive every aim and pace sample on a long safety.
+    const first = defences[0]?.candidate
+    const second = safety.find(({ candidate: c }) => c.kind === 'safety' && (c.predicted.cue?.x ?? 0) < -.7 &&
+      (c.target !== first?.target || distance(c.shot.direction, first.shot.direction) > .001))
+    if (second) defences.push(second)
+  }
+  const pool = [...new Set([...ranked.slice(0, 2), ...centred.values(), ...defences, ...lanes])].slice(0, 6)
   // Each new sample has its opposite. A partial round cannot promote a
   // candidate on a single fortunate error, or displace a tested route solely
   // because a slower device did not have time to sample the remaining lanes.
   const verified = (t: Trial) => Number(t.samples.length > 1)
   const compare = (a: Trial, b: Trial) => verified(b) - verified(a) || order(a, b)
-  for (let pair = 0; legal && pair < 3; pair++) {
-    for (const trial of pool.sort(compare)) {
-      if (!room(escapes.length ? 1 : .9, 2)) break
+  for (let pair = 0; legal && pair < 5; pair++) {
+    pool.sort(compare)
+    // Save the closing trials for the next ball after a deliberate pot.
+    // On an uncertain red, spend them instead on the two best defences.
+    const defence = pair >= 3
+    if (defence && (!returnLines.size || pool[0].candidate.kind !== 'safety')) break
+    const finalists = defence ? pool.slice(0, 2) : pool
+    for (const trial of finalists) {
+      if (!room(escapes.length || defence ? 1 : .9, 2)) break
       for (let i = 0; i < 2; i++) {
         const shot = deliver(frame, trial.candidate, skill, Math.random, 2 * pair + i)
         const sim = simulate(trial.start.balls, shot, { record: false })
@@ -265,7 +298,7 @@ export function chooseTurn(request: TurnRequest): TurnDecision {
   pool.sort(compare)
   for (const trial of pool) {
     const { candidate, next, after } = trial
-    if (!room() || !next.best || candidate.predicted.score <= 0 || after.actions.length) continue
+    if (!room() || !next.best || candidate.predicted.score <= 0 || candidate.pocket === null || after.actions.length) continue
     const nomination = after.ballOn === COLOURS ? next.best.target.i : undefined
     const follow = attack({ ...next.best, nomination })
     const before = prepare(after, follow)

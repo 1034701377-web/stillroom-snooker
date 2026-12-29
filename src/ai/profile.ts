@@ -155,7 +155,12 @@ export type Execution = ReturnType<typeof execution>
 
 // Nominal variants are compared on the same paired execution errors. Actual
 // delivery uses independent draws, even when every trial of a pot succeeded.
-const pairs = [[.25, .25, .75], [1 / 12, 7 / 12, 5 / 12], [5 / 12, 1 / 12, 1 / 12]]
+const pairs = [
+  [.25, .25, .75], [1 / 12, 7 / 12, 5 / 12], [5 / 12, 1 / 12, 1 / 12],
+  // Two independent checks for a long safety. Test the edge of the
+  // player's aim and a pace error on the other side of the pocket line.
+  [.035, .47, .87], [.32, .85, .45]
+]
 export function deliver(frame: Frame, plan: Plan, skill: Execution, random: () => number, sample?: number): Shot {
   const { shot, pocket } = plan, target = frame.balls[plan.target]
   const balls = plan.placement ? placeCue(frame, plan.placement).balls : frame.balls

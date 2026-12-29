@@ -1,0 +1,78 @@
+// Outside-red and two-way probes adapted from our userscript. These pace
+// brackets are for Stillroom's cushions and are checked in the live solver.
+import type { Frame } from '../game/frame.ts'
+import { BAULK, HALF_LENGTH, HALF_WIDTH } from '../game/table.ts'
+import type { Ball, Point } from '../game/types.ts'
+import { RED } from '../rules/index.ts'
+import { clamp, clear, diameter, distance, offset, railGap, thinLine, unit, type Lane } from './geometry.ts'
+import type { Candidate, Plan } from './types.ts'
+
+export function baulkOptions(frame: Frame, on: Ball[], attacks: Lane[]) {
+  const plans: Plan[] = []
+  if (frame.inHand || frame.freeBall || frame.ballOn !== RED) return plans
+  const cue = frame.balls[0]
+  const reds = on.filter(b => b.n === 1 && b.x > .1 * HALF_LENGTH && b.x - cue.x > .36 * HALF_LENGTH)
+  if (!reds.length) return plans
+
+  // Find the exposed edge on each side. A clear path to contact does not
+  // guarantee the white can get away without glancing off another red.
+  function edge(thin: number) {
+    let best: { target: number, direction: Point, rank: number } | undefined
+    for (const b of reds) {
+      const direction = thinLine(frame.balls, cue, b, thin)
+      if (!direction) continue
+      const cut = Math.sqrt(1 - thin ** 2)
+      const travel = Math.sqrt(distance(cue, b) ** 2 - (diameter * thin) ** 2) - diameter * cut
+      const contact = offset(cue, direction, travel)
+      if (railGap(contact) < -.001) continue
+      const tangent = offset(direction, unit(contact, b), -cut)
+      const exit = offset(contact, tangent, .2)
+      const clean = clear(frame.balls, contact, exit, b.i)
+      const rank = Math.sign(thin) * b.z / (2 * HALF_WIDTH) + (clean ? .55 : 0)
+      if (!best || rank > best.rank) best = { target: b.i, direction, rank }
+    }
+    return best
+  }
+
+  const pairs: Plan[] = []
+  for (const [thin, pace, extra] of [[.82, .655, .062], [.89, .62, .068], [.945, .58, .06], [.75, .725, 0]]) {
+    for (const sign of [-1, 1]) {
+      const line = edge(sign * thin)
+      if (!line) continue
+      const { target, direction } = line
+      const shot = { direction, power: pace, side: 0, vertical: 0, elevation: .035 }
+      const plan: Plan = { target, shot, kind: 'safety', pocket: null }
+      plans.push(plan)
+      if (extra) pairs.push({ ...plan, shot: { ...shot, power: pace + extra } })
+    }
+  }
+  // A thick cut can use draw. A thin cut can run the white around the
+  // cushions. Keep the actual pocket line, including compensation for throw.
+  for (const route of attacks.filter(r => r.kind === 'attack' && reds.includes(r.target)).slice(0, 2)) {
+    const full = route.cut > .72
+    const shot = { direction: route.direction, power: full ? .71 : .59 + .13 * route.cut,
+      vertical: full ? -.58 : 0, side: 0, elevation: .035 }
+    plans.splice(2, 0, { target: route.target.i, kind: 'attack', pocket: route.pocket, shot })
+  }
+  return [...plans, ...pairs]
+}
+
+// Only the two speeds of one edge share their direction object. Do not
+// extrapolate from different contacts, fouls, or a turn back up the table.
+export function returnPace(lines: Map<Point, Candidate>, c: Candidate): Plan | undefined {
+  const { shot, predicted, target } = c
+  if (c.kind !== 'safety' || shot.side || shot.vertical || shot.power < .55 ||
+    predicted.score !== 0 || !predicted.cue || predicted.firstHits[0] !== target) return
+  const lo = lines.get(shot.direction)
+  if (!lo) {
+    lines.set(shot.direction, c)
+    return
+  }
+  const x = lo.predicted.cue!.x, y = predicted.cue.x
+  const goal = BAULK - .32
+  if (x < goal || x - y < .28 || y > .43 || shot.power <= lo.shot.power) return
+  const estimate = lo.shot.power + (shot.power - lo.shot.power) * (x - goal) / (x - y)
+  const power = clamp(estimate, lo.shot.power, Math.min(.79, shot.power + .085))
+  if (Math.min(Math.abs(power - shot.power), Math.abs(power - lo.shot.power)) < .012) return
+  return { target, kind: 'safety', pocket: null, shot: { ...shot, power } }
+}
