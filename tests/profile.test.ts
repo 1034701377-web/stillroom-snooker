@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { deliver, execution, loadProfile, newProfile, observeShot, recordShot } from '../src/ai/profile.ts'
 import { directAttack, newFrame, settle } from '../src/rules/index.ts'
-import { POCKETS } from '../src/game/table.ts'
+import { HALF_LENGTH, HALF_WIDTH, POCKETS, RADIUS } from '../src/game/table.ts'
 import { simulate } from '../src/physics/index.ts'
 
 function take(cue: number, red: number, dx: number, power: number) {
@@ -85,10 +85,12 @@ test('delivery and the scorecard agree on direct shots near the half-diagonal cu
   const plan = { kind: 'attack', target: 1, pocket: 5, shot } as const
   const skill = { ...execution(newProfile(), 'matched'), angle: .0005, longAngle: .006 }
   Object.assign(frame.balls[1], { x: pocket.x - direction.x, z: pocket.z - direction.z })
-  for (const d of [2.025, 2.06]) {
+  // At full contact neither ball travels the intervening diameter.
+  const threshold = Math.hypot(HALF_LENGTH, HALF_WIDTH) + 2 * RADIUS
+  for (const d of [threshold - .004, threshold + .004]) {
     Object.assign(frame.balls[0], { x: pocket.x - direction.x * d, z: pocket.z - direction.z * d })
     const attack = directAttack(frame, shot)
-    assert.equal(attack?.long, d === 2.06)
+    assert.equal(attack?.long, d > threshold)
     const sigma = attack?.long ? skill.longAngle : skill.angle
     const uniform = { ...skill, angle: sigma, longAngle: sigma }
     assert.deepEqual(deliver(frame, plan, skill, () => 1), deliver(frame, plan, uniform, () => 1))

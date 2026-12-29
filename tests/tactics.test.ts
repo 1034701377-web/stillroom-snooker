@@ -4,7 +4,7 @@ import { chooseTurn, executeCandidate } from '../src/ai/index.ts'
 import { approach } from '../src/ai/escapes.ts'
 import { baulkOptions, returnPace } from '../src/ai/safety.ts'
 import { layout, options } from '../src/ai/geometry.ts'
-import { BAULK } from '../src/game/table.ts'
+import { BAULK, HALF_WIDTH } from '../src/game/table.ts'
 import { snooker } from '../src/rules/geometry.ts'
 import { simulate, type CueContact } from '../src/physics/index.ts'
 import { newFrame, settle, validateShot } from '../src/rules/index.ts'
@@ -30,7 +30,10 @@ test('multi-cushion escapes handle a narrow gap, a rail and a triangle on both s
   const drills: Layout[] = [
     { 0: [-.82, .18], 1: [1.32, -.12], 16: [-.76, .17], 17: [-.82, .24], 18: [-.88, .18], 19: [.39, -.65] },
     { 0: [.832, .195], 1: [-1.341, -.218], 16: [.776, .18], 17: [.833, .258], 18: [.89, .2], 19: [-.373, -.641] },
-    { 0: [-.8, .84], 1: [1.29, .04], 16: [-.738, .811], 17: [-.84, .752], 18: [-.78, .748], 19: [-.95, .818] },
+    // Keep the near cluster 22.75 mm off the long cushion. Another 7 mm
+    // opens up a legitimate one-cushion route through the same cluster.
+    { 0: [-.8, HALF_WIDTH - .049], 1: [1.29, .04], 16: [-.738, HALF_WIDTH - .078],
+      17: [-.84, HALF_WIDTH - .137], 18: [-.78, HALF_WIDTH - .141], 19: [-.95, HALF_WIDTH - .071] },
     { 0: [.8, -.18], 1: [-.79, .6], 16: [.72, -.14], 17: [.775, -.25], 18: [.87, -.18], 19: [.9, .4] }
   ]
   for (const drill of drills) for (const sign of [1, -1]) {
@@ -99,12 +102,22 @@ test('the delivered safety returns to baulk with cover when the reds are held at
     { 0: [-.91, .3145], 6: null, 10: null },
     { 0: [-1.69, .6845], 12: null }
   ]
+  // Test the same signed delivery error from opposite sides. A small
+  // error can graze a different baulk colour, even on a sound plan.
+  let totalCovers = 0
   for (const difficulty of ['matched', 'challenge'] as const) {
-    let returns = 0, covers = 0
-    for (const drill of positions) {
+    let planned = 0, returns = 0, covers = 0
+    for (const drill of positions) for (const sign of [1, -1]) {
       const frame = position(drill, true)
-      const decision = chooseTurn({ ...challenge, difficulty, frame })
+      for (const b of frame.balls) b.z *= sign
+      const request = { ...challenge, difficulty, frame }
+      const decision = chooseTurn(request)
       assert.ok(decision.shot && decision.trials <= challenge.maxTrials)
+      const best = decision.shortlist[0]
+      assert.deepEqual(decision.shot, executeCandidate(request, best))
+      const path = simulate(frame.balls, best.shot, { record: false })
+      const nominal = settle(frame, best.shot, path)
+      if (nominal.last!.score === 0 && path.balls[0].x < BAULK && snooker(nominal.balls, nominal.ballOn).snookered) planned++
       const sim = simulate(frame.balls, decision.shot, { record: false })
       const next = settle(frame, decision.shot, sim)
       assert.equal(next.last!.foulCode, 0)
@@ -114,9 +127,12 @@ test('the delivered safety returns to baulk with cover when the reds are held at
       returns++
       if (snooker(next.balls, next.ballOn).snookered) covers++
     }
-    assert.ok(returns >= 3)
-    assert.ok(covers >= 2)
+    assert.ok(planned >= 4, `${difficulty} should find cover on at least half the layouts`)
+    assert.ok(returns >= 6, `${difficulty} should return to baulk on three out of four shots`)
+    assert.ok(covers * 2 >= returns, `${difficulty} should convert at least half the returns to snookers`)
+    totalCovers += covers
   }
+  assert.ok(totalCovers >= 8, 'at least half of all delivered strokes should return with cover')
 })
 
 test('a return line cannot supplant an open red, or infer pace from different contacts', () => {

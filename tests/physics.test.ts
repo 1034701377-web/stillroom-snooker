@@ -7,7 +7,7 @@ import { bed } from '../src/physics/bed.ts'
 import { Replay } from '../src/game/replay.ts'
 import { newFrame } from '../src/rules/index.ts'
 import { cushionPaths, railDistance } from '../src/physics/geometry.ts'
-import { cueSpeed, initialDirection, powerForSpeed, rollingDistance, simulate, speedForDistance, SLIDE_DECEL } from '../src/physics/index.ts'
+import { cueSpeed, initialDirection, powerForSpeed, rollingDistance, simulate, speedForDistance, SLIDE_DECEL, type CueContact } from '../src/physics/index.ts'
 
 function ball(i: number, x = 0, z = 0): Ball {
   return { i, n: i ? 1 : 0, r: R, x, y: R, z, active: true }
@@ -178,16 +178,17 @@ test('the back leather on a clean fast pot is separate from the rubber jaws', ()
 })
 
 test('small weight changes at the side-pocket lip separate a hanger from a drop', () => {
-  const start = [ball(0, 0, .7)]
+  // Start at fixed distances from the cushion nose, regardless of bed size.
+  const start = [ball(0, 0, B - .189)]
   const short = simulate(start, stroke(powerForSpeed(.288), 0, 1))
   const over = simulate(start, stroke(powerForSpeed(.29), 0, 1))
-  assert.ok(short.balls[0].active && short.balls[0].z > .87)
+  assert.ok(short.balls[0].active && short.balls[0].z > B - .019)
   assert.deepEqual(over.potted, [0])
   assert.ok(over.duration > short.duration)
-  const rattle = simulate([ball(0, .056, .55)], stroke(powerForSpeed(.9), 0, 1))
+  const rattle = simulate([ball(0, .056, B - .339)], stroke(powerForSpeed(.9), 0, 1))
   assert.deepEqual(rattle.events.map(e => e.kind), ['cushion', 'cushion', 'pot'])
   assert.ok(rattle.events.every(e => e.pocket === 4))
-  const wide = simulate([ball(0, .057, .55)], stroke(powerForSpeed(.9), 0, 1))
+  const wide = simulate([ball(0, .057, B - .339)], stroke(powerForSpeed(.9), 0, 1))
   assert.equal(wide.events[0].kind, 'cushion')
   assert.ok(wide.balls[0].active && wide.balls[0].z < B - R)
 })
@@ -379,13 +380,30 @@ test('a level shot starts on the cloth even when reusing a body from an airborne
   assert.equal(b.vy, 0)
 })
 
-test('a near-normal bank preserves lateral travel on both sides through successive rails', () => {
+test('a square approach meets the nose at the measured ball-centre limits on all four sides', () => {
+  for (const sign of [-1, 1]) {
+    for (const [x, z, limit] of [[sign, 0, 1.77075], [0, sign, .87035]]) {
+      const cue = ball(0, -1.04, -.145)
+      const ray = railDistance(cue, { x, z }, R)
+      assert.ok(Math.abs(ray + cue.x * x + cue.z * z - limit) < 1e-6)
+      for (const power of [.4, .7, 1]) {
+        const contacts: CueContact[] = []
+        simulate([cue], stroke(power, x, z, { elevation: .03502355 }), { record: false, contacts })
+        const first = contacts[0]
+        assert.equal(first.kind, 'cushion')
+        assert.ok(Math.abs(first.x * x + first.z * z - limit) < 1e-6)
+      }
+    }
+  }
+})
+
+test('a near-normal bank preserves length and lateral travel on both sides through successive rails', () => {
   // Same bridge and bearing, measured at fixed instants. Do not use a
   // pocket verdict alone: different speeds can fall into the same pocket.
   for (const sign of [-1, 1]) {
-    for (const [power, t, lateral, count] of [
-      [.5, 2.505, .4599, 1], [.62, 2.505, .5806, 1],
-      [.8, 2.004, .6728, 2], [.92, 1.503, .6742, 2], [1, 2.004, .8177, 3]
+    for (const [power, t, along, lateral, count] of [
+      [.5, 2.505, .4200, .4599, 1], [.62, 2.505, -.9740, .5806, 1],
+      [.8, 2.004, -.5023, .6728, 2], [.92, 1.503, .4688, .6742, 2], [1, 2.004, -.0432, .8177, 3]
     ]) {
       const start = ball(0, -1.04, sign * .145)
       const shot = stroke(power, .99709517, sign * .0676392, { elevation: .03502355 })
@@ -393,9 +411,10 @@ test('a near-normal bank preserves lateral travel on both sides through successi
       const i = sim.frames.findIndex(f => f.t >= t)
       assert.ok(i > 0)
       const a = sim.frames[i - 1], b = sim.frames[i]
-      const z = a.xyz[2] + (b.xyz[2] - a.xyz[2]) * (t - a.t) / (b.t - a.t)
+      const value = (axis: number) => a.xyz[axis] + (b.xyz[axis] - a.xyz[axis]) * (t - a.t) / (b.t - a.t)
       assert.equal(sim.events.filter(e => e.kind === 'cushion' && e.t < t).length, count)
-      assert.ok(Math.abs(z - sign * lateral) < .016, `bank ${power} at ${t}s`)
+      assert.ok(Math.abs(value(0) - along) < (count === 1 ? .009 : .024), `length at ${power} and ${t}s`)
+      assert.ok(Math.abs(value(2) - sign * lateral) < .012, `lateral at ${power} and ${t}s`)
     }
   }
 })

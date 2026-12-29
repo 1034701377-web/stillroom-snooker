@@ -3,8 +3,11 @@ import type { Ball, Point } from './types.ts'
 export const RADIUS = .02625
 /** Maximum offset of the cue tip from the striking axis, in ball radii. */
 export const TIP_OFFSET = .60
-export const HALF_LENGTH = 3.569 / 2
-export const HALF_WIDTH = 1.778 / 2
+// Stillroom's cloth between cushion noses, in metres. Square returns at
+// either end put the ball centre at |x|=1.77075 or |z|=.87035. The same
+// dimensions drive bed, jaws, spots, cue clearance and the shot solver.
+export const HALF_LENGTH = 3.594 / 2
+export const HALF_WIDTH = 1.7932 / 2
 export const BAULK = -HALF_LENGTH + .737
 export const D_RADIUS = .292
 export const SPOTS: Record<number, Point> = {

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { HALF_LENGTH, HALF_WIDTH } from '../game/table.ts'
 import { interior } from './room/interior.ts'
 import { height, lampY, glassHeight, paintCeiling, paintFloor, type Wall } from './room/paint.ts'
 
@@ -125,7 +126,7 @@ export function environment(renderer: THREE.WebGLRenderer, room: THREE.Group) {
     envScene.add(mesh)
     return mesh
   }
-  card(emitter(.012, .16, .043), 3.57, 1.78, -.19).rotation.x = -Math.PI / 2
+  card(emitter(.012, .16, .043), 2 * HALF_LENGTH, 2 * HALF_WIDTH, -.19).rotation.x = -Math.PI / 2
   card(emitter(1.8, 1.73, 1.59), 2.85, .77, glassHeight).rotation.x = Math.PI / 2
   card(emitter(12.3, 11.87, 10.95), 2.85, .55, glassHeight - .001).rotation.x = Math.PI / 2
   plans.forEach((wall, i) => {
