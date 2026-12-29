@@ -1,7 +1,7 @@
 import { HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, RADIUS } from '../game/table.ts'
 import type { Simulation } from '../game/types.ts'
 import { leatherStart } from './geometry.ts'
-import { bounce, clothRestitution, clothThreshold, dampSide, type Body } from './contact.ts'
+import { bounce, clothRestitution, clothThreshold, dampSide, type Body } from './motion.ts'
 
 export const potHeight = .004
 

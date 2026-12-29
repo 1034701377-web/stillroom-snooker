@@ -4,7 +4,7 @@
 import type { Frame, Inspection, Response, Seat, Statistics } from '../game/frame.ts'
 import { rack } from '../game/table.ts'
 import type { Point, Shot, Simulation } from '../game/types.ts'
-import { initialDirection } from '../physics/contact.ts'
+import { initialDirection } from '../physics/delivery.ts'
 import {
   COLOURS, RED, freeBallAfterFoul, inferColour, legalD, putInHand, respot, touching, visibility
 } from './geometry.ts'

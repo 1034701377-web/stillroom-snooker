@@ -1,5 +1,5 @@
 import type { Ball, Point, Simulation } from '../game/types.ts'
-import type { Body } from './contact.ts'
+import type { Body } from './motion.ts'
 
 export const hz = 240
 export const dt = 1 / hz

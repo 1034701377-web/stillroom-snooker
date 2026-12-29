@@ -3,7 +3,7 @@
 import type { Frame, Outcome, Statistics } from '../game/frame.ts'
 import { HALF_LENGTH, HALF_WIDTH, POCKETS } from '../game/table.ts'
 import type { Ball, Point, Shot, Simulation } from '../game/types.ts'
-import { initialDirection } from '../physics/contact.ts'
+import { initialDirection } from '../physics/delivery.ts'
 import { COLOURS, RED, snooker, touching } from './geometry.ts'
 
 export const FOUL = {

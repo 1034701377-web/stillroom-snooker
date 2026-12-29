@@ -1,7 +1,9 @@
 import { cueLift } from '../game/aim.ts'
 import { HALF_LENGTH as A, HALF_WIDTH as B, RADIUS as R } from '../game/table.ts'
 import type { Ball, Point, Shot } from '../game/types.ts'
-import { bounce, cushion, dampSide, kick, strike, type Body } from '../physics/contact.ts'
+import { cushion } from '../physics/contact.ts'
+import { strike } from '../physics/delivery.ts'
+import { bounce, dampSide, kick, type Body } from '../physics/motion.ts'
 import { bodies, dt } from '../physics/flight.ts'
 import { nextHit } from '../physics/sweep.ts'
 

@@ -1,11 +1,15 @@
 import type { Ball, Point, Shot, Simulation } from '../game/types.ts'
 import { bodies, dt, emptySimulation, hz, SightTrace } from './flight.ts'
 import { bed, pocketSteps } from './bed.ts'
-import { collide, cushion, kick, splitHit, strike, type Body } from './contact.ts'
+import { collide, cushion, splitHit } from './contact.ts'
+import { strike } from './delivery.ts'
+import { kick, type Body } from './motion.ts'
 import { observe } from './stroke.ts'
 import { nextHit } from './sweep.ts'
 
-export { ballTransfer, cueSpeed, initialDirection, powerForSpeed, rollingDistance, speedForDistance, SLIDE_DECEL, SIDE_SPIN_GAIN, VERTICAL_SPIN_GAIN } from './contact.ts'
+export { ballTransfer } from './contact.ts'
+export { cueSpeed, initialDirection, powerForSpeed, SIDE_SPIN_GAIN, VERTICAL_SPIN_GAIN } from './delivery.ts'
+export { rollingDistance, speedForDistance, SLIDE_DECEL } from './motion.ts'
 
 export function rotationsFor(balls: readonly Ball[]) {
   const q = new Float32Array(4 * balls.length)

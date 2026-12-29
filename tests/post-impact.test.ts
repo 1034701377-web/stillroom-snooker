@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { RADIUS as r } from '../src/game/table.ts'
-import { bounce, collide, kick, type Body } from '../src/physics/contact.ts'
+import { collide } from '../src/physics/contact.ts'
+import { bounce, kick, type Body } from '../src/physics/motion.ts'
 import { bodies } from '../src/physics/flight.ts'
 
 function pair(h: number, dz: number, vx: number, vy: number) {

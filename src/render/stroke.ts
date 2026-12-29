@@ -1,7 +1,7 @@
 import { clamp, guide } from '../game/aim.ts'
 import type { Ball, Point, Shot } from '../game/types.ts'
 import { TIP_OFFSET } from '../game/table.ts'
-import { cueSpeed } from '../physics/contact.ts'
+import { cueSpeed } from '../physics/delivery.ts'
 
 // Set the tip at the same mark on every shot. Power changes the length
 // of the backswing only when the player actually draws the cue.

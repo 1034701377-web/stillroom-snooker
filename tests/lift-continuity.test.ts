@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { sightline } from '../src/game/aim.ts'
 import { RADIUS as r } from '../src/game/table.ts'
-import { strike } from '../src/physics/contact.ts'
+import { strike } from '../src/physics/delivery.ts'
 import { bodies } from '../src/physics/flight.ts'
 import { simulate } from '../src/physics/index.ts'
 

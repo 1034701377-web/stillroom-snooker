@@ -1,6 +1,6 @@
 import { HALF_LENGTH as A, HALF_WIDTH as B } from '../game/table.ts'
 import { timeOfContact, traceRail } from './geometry.ts'
-import type { Body } from './contact.ts'
+import type { Body } from './motion.ts'
 import { potHeight } from './bed.ts'
 
 const nose = .036
