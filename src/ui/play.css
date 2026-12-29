@@ -32,6 +32,14 @@
 .middle small ~ time { padding-left: 12px; border-left: 1px solid var(--pc-line) }
 .urgent { color: var(--pc-amber) }
 .solo-title { padding-inline: 16px }
+.drill-meter { display: none }
+@media (pointer: fine) and (min-width: 580px) {
+  #game[data-stance="cue"] .drill-meter { display: inline-flex; align-items: baseline; gap: .5em;
+    padding-left: .9em; border-left: 1px solid var(--pc-line); color: var(--pc-soft); font-size: .76em;
+    line-height: 1; letter-spacing: .045em }
+  #drill-power { min-width: 2.2em; font-size: 1.32em; text-align: right; font-weight: 600;
+    color: #f0ece5; font-variant-numeric: tabular-nums; letter-spacing: .015em }
+}
 #pause, #instant-replay, #skip, #chat, #editor, #desk, #more, .actions, #spin-panel, #stances, #dock {
   position: absolute; background: var(--pc-slab); border-radius: 3px;
 }

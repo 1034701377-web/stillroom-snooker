@@ -1,8 +1,13 @@
 import { canRest } from '../physics/geometry.ts'
-import { RADIUS, rack } from './table.ts'
-import type { Ball, Point, Simulation } from './types.ts'
+import { HALF_WIDTH, RADIUS, rack } from './table.ts'
+import type { Ball, Point, Shot, Simulation } from './types.ts'
 
-export type Layout = 'line-up' | 'rack' | 'straight' | 'empty'
+export type Layout = 'line-up' | 'rack' | 'straight' | 'empty' | 'half-ball' | 'weight' | 'double'
+
+export interface PracticeSetup {
+  balls: Ball[]
+  opening?: Shot
+}
 
 export function layout(kind: Layout): Ball[] {
   const balls = rack()
@@ -13,10 +18,14 @@ export function layout(kind: Layout): Ball[] {
     Object.assign(balls[0], { x: .15, z: .36 })
   } else {
     for (const b of balls) b.active = b.i === 0
-    if (kind === 'straight') {
-      Object.assign(balls[0], { x: 0, z: .31 })
-      Object.assign(balls[1], { x: 0, z: -.21, active: true })
+    const pair = (x: number, z: number, redX: number, redZ: number) => {
+      Object.assign(balls[0], { x, z })
+      Object.assign(balls[1], { x: redX, z: redZ, active: true })
     }
+    if (kind === 'straight') pair(0, .31, 0, -.21)
+    if (kind === 'half-ball') pair(.32, -.37 + RADIUS, .84, -.37)
+    if (kind === 'weight') pair(.051, .67 + 2 * RADIUS - HALF_WIDTH, .051, .43 - HALF_WIDTH)
+    if (kind === 'double') pair(-1.07, -.4, -.95, 0)
   }
   return balls
 }
@@ -40,7 +49,19 @@ export function arrange(balls: Ball[], i: number, p: Point | null): Ball[] {
 export class LayoutEditor {
   selected: number | null = null
   private dispensing = false
-  constructor(public balls: Ball[]) {}
+  constructor(public balls: Ball[], public opening?: Shot) {}
+
+  /** A starting sight line only. Actual travel, contacts and pots always
+   * come from the regular shot solver. Moving a ball clears the setup. */
+  static preset(kind: Layout) {
+    const editor = new LayoutEditor(layout(kind))
+    if (kind === 'half-ball' || kind === 'weight') {
+      const cut = kind === 'half-ball'
+      editor.opening = { direction: cut ? { x: 1, z: 0 } : { x: 0, z: -1 },
+        power: cut ? .5 : .32, vertical: 0, side: 0, elevation: .035 }
+    }
+    return editor
+  }
 
   select(i: number | null) {
     this.selected = i
@@ -60,6 +81,7 @@ export class LayoutEditor {
   position(i: number, p: Point | null) {
     const next = arrange(this.balls, i, p)
     if (next === this.balls) return false
+    this.opening = undefined
     this.balls = next
     if (p) this.selected = i
     else this.select(null)

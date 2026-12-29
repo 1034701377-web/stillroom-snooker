@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { contactOpacity, cueLift, firstAim, guide, towards } from '../src/game/aim.ts'
+import { contactOpacity, cueLift, firstAim, guide, sightline, towards } from '../src/game/aim.ts'
 import { arrange, freeResult, layout, LayoutEditor, legalPoint } from '../src/game/practice.ts'
 import { Replay } from '../src/game/replay.ts'
 import { HALF_LENGTH, HALF_WIDTH, POCKETS, RADIUS as R, rack, SPOTS } from '../src/game/table.ts'
@@ -9,7 +9,7 @@ import { initialDirection, simulate } from '../src/physics/index.ts'
 import { inspect, newFrame, settle, targets, validateShot } from '../src/rules/index.ts'
 
 test('each preset has a legal, playable cue and stable identities', () => {
-  for (const preset of ['line-up', 'straight', 'rack', 'empty'] as const) {
+  for (const preset of ['line-up', 'straight', 'rack', 'empty', 'half-ball', 'weight', 'double'] as const) {
     const balls = layout(preset)
     assert.equal(balls.length, 22)
     assert.equal(balls[0].active, true)
@@ -17,6 +17,33 @@ test('each preset has a legal, playable cue and stable identities', () => {
       assert.equal(balls[b.i], b)
       if (b.active) assert.ok(legalPoint(balls, b.i, b))
     }
+  }
+})
+
+test('the cut, pocket weight and double are ordinary editable practice strokes', () => {
+  for (const kind of ['half-ball', 'weight', 'double'] as const) {
+    const setup = LayoutEditor.preset(kind)
+    const { balls } = setup
+    const shot = setup.opening ?? { direction: firstAim(balls, balls), power: .5, side: 0, vertical: 0, elevation: .035 }
+    shot.elevation = cueLift(balls, shot)
+    const sim = simulate(balls, shot, { record: false })
+    assert.deepEqual(sim.potted, [1])
+    const hits = sim.events.filter(e => e.kind === 'cushion' && e.i === 1)
+    if (kind === 'half-ball') {
+      assert.ok(Math.abs(balls[0].z - balls[1].z - R) < 1e-12)
+      assert.equal(hits.length, 0)
+      assert.equal(sim.events.find(e => e.kind === 'pot')?.pocket, 2)
+    } else if (kind === 'weight') {
+      assert.deepEqual(hits.map(e => e.pocket), [1, 1])
+      assert.deepEqual(simulate(balls, { ...shot, power: .38 }).potted, [])
+    } else {
+      assert.deepEqual(hits.map(e => e.pocket), [undefined])
+      assert.equal(sim.events.find(e => e.kind === 'pot')?.pocket, 1)
+    }
+    assert.ok(!setup.position(1, balls[0]))
+    if (kind !== 'double') assert.ok(setup.opening)
+    assert.ok(setup.position(1, { x: balls[1].x + .002, z: balls[1].z }))
+    assert.equal(setup.opening, undefined)
   }
 })
 
@@ -51,6 +78,30 @@ test('the editor accepts real hangers but excludes the slate cut, curved jaws an
       const laid = arrange(balls, 1, hanger)
       assert.ok(laid[1].active)
       assert.ok(!legalPoint(laid, 2, { x: hanger.x - sx * .001, z: hanger.z }))
+    }
+  }
+})
+
+test('a corner hanger can play out, but a shallower line catches the near knuckle first', () => {
+  for (const end of [true, false]) for (const slope of [1.6, 2]) {
+    const cue = { x: HALF_LENGTH + (end ? .00165 : -.0399), z: HALF_WIDTH + (end ? -.0399 : .00165) }
+    const length = .35 / Math.hypot(1, slope)
+    const red = { x: cue.x - (end ? 1 : slope) * length, z: cue.z - (end ? slope : 1) * length }
+    const balls = arrange(arrange(layout('empty'), 0, cue), 1, red)
+    assert.equal(balls[0].x, cue.x)
+    const shot = { direction: towards(cue, red), side: 0, vertical: 0, power: .35, elevation: .035 }
+    shot.elevation = cueLift(balls, shot)
+    const guide = sightline(balls, shot)
+    const sim = simulate(balls, shot)
+    assert.deepEqual(sim.outOfBounds, [])
+    if (slope < 2) {
+      assert.equal(guide.object?.i, 1)
+      assert.deepEqual(sim.firstHits, [1])
+    } else {
+      assert.equal(guide.object, undefined)
+      assert.ok(guide.distance < R)
+      assert.equal(sim.events[0].kind, 'cushion')
+      assert.equal(sim.events[0].pocket, 5)
     }
   }
 })

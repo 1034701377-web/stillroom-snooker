@@ -454,6 +454,62 @@ async function checkFrame(p) {
   console.log('Practice, spin, recovery, replacement sequence and final-shot retry passed.')
 }
 
+async function checkDrills(p) {
+  await press(p, 'practice')
+  await press(p, 'start-free')
+  for (const name of ['weight', 'half-ball', 'double']) {
+    if (name !== 'weight') await press(p, 'edit')
+    await press(p, 'layouts')
+    await press(p, 'layout-' + name)
+    await p.keyboard.press('w')
+    await p.locator('#game[data-stance="cue"]').waitFor({ state: 'attached' })
+    const power = name === 'weight' ? '32' : '50'
+    assert.equal(await p.locator('#power').inputValue(), power)
+    assert.equal(await p.locator('#drill-power').innerText(), power + '%')
+    assert.ok(await p.locator('#drill-power').isVisible())
+    if (!offline) {
+      await settleView(p)
+      await p.evaluate(() => { window.foley.length = 0 })
+    }
+    // Let the complete stroke play. A skip would not exercise the sounds.
+    await p.keyboard.press('Space')
+    await p.waitForFunction(() => !document.querySelector('[data-do="retry"]').disabled &&
+      !document.querySelector('#table-tools').hidden)
+    if (!offline) {
+      await settleView(p)
+      assert.equal((await picture(p)).balls[1].active, false)
+      const sounds = await p.evaluate(() => window.foley.filter(f => !f.loop).map(f => Math.round(f.duration * 1000)))
+      assert.ok(sounds.includes(440), 'the red reached the net')
+      if (name === 'weight') assert.ok(sounds.includes(90), 'a rubber facing rang')
+      if (name === 'half-ball') assert.ok(sounds.includes(85), 'the back leather caught a fast ball')
+    }
+    await p.keyboard.press('Backspace')
+    await p.keyboard.press('w')
+    if (!offline) {
+      await settleView(p)
+      assert.equal((await picture(p)).balls[1].active, true)
+    }
+    assert.equal(await p.locator('#power').inputValue(), power)
+    if (name === 'half-ball') {
+      const before = angle(await picture(p))
+      await p.keyboard.press('Shift+ArrowRight')
+      await settleView(p)
+      assert.notEqual(angle(await picture(p)), before)
+    } else {
+      await p.mouse.move(600, 320)
+      await p.mouse.wheel(0, 120)
+      await p.waitForFunction(percentage => document.querySelector('#power').value === percentage, String(Number(power) + 6))
+      assert.equal(await p.locator('#drill-power').innerText(), (Number(power) + 6) + '%')
+      await shoot(p)
+      if (offline) break
+      await settleView(p)
+      assert.equal((await picture(p)).balls[1].active, true, 'the firmer shot stays up')
+    }
+  }
+  await end(p)
+  console.log('Preset stroke, pocket contact, retry and change of pace passed.')
+}
+
 async function checkFree(p) {
   await press(p, 'practice')
   await press(p, 'start-free')
@@ -948,6 +1004,7 @@ async function checkPortable(p) {
   await p.keyboard.press('Backspace')
   await p.locator('#placement').waitFor()
   await end(p)
+  await checkDrills(p)
   await checkSingle(p)
   assert.equal(new Set(workers.filter(url => url.startsWith('blob:'))).size, 2)
   console.log('Offline play with bundled AI, appeal worker and credits passed.')
@@ -956,6 +1013,7 @@ async function checkPortable(p) {
 async function checkWebsite(page) {
   await checkFrame(page)
   await checkFree(page)
+  await checkDrills(page)
   await checkControls(page)
   await checkSingle(page)
   await checkEndpoint(page)

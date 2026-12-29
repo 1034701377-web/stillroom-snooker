@@ -6,10 +6,10 @@ import { clamp, cueLift, firstAim, heading, towards } from './game/aim.ts'
 import type { Frame, Response } from './game/frame.ts'
 import { applyClockTimeout, clockStatus, finishFrame, newMatch, validBestOf, type MatchFormat } from './game/match.ts'
 import { cancelTurn, opponent, prepare, resetOpponent, think } from './game/player.ts'
-import { freeResult, layout, LayoutEditor, legalPoint, type Layout } from './game/practice.ts'
+import { freeResult, LayoutEditor, legalPoint, type Layout, type PracticeSetup } from './game/practice.ts'
 import type { Stroke } from './game/replay.ts'
 import { BAULK, D_RADIUS, HALF_LENGTH, HALF_WIDTH, RADIUS } from './game/table.ts'
-import type { Ball, Point, Shot } from './game/types.ts'
+import type { Point, Shot } from './game/types.ts'
 import { AIM_INTERVAL_MS } from './net/protocol.ts'
 import { RoomClient, type RoomEvent } from './net/room.ts'
 import { initialDirection, simulate } from './physics/index.ts'
@@ -73,7 +73,7 @@ let suspendedAt = 0
 let lastLift = 0
 let jump: Stroke | null = null
 let editing: LayoutEditor | null = null
-let customRack: Ball[] | undefined
+let customRack: PracticeSetup | undefined
 let previousStance: CameraMode = 'table'
 let placing: Frame | null = null
 let appeal = false
@@ -136,6 +136,9 @@ function players() {
   return match.format.duo?.seats.map(seat => seat.name) ?? ['Player 1', 'Player 2']
 }
 function initialAim(): Shot {
+  if (mode === 'free' && frame.balls === customRack?.balls && customRack.opening) {
+    return { ...customRack.opening }
+  }
   const opening = !frame.last && mode !== 'free'
   const on = mode === 'free' ? frame.balls : targets(frame)
   // Keep watching the pocket after the final ball of a drill. There
@@ -238,8 +241,8 @@ function start(kind: Mode, nextFrame = false, received?: Frame) {
   mode = kind
   frame = received ?? newFrame(match.breaker)
   if (kind === 'free') {
-    if (!nextFrame || !customRack) customRack = layout('line-up')
-    frame = { ...frame, balls: customRack, inHand: false }
+    if (!nextFrame || !customRack) customRack = LayoutEditor.preset('line-up')
+    frame = { ...frame, balls: customRack.balls, inHand: false }
     if (!nextFrame) editing = new LayoutEditor(frame.balls)
   }
   el('stage').dataset.page = 'game'
@@ -375,6 +378,7 @@ function aimUI() {
   updatePosition()
   power.value = String(Math.round(aim.power * 1000) / 10)
   el('strength').textContent = power.value + '%'
+  if (mode === 'free') el('drill-power').textContent = power.value + '%'
   lift.value = String(Math.round(manualLift * 180 / Math.PI))
   for (const item of document.querySelectorAll<HTMLElement>('#tip span, #cue-dot i')) {
     item.style.left = 50 + aim.side * 43 + '%'
@@ -799,8 +803,8 @@ function finishEditing(commit: boolean, stance: CameraMode = 'table') {
   releaseControls()
   const changed = commit && editing.balls !== frame.balls
   if (changed) {
-    customRack = editing.balls
-    frame = { ...newFrame(), inHand: false, balls: customRack }
+    customRack = { balls: editing.balls, opening: editing.opening }
+    frame = { ...newFrame(), inHand: false, balls: customRack.balls }
     last = null
     manualLift = 0
     aim = initialAim()
@@ -835,7 +839,7 @@ function action(id: string) {
   }
   if (id.startsWith('layout-') && editing) {
     dismiss()
-    editing = new LayoutEditor(layout(id.slice(7) as Layout))
+    editing = LayoutEditor.preset(id.slice(7) as Layout)
     refresh()
     return
   }
@@ -1286,7 +1290,7 @@ function bind(canvas: HTMLCanvasElement) {
         flash('readout', el('lift-value').textContent!, 850)
       } else if (mayShoot() && (director.cueView || !view.threeD)) {
         updatePower(aim.power * 100 + pixels * .05)
-        if (e.shiftKey && view.threeD) flash('readout', power.value + '%', 850)
+        if (e.shiftKey && view.threeD && mode !== 'free') flash('readout', power.value + '%', 850)
       } else if (editing || director.mode === 'top' || director.moving) {
         director.magnify(Math.exp(-pixels * .001))
       }

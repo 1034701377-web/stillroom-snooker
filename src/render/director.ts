@@ -5,7 +5,7 @@ import { rotationsFor } from '../physics/index.ts'
 import { clamp } from '../game/aim.ts'
 import type { CameraMode, Picture, Pose, View } from './view.ts'
 import { createPlan } from './plan.ts'
-import { contactMs, cueMotion, deliveryMs, lowerMs, normalPitch, readyGap, riseMs, sightPitch, smooth, standMs } from './stroke.ts'
+import { contactMs, cueMotion, deliveryMs, lowerMs, normalPitch, readyGap, riseMs, sightPitch, smooth, standMs, watchContact } from './stroke.ts'
 
 export async function openTable(canvas: HTMLCanvasElement): Promise<View> {
   const context = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' })
@@ -28,6 +28,7 @@ export class Director {
   private lifting?: Shot
   private cueMotion?: (t: number) => number
   private fromCue = false
+  private standAt = riseMs
   private pausedMs = 0
   private centering?: { start: number, side: number, vertical: number }
   private lookYaw = 0
@@ -159,6 +160,7 @@ export class Director {
     this.lowering = false
     this.lifting = undefined
     this.fromCue = this.cueView
+    this.standAt = this.fromCue ? watchContact(stroke) : riseMs
     this.cueMotion = cueMotion(stroke.before.balls, stroke.shot)
     this.show(stroke.before.balls, stroke.shot, readyGap(stroke.shot.power), this.fromCue || !this.view.threeD, false)
     this.replay = new Replay(stroke)
@@ -226,7 +228,9 @@ export class Director {
       const { shot, before, sim } = replay.stroke
       const ms = now - this.started - contactMs
       const t = ms / 1000
-      scene.rolling = ms >= riseMs + standMs && !this.pausedAt
+      const sinceRise = ms - this.standAt
+      const fixedCue = this.fromCue && sinceRise < 0 && this.standAt > riseMs
+      scene.rolling = (fixedCue || sinceRise >= standMs) && !this.pausedAt
       if (scene.shot) scene.pullback = this.cueMotion!(t)
       if (t >= 0) {
         if (!this.struck && t < .24) this.sound.strike(shot, this.pan(before.balls[0]))
@@ -237,16 +241,16 @@ export class Director {
         })
         scene.balls = replay.balls
         scene.rotations = replay.rotations
-        if (ms >= riseMs && this.cueView) {
+        if (sinceRise >= 0 && this.cueView) {
           // Keep the shot line and fixed anchor. The rig glides up without
           // chasing the white or switching to its distant follow camera.
           this.camera('table', true)
-          this.stanceAt = this.started + contactMs + riseMs
+          this.stanceAt = this.started + contactMs + this.standAt
           this.changed()
         }
-        if (this.fromCue) scene.carry = smooth((ms - riseMs) / (standMs * .86))
-        if (ms >= (this.fromCue ? riseMs + standMs * .86 : 150)) scene.shot = null
-        if (t >= sim.duration && (!this.fromCue || ms >= riseMs + standMs)) return this.skip(true)
+        if (this.fromCue) scene.carry = smooth(sinceRise / (standMs * .86))
+        if (this.fromCue ? sinceRise >= standMs * .86 : ms >= 150) scene.shot = null
+        if (t >= sim.duration && (!this.fromCue || sinceRise >= standMs)) return this.skip(true)
         if (t >= .8 && !this.skippable) {
           this.skippable = true
           this.changed()

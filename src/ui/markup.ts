@@ -195,7 +195,7 @@ export function about() {
 }
 
 export function board(frame: Frame, match: Match, players: string[], mode: Mode) {
-  if (mode === 'free') return '<span class="solo-title">Free Table</span>'
+  if (mode === 'free') return '<span class="solo-title">Free Table<span class="drill-meter">Power <b id="drill-power"></b></span></span>'
   const seat = (n: Seat) => `<div class="player ${n ? 'right' : 'left'} ${frame.player === n ? 'active' : ''}">
     <span class="name">${escapeText(players[n])}</span>${frame.player === n ? '<span id="ball-on"></span>' : ''}
     <span class="break">${n ? '' : 'Brk '}${frame.player === n ? frame.breakPoints : 0}${n ? ' Brk' : ''}</span>
@@ -297,6 +297,9 @@ export function dialog(page: Sheet, state: SheetState) {
       html = sheet('Set the table', `<section>
         ${button('layout-line-up', 'Line-up')}
         ${button('layout-straight', 'Straight red')}
+        ${button('layout-half-ball', 'Half-ball cut')}
+        ${button('layout-weight', 'Pocket weight')}
+        ${button('layout-double', 'Double to middle')}
         ${button('layout-rack', 'Full rack')}
         ${button('layout-empty', 'Clear table')}
       </section>`)
