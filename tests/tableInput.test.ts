@@ -176,10 +176,10 @@ test('a frame covering the entire release tail brings the eye exactly onto the f
     rig(game.paint(start), 1280, 720, start)
     rig(game.paint(start + 320), 1280, 720, start + 320)
     game.key('a', start + 360, false)
-    rig(game.paint(start + 570), 1280, 720, start + 570)
+    rig(game.paint(start + 910), 1280, 720, start + 910)
     const d = eye.getWorldDirection(new Vector3())
     near(Math.atan2(d.z, d.x), bearing(game.aim))
-    assert.equal(game.paint(start + 610).turn, undefined)
+    assert.equal(game.paint(start + 950).turn, undefined)
   }
 })
 

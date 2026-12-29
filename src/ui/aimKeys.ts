@@ -12,26 +12,73 @@ export function controlKey(e: KeyboardEvent) {
 }
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x))
+const cruise = (cue: boolean) => .492 * (cue ? 1 : 1.24)
+const sweepStart = .14, cruiseStart = .30
+const tapTime = .055
 
-/** Integrate velocity analytically. A short press rolls into movement
- * immediately after the first nudge. A longer one crosses into a sweep
- * without a discontinuous jump at a particular display frame. */
+/** Travel since keydown, excluding the instantaneous nudge. Integrate the
+ * speed curve in seconds so a delayed frame can span any number of phases. */
 export function turnMotion(seconds: number, cue: boolean, fine: boolean) {
-  const t = Math.max(0, seconds - .016)
+  const lead = .016
+  const t = Math.max(0, seconds - lead)
   if (fine) {
     const u = Math.min(t, .24)
     return { angle: .003 * t + .004 * (u * u / .48 + t - u), speed: 0 }
   }
-  const first = .144
-  const u = Math.min(first, t)
-  const low = .18 * (u * u / (2 * first) + t - u)
-  const start = .118, duration = .134
-  const v = clamp((t - start) / duration)
-  const high = .312 * (duration * v ** 3 * (1 - v / 2) + Math.max(0, t - start - duration))
-  const scale = cue ? 1 : 1.24
+
+  // Ease into the same small adjustment in both stances. Only a sustained
+  // turn needs the extra walking speed of the standing view.
+  const accel = 1.2
+  const rise = Math.min(t, lead)
+  const initial = accel * rise * rise / (2 * lead)
+  const slow = Math.max(0, Math.min(seconds, sweepStart) - 2 * lead)
+  const speed = initial + accel * slow
+  const angle = initial * rise / 3 + (initial + speed) * slow / 2
+  if (seconds <= sweepStart) return { angle, speed }
+
+  // Cubic Hermite velocity joins the slow ramp to cruise with matching
+  // acceleration at both ends. Integrate the same cubic for travel.
+  const span = cruiseStart - sweepStart
+  const u = Math.min(1, (seconds - sweepStart) / span)
+  const top = cruise(cue), gain = top - speed
+  const a = accel * span, b = 3 * gain - 2 * a, c = a - 2 * gain
   return {
-    angle: (low + high) * scale,
-    speed: (.18 * u / first + .312 * v * v * (3 - 2 * v)) * scale
+    speed: speed + u * (a + u * (b + u * c)),
+    angle: angle + span * u * (speed + u * (a / 2 + u * (b / 3 + u * c / 4)))
+      + top * Math.max(0, seconds - cruiseStart)
+  }
+}
+
+function release(held: number, cue: boolean, sign: number) {
+  const { speed } = turnMotion(held, cue, false)
+  if (!speed) return
+
+  // Light taps brake under drag and a little constant friction. Solve for
+  // the instant velocity reaches zero, even if no frame lands near it.
+  const decay = .085, friction = .011
+  const tapDuration = decay * Math.log1p(speed / friction)
+
+  // Fade the tap brake out over 80 ms. Most of the change is near the
+  // start of the sweep, with zero slope at either end of the transition.
+  const x = clamp((held - .15) / .08)
+  const blend = 1 - (1 - x) ** 6 * (1 + 6 * x)
+  const duration = (1 - blend) * tapDuration + blend * .45
+  const carry = speed * (1 - (speed / cruise(cue)) ** 2)
+  return {
+    duration, fine: held < tapTime,
+    angle(seconds: number) {
+      const t = Math.min(seconds, tapDuration)
+      const tap = -decay * (speed + friction) * Math.expm1(-t / decay) - friction * t
+      if (!blend) return sign * tap
+
+      // Integrate v(1-u)³(1+3u) + 6·carry·u²(1-u)². The second term
+      // softens braking mid-ramp. With carry in [0, v] speed never rises.
+      const u = Math.min(seconds / duration, 1)
+      const left = 1 - u
+      const roll = .4 * speed * (1 - left ** 4 * (1 + 1.5 * u))
+      const shoulder = .2 * carry * (1 - left ** 3 * (1 + 3 * u + 6 * u * u))
+      return sign * ((1 - blend) * tap + blend * duration * (roll + shoulder))
+    }
   }
 }
 
@@ -43,8 +90,7 @@ export class AimKeys {
   private applied = 0
   private fine = false
   private cue = false
-  private coast = 0
-  private duration = 0
+  private coast?: ReturnType<typeof release>
 
   get active() { return !!(this.sign || this.coast) }
 
@@ -52,12 +98,13 @@ export class AimKeys {
   // Keep its short release in the same category as the press.
   get motion(): 'fine' | 'sweep' | undefined {
     if (!this.active) return
-    if (this.coast) return Math.abs(this.coast) < .0017 ? 'fine' : 'sweep'
-    return this.fine || this.last - this.since < 55 ? 'fine' : 'sweep'
+    if (this.coast) return this.coast.fine ? 'fine' : 'sweep'
+    return this.fine || (this.last - this.since) / 1000 < tapTime ? 'fine' : 'sweep'
   }
 
   cancel() {
-    this.sign = this.coast = this.applied = 0
+    this.coast = undefined
+    this.sign = this.applied = 0
     this.last = 0
     this.held.clear()
   }
@@ -66,15 +113,12 @@ export class AimKeys {
     // The frame timestamp may precede a key event in the same task.
     // Never subtract already applied travel when the clocks interleave.
     this.last = Math.max(this.last, now)
-    const elapsed = this.last - this.since
+    const elapsed = (this.last - this.since) / 1000
     let total: number
-    if (this.sign) total = this.sign * turnMotion(elapsed / 1000, this.cue, this.fine).angle
+    if (this.sign) total = this.sign * turnMotion(elapsed, this.cue, this.fine).angle
     else if (this.coast) {
-      // Ease out at the incoming velocity. Use a finite tail so the last
-      // fraction of a degree never drifts after the player has settled.
-      const t = clamp(elapsed / this.duration)
-      total = this.coast * (1 - (1 - t) ** 3)
-      if (t >= 1) this.coast = 0
+      total = this.coast.angle(elapsed)
+      if (elapsed >= this.coast.duration) this.coast = undefined
     } else return 0
     const change = total - this.applied
     this.applied = total
@@ -106,12 +150,8 @@ export class AimKeys {
     if (sign === this.sign && fine === this.fine) return delta
 
     // A reversal, a simultaneous A+D, or Shift brakes the prior turn.
-    this.coast = 0
-    if (!this.held.size && this.sign && !this.fine && !fine) {
-      const speed = turnMotion((now - this.since) / 1000, this.cue, false).speed
-      this.duration = 78 + 96 * clamp(speed / .5)
-      this.coast = this.sign * speed * this.duration / 3000
-    }
+    this.coast = !this.held.size && this.sign && !this.fine && !fine
+      ? release((now - this.since) / 1000, this.cue, this.sign) : undefined
     if (down && sign && sign !== this.sign) delta += sign * (fine ? .000075 : cue ? .00022 : .00029)
     this.since = now
     this.sign = sign
