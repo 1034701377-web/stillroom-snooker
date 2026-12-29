@@ -57,6 +57,61 @@ function pot(f: Frame, i: number) {
   return after
 }
 
+test('solo practice keeps the same player, scores the break and respots colours normally', () => {
+  const initial = layout(RED, 2)
+  const score = (f: Frame, i: number) =>
+    settle(f, shot, simulation(f, { firstHits: [i], potted: [i] }), 2, 'practice')
+  const red = score(initial, 1)
+  assert.equal(red.ballOn, COLOURS)
+  const black = score(nominate(red, 21), 21)
+  assert.ok(black.balls[21].active)
+  assert.equal(black.ballOn, RED)
+  assert.equal(black.breakPoints, 8)
+  const miss = settle(black, shot, simulation(black, { firstHits: [2] }), 3, 'practice')
+  assert.equal(miss.player, 0)
+  assert.equal(miss.breakPoints, 0)
+  assert.equal(miss.stats[0].highBreak, 8)
+  const scratch = settle(miss, shot, simulation(miss, { potted: [0] }), 4, 'practice')
+  assert.deepEqual(scratch.scores, [8, 0])
+  assert.equal(scratch.stats[0].shots, 4)
+  assert.equal(scratch.stats[0].foulPoints, 4)
+  assert.equal(scratch.stats[1].shots, 0)
+  assert.equal(scratch.last?.score, -4)
+  assert.equal(scratch.inHand, true)
+  assert.ok(canPlaceCue(scratch, scratch.balls[0]))
+  assert.deepEqual(scratch.actions, [])
+  assert.equal(scratch.previous, undefined)
+  assert.equal(scratch.freeBall, false)
+  assert.equal(scratch.player, 0)
+  assert.equal(scratch.winner, null)
+  assert.deepEqual(initial.scores, [0, 0])
+})
+
+test('solo practice continues past a winning lead and cannot lose on three misses or tie on Black', () => {
+  let f = layout(1 << 7, 0)
+  f.scores = [70, 0]
+  f = settle(f, shot, simulation(f, { firstHits: [21] }), 1, 'practice')
+  assert.equal(f.winner, null)
+  const complete = settle(f, shot, simulation(f, { firstHits: [21], potted: [21] }), 1, 'practice')
+  assert.equal(complete.winner, 0)
+  assert.equal(complete.scores[0], 77)
+  assert.equal(complete.ballOn, 0)
+  assert.equal(f.balls[21].active, true, 'final shot is reversible')
+  const last = layout(1 << 7, 0)
+  const foul = settle(last, shot, simulation(last), 1, 'practice')
+  assert.equal(foul.winner, 0)
+  assert.equal(foul.respottedBlack, false)
+  assert.deepEqual(foul.actions, [])
+  let reds = newFrame()
+  for (let i = 0; i < 4; i++) {
+    reds = settle(reds, shot, simulation(reds), 2, 'practice')
+    assert.equal(reds.winner, null)
+    assert.equal(reds.player, 0)
+    assert.deepEqual(reds.actions, [])
+  }
+  assert.equal(reds.stats[0].foulPoints, 16)
+})
+
 test('opening state, D placement and the public stroke gate preserve the caller state', () => {
   const f = newFrame(1, 123)
   assert.equal(f.player, 1)

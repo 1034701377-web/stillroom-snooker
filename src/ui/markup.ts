@@ -98,7 +98,7 @@ function setup(panel: Panel, prefs: Preferences, driver: Driver) {
     }
     case 'practice':
       return sheet('Practice', `<section>
-        ${button('start-practice', '<span>Standard Frame<small>Full rack · Match rules</small></span>', 'level')}
+        ${button('start-practice', '<span>Standard Frame<small>Solo · Full rack with scoring</small></span>', 'level')}
         ${button('start-free', '<span>Free Table<small>Set up your own shots</small></span>', 'level')}
         </section>${cancel}`, '', false)
     case 'private':
@@ -169,6 +169,7 @@ export function board(frame: Frame, match: Match, players: string[], mode: Mode)
     <span class="name">${escape(players[n])}</span>${frame.player === n ? '<span id="ball-on"></span>' : ''}
     <span class="break">${n ? '' : 'Brk '}${frame.player === n ? frame.breakPoints : 0}${n ? ' Brk' : ''}</span>
     <span class="score">${frame.scores[n]}</span></div>`
+  if (mode === 'practice') return seat(0)
   const { wins, format } = match
   const series = format.bestOf > 1 ? `${wins[0]} <small>(${format.bestOf})</small> ${wins[1]}` : ''
   const clock = format.shotClockSeconds || (format.frameClockSeconds && !frame.respottedBlack) ? '<time id="timer"></time>' : ''
@@ -199,24 +200,25 @@ function result(frame: Frame, match: Match, players: string[], mode: Mode, canRe
   players = players.map(escape)
   const won = frame.winner!
   const done = match.winner !== null
-  const title = mode === 'practice' ? 'Frame complete' : players[won] + (players[won] === 'You' ? ' win' : ' wins')
+  const solo = mode === 'practice'
+  const title = solo ? 'Practice complete' : players[won] + (players[won] === 'You' ? ' win' : ' wins')
   const rate = (pots: number, shots: number) => shots ? Math.round(100 * pots / shots) + '%' : '–'
   const row = (label: string, metric: (s: Statistics) => number | string) =>
-    `<tr><td>${metric(frame.stats[0])}</td><th>${label}</th><td>${metric(frame.stats[1])}</td></tr>`
+    `<tr><td>${metric(frame.stats[0])}</td><th>${label}</th>${solo ? '' : '<td>' + metric(frame.stats[1]) + '</td>'}</tr>`
   const extra = match.format.bestOf === 1 ? '' : ` · ${match.wins[0]} – ${match.wins[1]}`
   const award = breakAward(frame.breakPoints)
   return sheet(title, `${award ? '<div class="award">' + award + '</div>' : ''}<table class="winner-${won}">
-    <tr class="points"><td>${frame.scores[0]}</td><th>${frame.endReason}</th><td>${frame.scores[1]}</td></tr>
-    <tr><td>${players[0]}</td><th></th><td>${players[1]}</td></tr>
+    <tr class="points"><td>${frame.scores[0]}</td><th>${solo ? 'Score' : frame.endReason}</th>${solo ? '' : '<td>' + frame.scores[1] + '</td>'}</tr>
+    ${solo ? row('Shots', s => s.shots) : `<tr><td>${players[0]}</td><th></th><td>${players[1]}</td></tr>`}
     ${row('Highest break', s => s.highBreak)}
     ${row('50s / 100s', s => s.fifties + ' / ' + s.centuries)}
     ${row('Pot success', s => rate(s.pots, s.attempts))}
     ${row('Long pots', s => rate(s.longPots, s.longAttempts))}
-    ${row('Foul points given', s => s.foulPoints)}
+    ${row(solo ? 'Foul points' : 'Foul points given', s => s.foulPoints)}
     ${row('Avg. shot time', s => s.shots ? (s.seconds / s.shots).toFixed(1) + 's' : '–')}
     </table>
     <div class="split">${canRetry ? button('retry', 'Retry shot', 'key') : ''}${button('home', 'Home', 'key')}
-    ${mode === 'online' && done ? '' : button('next', done ? (canRetry ? 'New match' : 'Retry') : 'Next frame', done ? 'key' : 'primary')}</div>`,
+    ${mode === 'online' && done ? '' : button('next', solo ? 'New rack' : done ? (canRetry ? 'New match' : 'Retry') : 'Next frame', done ? 'key' : 'primary')}</div>`,
     (done && match.format.bestOf > 1 ? 'Match' : 'Frame') + ' result' + extra, false)
 }
 
@@ -248,7 +250,7 @@ export function dialog(page: Sheet, state: SheetState) {
         ${button('close', 'Resume')}
         ${canReplay ? button('replay', 'Replay last shot') : ''}
         ${canRetry ? button('retry', 'Retry shot') : ''}
-        ${button('opponent', 'AI Opponent / LLM')}
+        ${mode === 'single' ? button('opponent', 'AI Opponent / LLM') : ''}
         ${canConcede ? button('concede', 'Concede frame') : ''}
         ${button('controls', 'Controls')}
         ${button('settings', 'Settings')}

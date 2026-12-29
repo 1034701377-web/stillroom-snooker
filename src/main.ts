@@ -109,7 +109,9 @@ room.onAim = shot => {
 }
 
 function practice() { return mode === 'free' || mode === 'practice' }
-function retryEnabled() { return practice() || !!match.format.duo?.seats[0].allowRetry }
+function retryEnabled() {
+  return practice() || (mode === 'duo' && !!match.format.duo?.seats[last?.before.player ?? frame.player].allowRetry)
+}
 function aiSeat() { return mode === 'single' && frame.player === 1 }
 function manualReview() { return frame.actions.includes('award-free') }
 function mine() {
@@ -123,6 +125,7 @@ function mayShoot() {
 }
 
 function players() {
+  if (practice()) return ['Practice']
   if (mode === 'single') return ['You', getPlayer() ? (driver === 'demo' ? 'Simulated LLM' : 'LLM') : levels[prefs.difficulty] + ' AI']
   if (mode === 'online') return room.seat === 0 ? ['You', 'Guest'] : ['Host', 'You']
   return match.format.duo?.seats.map(seat => seat.name) ?? ['Player 1', 'Player 2']
@@ -344,7 +347,7 @@ function updateDesk() {
       text = `<div class="cap">Jump ball review</div><p>Did the white pass over the object ball illegally?</p>
         <div class="acts">${button('jump-clean', 'Legal')}${button('jump-foul', 'Foul')}${button('jump-replay', 'Replay')}</div>`
     } else if (mine() || appeal || (manualReview() && mode === 'single')) {
-      text = decisionCard(frame, inspect(frame, initialDirection(aim)), appeal && !manualReview(), offerConcede, nominating)
+      text = decisionCard(frame, inspect(frame, initialDirection(aim)), appeal && !manualReview(), !practice() && offerConcede, nominating)
     }
   }
   const desk = el('desk')
@@ -399,7 +402,7 @@ function refresh() {
   tickClock()
 }
 
-function enterTurn(resetAim = true) {
+function enterTurn(resetAim = true, restored = false) {
   releaseControls()
   cancelTurn()
   stopClock()
@@ -422,9 +425,13 @@ function enterTurn(resetAim = true) {
     return show('result')
   }
   refresh()
-  if (frame.last && frame.last.score < 0 && (frame.actions.length || frame.last.reasons.includes('Shot clock expired'))) {
+  if (restored) {
+    if (frame.misses >= 2) flash('turn', 'Final warning · Next miss loses frame', 3500)
+  } else if (practice() && frame.last && frame.last.score < 0) {
+    flash('foul', `Foul · ${-frame.last.score} · ${frame.last.reasons.join(' · ')}`, 2400)
+  } else if (frame.last && frame.last.score < 0 && (frame.actions.length || frame.last.reasons.includes('Shot clock expired'))) {
     flash('foul', frame.last.reasons.join(' · ').replace('No contact', 'Missed ball on'), 3100)
-  } else if (!editing && mode !== 'free' && mine() && !frame.actions.length) {
+  } else if (!editing && !practice() && mine() && !frame.actions.length) {
     const turn = mode === 'single' || mode === 'online' ? 'Your turn' : players()[frame.player]
     const target = labels(frame, inspect(frame, initialDirection(aim)), false).target
     if (frame.misses >= 2) flash('turn', 'Final warning · Next miss loses frame', 3500)
@@ -486,7 +493,8 @@ function strike(selected?: Shot, drawn = false) {
   if (takeover && !commit(before)) return
   const elapsed = Math.max(0, performance.now() - startTime) / 1000
   const sim = simulate(before.balls, shot)
-  const after = mode === 'free' ? { ...before, balls: freeResult(sim) } : settle(before, shot, sim, elapsed)
+  const after = mode === 'free' ? { ...before, balls: freeResult(sim) }
+    : settle(before, shot, sim, elapsed, mode === 'practice' ? 'practice' : 'match')
   const stroke = { before, shot, sim, after, elapsed }
   if (mode === 'online' && !room.startShot(before, shot, after)) {
     refresh()
@@ -514,7 +522,7 @@ function complete(stroke: Stroke) {
   if (frame.winner === null && (points === 147 || points === 155 || (points >= 100 && before.breakPoints < 100))) {
     announce(breakAward(points))
   }
-  if (frame.last && frame.last.score < 0 && mode !== 'free') {
+  if (frame.last && frame.last.score < 0 && !practice()) {
     appeal = mode === 'single' && before.player === 0 && !!frame.actions.length
     if (!frame.actions.length) notify('Foul · ' + -frame.last.score)
   }
@@ -525,7 +533,7 @@ function decideJump(foul: boolean) {
   if (!jump) return
   const { before, shot, sim, elapsed } = jump
   sim.jumpFoul = foul
-  jump.after = settle(before, shot, sim, elapsed)
+  jump.after = settle(before, shot, sim, elapsed, mode === 'practice' ? 'practice' : 'match')
   const stroke = jump
   jump = null
   complete(stroke)
@@ -554,10 +562,11 @@ function retry() {
   frame = last.before
   aim = { ...last.shot }
   manualLift = lastLift
-  jump = null
+  jump = last = null
+  director.camera('table', true)
   el('announcement').hidden = true
   notify('')
-  enterTurn(false)
+  enterTurn(false, true)
 }
 
 function commit(next: Frame) {
@@ -626,7 +635,7 @@ function show(page: Sheet, verdict?: string) {
     canReplay: !!last && !director.moving,
     canRetry: retryEnabled() && !!last && !editing && !director.moving,
     driver,
-    canConcede: !director.moving && mine() && inspect(frame).canConcede
+    canConcede: !practice() && !director.moving && mine() && inspect(frame).canConcede
   })
   if (!sheetEl.open) sheetEl.showModal()
 }
@@ -829,11 +838,11 @@ function action(id: string) {
       const menu = el('more')
       menu.hidden = !menu.hidden
       control('more').setAttribute('aria-expanded', String(!menu.hidden))
-      menu.innerHTML = toggle('record', 'Record shots', prefs.record) + button('opponent', 'Opponent / LLM') +
-        (mode === 'free' ? '' : button('concede', 'Concede frame')) +
+      menu.innerHTML = (mode === 'single' ? toggle('record', 'Record shots', prefs.record) + button('opponent', 'Opponent / LLM') : '') +
+        (practice() ? '' : button('concede', 'Concede frame')) +
         toggle('dots', 'Cue ball dots', prefs.dots) + toggle('guides', 'Aiming guide', prefs.guides) +
         button('controls', 'Controls') + button('settings', 'Settings')
-      if (mode !== 'free') control('concede').disabled = !mine() || !inspect(frame).canConcede
+      if (!practice()) control('concede').disabled = !mine() || !inspect(frame).canConcede
       return
     }
     case 'nominate':

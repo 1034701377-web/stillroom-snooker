@@ -175,31 +175,38 @@ function offerFoul(frame: Frame, miss: Miss): Frame {
 
 /** Settle a simulation exactly once. Neither the input frame nor the replay
  * evidence is modified, including when colours have to be returned. */
-export function settle(frame: Frame, shot: Shot, sim: Simulation, elapsedSeconds = 0): Frame {
+export function settle(frame: Frame, shot: Shot, sim: Simulation, elapsedSeconds = 0,
+  format: 'match' | 'practice' = 'match'): Frame {
   if (validateShot(frame, shot)) return frame
   const actor = frame.player, incoming = other(actor)
+  const solo = format === 'practice'
   const on = frame.ballOn === COLOURS
     ? frame.nominatedColour ?? inferColour(frame.balls, initialDirection(shot))!
     : Math.log2(frame.ballOn)
   const { result, balls, next, respots, contacted } = adjudicate(frame, sim, on)
   const { score } = result
   const scores: [number, number] = [...frame.scores]
-  scores[score < 0 ? incoming : actor] += Math.abs(score)
+  if (score >= 0) scores[actor] += score
+  else if (!solo) scores[incoming] -= score
   const stats: [Statistics, Statistics] = [...frame.stats]
   stats[actor] = record(frame, shot, sim, score, elapsedSeconds)
   const after: Frame = {
     ...frame, balls, scores, stats, ...resetChoice,
-    player: score > 0 ? actor : incoming, breakPoints: score > 0 ? frame.breakPoints + score : 0,
+    player: score > 0 || solo ? actor : incoming, breakPoints: score > 0 ? frame.breakPoints + score : 0,
     ballOn: next, inHand: !balls[0].active, misses: 0, actions: [], last: result
   }
   delete after.previous
   if (frame.ballOn === BLACK && score !== 0) {
+    if (solo) return finish(after, actor, 'Final Black')
     if (scores[0] !== scores[1] || frame.respottedBlack)
       return finish(after, leader(after), frame.respottedBlack ? 'Re-spotted Black' : 'Final Black')
     return tieBreak(after)
   }
   respot(balls, respots)
   if (after.inHand) putInHand(balls)
+  // A practice visit ends on a miss or foul, but the same player takes
+  // the next shot. No opponent can claim a free ball, replacement or frame.
+  if (solo) return after
   if (score >= 0) return earlyFinish(after)
 
   const free = freeBallAfterFoul(balls, next, after.inHand)
