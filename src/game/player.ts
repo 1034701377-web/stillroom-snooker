@@ -32,12 +32,13 @@ export function prepare(frame: Frame, turn: TurnDecision) {
   return start
 }
 
-export function think(frame: Frame, difficulty: TurnRequest['difficulty'], profile: boolean,
+export function think(frame: Frame, difficulty: TurnRequest['difficulty'],
   perform: (turn: TurnDecision, speech?: string) => void, onError: () => void) {
   cancelTurn()
   const job = pending = new AbortController()
   const { signal } = job
-  const request: TurnRequest = { frame, difficulty, profile: profile ? loadProfile() : undefined,
+  // Recording controls observations. A paused profile remains available for a matched game.
+  const request: TurnRequest = { frame, difficulty, profile: loadProfile(),
     seed: crypto.getRandomValues(new Uint32Array(1))[0], budgetMs: 1000 }
   const worker = new Worker(new URL('../ai/worker.ts', import.meta.url), { type: 'module' })
   const timer = window.setTimeout(failed, 10000)

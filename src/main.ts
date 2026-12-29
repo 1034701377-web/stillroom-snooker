@@ -445,7 +445,7 @@ function enterTurn(resetAim = true, restored = false) {
 
 function runOpponent() {
   if (!aiSeat() || director.moving || modal || frame.winner !== null || jump || appeal || manualReview()) return
-  think(frame, prefs.difficulty, prefs.record, perform, () => show('ai-error'))
+  think(frame, prefs.difficulty, perform, () => show('ai-error'))
 }
 
 function perform(decision: TurnDecision, speech?: string) {

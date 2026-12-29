@@ -2,16 +2,18 @@
 // The five angular hypotheses are a local difficulty model, not a player rating.
 import { cueLift } from '../game/aim.ts'
 import type { Frame } from '../game/frame.ts'
-import { POCKETS } from '../game/table.ts'
+import { HALF_LENGTH, HALF_WIDTH, POCKETS } from '../game/table.ts'
 import type { Shot, Simulation } from '../game/types.ts'
 import { directAttack, placeCue } from '../rules/index.ts'
-import { clamp, diameter, distance, dot, layout, pocketLine, railGap, rotate, tolerance, visible, options } from './geometry.ts'
+import { visibility } from '../rules/geometry.ts'
+import { clamp, diameter, distance, dot, layout, offset, pocketLine, railGap, rotate, tolerance, unit, visible, options } from './geometry.ts'
 import type { Difficulty, Plan, TurnRequest } from './types.ts'
 
 const key = 'stillroom.ai.v1'
 const hypotheses = [.0004, .0008, .0016, .0032, .0064]
 const prior = [.10, .35, .35, .15, .05]
 const baseAngle = .0010098
+const longThreshold = Math.hypot(HALF_LENGTH, HALF_WIDTH)
 
 function cell() {
   return { slow: hypotheses.map(() => 0), recent: hypotheses.map(() => 0), attempts: 0, pots: 0, weight: 0 }
@@ -29,19 +31,28 @@ export function newProfile() {
 export type PlayerProfile = ReturnType<typeof newProfile>
 
 export function loadProfile(): PlayerProfile {
+  const restored = newProfile()
+  const count = (n: number) => Number.isSafeInteger(n) && n >= 0
   try {
     const data = JSON.parse(localStorage.getItem(key) ?? 'null') as PlayerProfile | null
-    if (data?.version === 1 && Number.isFinite(data.seen) &&
-        [data.global, data.standard, data.long].every(c =>
-          [c.slow, c.recent].every(a => a.length === hypotheses.length && a.every(Number.isFinite)) &&
-          Number.isFinite(c.weight)) &&
-        [data.position, data.escape, data.safety].every(d => Number.isFinite(d.sum) && Number.isFinite(d.weight))) {
-      return data
+    if (data?.version !== 1 || !count(data.seen)) return restored
+    restored.seen = data.seen
+    // Keep independent v1 aggregates if only one cell is corrupt.
+    for (const k of ['global', 'standard', 'long'] as const) {
+      const c = data[k]
+      if (c && [c.slow, c.recent].every(a =>
+        Array.isArray(a) && a.length === hypotheses.length && a.every(Number.isFinite)) &&
+        count(c.attempts) && count(c.pots) && c.pots <= c.attempts &&
+        Number.isFinite(c.weight) && c.weight >= 0) restored[k] = c
+    }
+    for (const k of ['position', 'escape', 'safety'] as const) {
+      const d = data[k]
+      if (d && Number.isFinite(d.sum) && Number.isFinite(d.weight) && d.weight >= 0) restored[k] = d
     }
   } catch {
     // Browser storage may be blocked, or its contents may have been edited.
   }
-  return newProfile()
+  return restored
 }
 
 function residual(d: ReturnType<typeof dimension>, value: number) {
@@ -61,7 +72,10 @@ export function observeShot(profile: PlayerProfile, before: Frame, shot: Shot, s
   updated.seen++
   const cue = before.balls[0]
   const legal = after.last?.foulCode === 0
-  if (!visible(before.balls, cue, options(before))) {
+  // The fast planner checks only three lines. Verify a hidden ball against
+  // the referee's tangent sweep before grading the shot as a forced escape.
+  if (!before.inHand && !visible(before.balls, cue, options(before)) &&
+    visibility(before.balls, before.ballOn, before.freeBallNominee) === 'review') {
     residual(updated.escape, Number(legal) - .5)
   } else if (legal && after.winner === null) {
     if ((after.last?.score ?? 0) > 0) residual(updated.position, layout(after).quality - .4)
@@ -71,15 +85,24 @@ export function observeShot(profile: PlayerProfile, before: Frame, shot: Shot, s
   const { targetIndex, pocketIndex, cut } = intent
   const target = before.balls[targetIndex]
   const { width, aim } = pocketLine(target, pocketIndex)
-  const cueLength = Math.max(.005, distance(cue, target) - diameter * cut)
+  const cueLength = Math.max(.005, intent.travel - distance(target, POCKETS[pocketIndex]))
   const allowance = tolerance(cueLength, distance(target, aim), cut, width)
-  const difficulty = factor(cueLength, cut, clamp(1 - railGap(cue) / .08))
-  const success = simulation.potted.includes(targetIndex)
-  const weight = .65
+  const difficulty = factor(distance(cue, target), cut, clamp(1 - railGap(cue) / .08))
+  const made = simulation.potted.includes(targetIndex)
+  const success = made && legal && (after.last?.score ?? 0) > 0
+  const logs = hypotheses.map(angle => {
+    // A foul after potting the target is neither a scoring pot nor an aiming miss.
+    if (made && !success) return 0
+    const p = .03 + .94 * allowance / Math.hypot(allowance, Math.sqrt(3) * angle * difficulty)
+    return Math.log(success ? p : 1 - p)
+  })
+  // Count confidence by how far this outcome separates the hypotheses.
+  // A miss on a routine ball carries more information than a routine pot.
+  const bits = Math.abs(logs[0] - logs[logs.length - 1]) / Math.LN2
+  const weight = .65 * Math.min(1, bits)
   for (const c of [updated.global, intent.long ? updated.long : updated.standard]) {
     for (let i = 0; i < hypotheses.length; i++) {
-      const p = clamp(allowance / (Math.sqrt(3) * hypotheses[i] * difficulty), .03, .97)
-      const logLikelihood = weight * Math.log(success ? p : 1 - p)
+      const logLikelihood = .65 * logs[i]
       c.slow[i] = .98 * c.slow[i] + logLikelihood
       c.recent[i] = .80 * c.recent[i] + logLikelihood
     }
@@ -141,8 +164,12 @@ export function deliver(frame: Frame, plan: Plan, skill: Execution, random: () =
   const rail = clamp(1 - railGap(cue) / .08)
   const cut = pocket === null || plan.kind === 'double' || plan.kind === 'plant'
     ? 1 : dot(shot.direction, pocketLine(target, pocket).normal)
-  const travel = length + (pocket === null ? 0 : distance(target, POCKETS[pocket]))
-  const sigma = travel > 2 ? skill.longAngle : skill.angle
+  // Match directAttack's range boundary and its cue-to-contact distance.
+  const approach = plan.kind === 'attack' && pocket !== null
+    ? distance(cue, offset(target, unit(target, POCKETS[pocket]), -diameter))
+    : length
+  const travel = approach + (pocket === null ? 0 : distance(target, POCKETS[pocket]))
+  const sigma = travel > longThreshold ? skill.longAngle : skill.angle
   const control = plan.kind === 'escape' ? skill.escape : plan.kind === 'safety' ? skill.safety : 1
   function error(axis: number) {
     if (sample === undefined) return (random() * 2 - 1) * Math.sqrt(3)

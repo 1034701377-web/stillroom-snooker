@@ -152,7 +152,7 @@ test('outcome-blind attack classification updates angular skill separately from 
     for (let i = 0; i < 16; i++) profile = observeShot(profile, f, shot, sim, after)
     return profile
   }
-  const shot = { direction: { x: 0, z: 1 }, power: .44, side: 0, vertical: 0, elevation: .035 }
+  const shot = { direction: { x: 0, z: 1 }, power: .35, side: 0, vertical: 0, elevation: .035 }
   const made = practice(shot)
   const missed = practice({ ...shot, direction: { x: .009, z: Math.sqrt(1 - .009 ** 2) } })
   assert.equal(original.seen, 0)
