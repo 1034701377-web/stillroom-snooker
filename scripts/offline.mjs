@@ -19,8 +19,11 @@ const workers = new Set()
 const portable = {
   name: 'portable',
   setup(builder) {
-    builder.onLoad({ filter: /[\\/](main|player|markup)\.ts$/ }, async ({ path }) => {
+    // Keep the offline entry independent of which module creates a worker
+    // or presents the credits, so moving a controller cannot drop either.
+    builder.onLoad({ filter: /[\\/]src[\\/].*\.ts$/ }, async ({ path }) => {
       let source = await readFile(path, 'utf8')
+      if (!source.includes('new Worker(') && !source.includes('href="/licenses.txt"')) return
       const worker = source.match(/new Worker\(new URL\('([^']+\.ts)', import\.meta\.url\), \{ type: 'module' \}\)/)
       if (worker) {
         const entry = resolve(dirname(path), worker[1])

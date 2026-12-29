@@ -1,4 +1,5 @@
 import type { Difficulty } from '../ai/types.ts'
+import type { Preferences } from './preferences.ts'
 import type { Frame, Seat, Statistics } from '../game/frame.ts'
 import type { Match } from '../game/match.ts'
 import type { Mode } from '../game/session.ts'
@@ -61,17 +62,6 @@ export const responses = {
 }
 export type Panel = 'single' | 'duo' | 'practice' | 'private'
 export type Driver = 'local' | 'demo' | 'endpoint'
-export interface Preferences {
-  audio: boolean
-  guides: boolean
-  dots: boolean
-  hints: boolean
-  adaptive: boolean
-  clock: number
-  record: boolean
-  bestOf: number
-  difficulty: Difficulty
-}
 const cancel = button('close', 'Cancel', 'key')
 export const escapeText = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 

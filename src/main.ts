@@ -5,8 +5,9 @@ import { Foley } from './audio/foley.ts'
 import { clamp, cueLift, heading, towards } from './game/aim.ts'
 import type { Frame, Response } from './game/frame.ts'
 import { DecisionClock } from './game/clock.ts'
-import { finishFrame, newMatch, validBestOf } from './game/match.ts'
-import { cancelTurn, opponent, prepare, resetOpponent, think } from './game/player.ts'
+import { finishFrame, newMatch } from './game/match.ts'
+import { opponentPanel } from './app/opponentPanel.ts'
+import { cancelTurn, prepare, resetOpponent, think } from './app/player.ts'
 import { LayoutEditor, legalPoint, type Layout, type PracticeSetup } from './game/practice.ts'
 import type { Stroke } from './game/replay.ts'
 import { isPractice, localFormat, openingShot, playShot, receiveShot, retryAllowed, ruleOnJump,
@@ -22,38 +23,20 @@ import { pick, tableStep, type CameraMode } from './render/view.ts'
 import { canPlaceCue, concede, inspect, newFrame, nominate, placeCue, respond, targets, validateShot } from './rules/index.ts'
 import { AimKeys, controlKey, turnSide } from './ui/aimKeys.ts'
 import { gestures, grabCue, spinPad, tipTravel, wheelPixels } from './ui/gestures.ts'
+import { announce, control, el, flash, notify, replaceHtml } from './ui/dom.ts'
+import { preferences } from './ui/preferences.ts'
 import { decisionCard, failureReason, labels } from './ui/hud.ts'
 import { basicControls, board, breakAward, button, dialog, editor, icon, levels, shortcuts, toggle,
-  type Driver, type Preferences, type Sheet } from './ui/markup.ts'
+  type Sheet } from './ui/markup.ts'
 
-const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
-const control = (key: string) => document.querySelector<HTMLButtonElement>(`button[data-do="${key}"]`)!
 const sheetEl = el<HTMLDialogElement>('sheet')
 const power = el<HTMLInputElement>('power'), lift = el<HTMLInputElement>('lift')
 const foley = new Foley()
 const room = new RoomClient(online)
-const prefKey = 'stillroom.options.v1'
-let showHelp = true
-const prefs: Preferences = {
-  audio: true, guides: true, record: true, dots: false, hints: true, adaptive: true,
-  clock: 0, bestOf: 1, difficulty: 'matched'
-}
-try {
-  showHelp = !localStorage.getItem('stillroom.controls.v1')
-  const saved = JSON.parse(localStorage.getItem(prefKey) || '{}')
-  for (const key of ['audio', 'guides', 'record', 'dots', 'hints', 'adaptive'] as const) {
-    if (typeof saved[key] === 'boolean') prefs[key] = saved[key]
-  }
-  if ([0, 15, 30, 60, 600].includes(saved.clock)) prefs.clock = saved.clock
-  if (validBestOf(saved.bestOf)) prefs.bestOf = saved.bestOf
-  if (typeof saved.difficulty === 'string' && Object.prototype.hasOwnProperty.call(levels, saved.difficulty)) prefs.difficulty = saved.difficulty
-} catch { /* Play with defaults when browser storage is disabled. */ }
-function savePreferences() {
-  try { localStorage.setItem(prefKey, JSON.stringify(prefs)) } catch { /* This tab retains the choices. */ }
-}
+const settings = preferences()
+const { prefs } = settings
 
 let modal: Sheet | null = null
-let driver: Driver = 'local'
 let nominating = false
 let rackOpen = true
 let remoteAim: Shot | null = null
@@ -65,7 +48,7 @@ let mode: Mode | null = null
 let frame = newFrame()
 let match = newMatch()
 let last: PlayedStroke | null = null
-let aim: Shot = initialAim()
+let aim: Shot = openingShot(null, frame, null)
 let manualLift = 0
 let jump: PlayedStroke | null = null
 let editing: LayoutEditor | null = null
@@ -74,35 +57,17 @@ let previousStance: CameraMode = 'table'
 let placing: Frame | null = null
 let appeal = false
 let offerConcede = true
-let noticeTimer = 0
-let celebrationTimer = 0
 let roomState = ''
 let review: Worker | null = null
 let activeGesture: number | null = null
 let pulling: ReturnType<typeof grabCue> = null
 let releasePointers: () => void
 
-Object.assign(window, { Stillroom: Object.freeze({
-  ...opponent,
-  registerPlayer(agent: Parameters<typeof opponent.registerPlayer>[0]) {
-    opponent.registerPlayer(agent)
-    driver = agent ? 'endpoint' : 'local'
-    el('messages').replaceChildren()
-    if (mode === 'single') {
-      refresh()
-      runOpponent()
-    }
+const chat = opponentPanel(() => {
+  if (mode === 'single') {
+    refresh()
+    runOpponent()
   }
-}) })
-opponent.onChatMessage(({ role, text }) => {
-  const message = document.createElement('p')
-  const name = document.createElement('b')
-  name.textContent = role === 'user' ? 'You' : 'Opponent'
-  message.append(name, text)
-  const log = el('messages')
-  log.append(message)
-  if (log.childElementCount > 12) log.firstElementChild!.remove()
-  log.scrollTop = log.scrollHeight
 })
 room.onAim = shot => {
   remoteAim = shot
@@ -125,37 +90,12 @@ function mayShoot() {
 
 function players() {
   if (practice()) return ['Practice']
-  if (mode === 'single') return ['You', getPlayer() ? (driver === 'demo' ? 'Simulated LLM' : 'LLM') : levels[prefs.difficulty] + ' AI']
+  if (mode === 'single') return ['You', getPlayer() ? (chat.driver === 'demo' ? 'Simulated LLM' : 'LLM') : levels[prefs.difficulty] + ' AI']
   if (mode === 'online') return room.seat === 0 ? ['You', 'Guest'] : ['Host', 'You']
   return match.format.duo?.seats.map(seat => seat.name) ?? ['Player 1', 'Player 2']
 }
 function initialAim() { return openingShot(mode, frame, last, customRack) }
 
-function notify(text: string, duration = 2100) {
-  const notice = el('notice')
-  notice.textContent = text
-  notice.hidden = !text
-  clearTimeout(noticeTimer)
-  if (text) noticeTimer = window.setTimeout(() => { notice.hidden = true }, duration)
-}
-
-function flash(id: string, text: string, ms = 1250) {
-  const node = el(id)
-  if (text) node.textContent = text
-  node.classList.remove('leaving')
-  node.hidden = false
-  for (const animation of node.getAnimations()) animation.currentTime = 0
-  clearTimeout(Number(node.dataset.timer))
-  node.dataset.timer = String(window.setTimeout(() => { node.hidden = true }, ms))
-}
-function announce(text: string) {
-  if (modal) return
-  const banner = el('announcement')
-  clearTimeout(celebrationTimer)
-  banner.textContent = text
-  banner.hidden = false
-  celebrationTimer = window.setTimeout(() => { banner.hidden = true }, 2500)
-}
 function releaseControls(keepTurn = false) {
   if (!keepTurn) stopTurning()
   director.crouch(false)
@@ -169,9 +109,7 @@ function clearDesk() {
   remoteAim = null
   clock.reset()
   rackOpen = true
-  el('messages').replaceChildren()
-  el('conversation').hidden = true
-  el<HTMLInputElement>('words').value = ''
+  chat.clear()
   el('more').hidden = true
   for (const id of ['turn', 'foul', 'readout']) el(id).hidden = true
   notify('')
@@ -228,16 +166,12 @@ function start(kind: Mode, nextFrame = false, received?: Frame) {
   el('game').hidden = false
   director.camera('table', true)
   enterTurn()
-  if (showHelp && prefs.hints && !editing && kind !== 'online' && director.view.threeD &&
+  if (settings.showHelp && prefs.hints && !editing && kind !== 'online' && director.view.threeD &&
       matchMedia('(pointer: fine) and (min-width: 950px) and (min-height: 580px)').matches) {
     el('first-help').innerHTML = basicControls()
     el('first-help').hidden = false
-    rememberHelp()
+    settings.rememberHelp()
   }
-}
-function rememberHelp() {
-  showHelp = false
-  try { localStorage.setItem('stillroom.controls.v1', 'seen') } catch { /* Once per tab. */ }
 }
 function icons() {
   const sound = control('audio')
@@ -326,9 +260,6 @@ function liveLabels() {
   banner.hidden = !flags || !!modal
 }
 
-function replaceHtml(node: HTMLElement, html: string) {
-  if (node.innerHTML !== html) node.innerHTML = html
-}
 function updateDesk() {
   let text = ''
   control('nominate').hidden = !mayShoot() || mode === 'free' || frame.actions.length > 0 || !(frame.freeBall || frame.ballOn === 252)
@@ -513,7 +444,7 @@ function complete(stroke: Stroke) {
   if (mode === 'single' && before.player === 0 && prefs.record) recordShot(before, shot, sim, after)
   const points = frame.breakPoints
   if (frame.winner === null && (points === 147 || points === 155 || (points >= 100 && before.breakPoints < 100))) {
-    announce(breakAward(points))
+    if (!modal) announce(breakAward(points))
   }
   if (frame.last && frame.last.score < 0 && !practice()) {
     appeal = mode === 'single' && before.player === 0 && !!frame.actions.length
@@ -580,7 +511,7 @@ function reviewFoul() {
   if (!last || !appeal || review) return
   const { before, shot, elapsed, after, sim } = last
   show('reviewing')
-  const worker = review = new Worker(new URL('./game/review.ts', import.meta.url), { type: 'module' })
+  const worker = review = new Worker(new URL('./app/review.worker.ts', import.meta.url), { type: 'module' })
   function stop() {
     worker.terminate()
     review = null
@@ -605,7 +536,7 @@ function reviewFoul() {
 }
 
 function show(page: Sheet, verdict?: string) {
-  if (page === 'controls') rememberHelp()
+  if (page === 'controls') settings.rememberHelp()
   el('first-help').hidden = true
   stopClock()
   el('announcement').hidden = el('rule-banner').hidden = el('more').hidden = true
@@ -622,7 +553,7 @@ function show(page: Sheet, verdict?: string) {
     mode, frame, match, players: players(), prefs, verdict, threeD: director.view.threeD,
     canReplay: !!last && !director.moving && !editing,
     canRetry: retryEnabled() && !!last && !editing && !director.moving,
-    driver,
+    driver: chat.driver,
     canConcede: !practice() && !director.moving && mine() && inspect(frame).canConcede
   })
   if (!sheetEl.open) sheetEl.showModal()
@@ -792,7 +723,7 @@ function finishEditing(commit: boolean, stance: CameraMode = 'table') {
 function action(id: string) {
   if (id.startsWith('level-')) {
     prefs.difficulty = id.slice(6) as Difficulty
-    savePreferences()
+    settings.save()
     return start('single')
   }
   if (id.startsWith('respond-')) return follow(id.slice(8) as Response)
@@ -819,29 +750,10 @@ function action(id: string) {
   switch (id) {
     case 'single': case 'duo': case 'practice': case 'private': case 'opponent': return show(id)
     case 'create': return room.create(newFrame(), prefs.bestOf)
-    case 'connect': case 'disconnect': {
-      const next = id === 'disconnect' ? 'local' : el<HTMLSelectElement>('driver').value as Driver
-      if (next === 'endpoint') {
-        const value = (key: string) => el<HTMLInputElement>(key).value.trim()
-        try {
-          opponent.registerPlayer(opponent.createOpenAICompatibleAgent({
-            baseUrl: value('base'), apiKey: value('secret'), model: value('model'), systemPrompt: value('prompt')
-          }))
-        } catch {
-          el('connection').textContent = 'Check the base URL and model.'
-          return
-        }
-      } else opponent.registerPlayer(next === 'demo' ? opponent.createScriptedAgent() : undefined)
-      driver = next
-      el('messages').replaceChildren()
-      el('conversation').hidden = true
-      return closeModal()
-    }
-    case 'chat':
-      el('conversation').hidden = !el('conversation').hidden
-      control('chat').setAttribute('aria-expanded', String(!el('conversation').hidden))
-      if (!el('conversation').hidden) el('words').focus()
+    case 'connect': case 'disconnect':
+      if (chat.connect(id === 'disconnect')) closeModal()
       return
+    case 'chat': return chat.toggle()
     case 'more': {
       const menu = el('more')
       menu.hidden = !menu.hidden
@@ -883,7 +795,7 @@ function action(id: string) {
       return
     case 'audio': case 'guides': case 'record': case 'dots': case 'hints': case 'adaptive':
       prefs[id] = !prefs[id]
-      savePreferences()
+      settings.save()
       foley.setEnabled(prefs.audio)
       if (id === 'audio' && prefs.audio) foley.unlock()
       // Preserve keyboard focus and scroll position while toggling options.
@@ -1123,14 +1035,6 @@ function bind(canvas: HTMLCanvasElement) {
   canvas.addEventListener('pointerdown', () => {
     if (!el('more').hidden) action('more')
   })
-  el('send').addEventListener('submit', e => {
-    e.preventDefault()
-    const field = el<HTMLInputElement>('words')
-    if (opponent.sendPlayerMessage(field.value)) field.value = ''
-    else field.setCustomValidity('Enter a plain text message without angle brackets.')
-    field.reportValidity()
-  })
-  el('words').addEventListener('input', () => el<HTMLInputElement>('words').setCustomValidity(''))
   document.addEventListener('pointerdown', unlock, true)
   document.addEventListener('keydown', unlock, true)
   document.addEventListener('keydown', keyboard)
@@ -1157,14 +1061,10 @@ function bind(canvas: HTMLCanvasElement) {
   document.addEventListener('change', event => {
     const item = event.target
     if (!(item instanceof HTMLSelectElement)) return
-    if (item.id === 'driver') {
-      el('endpoint').hidden = item.value !== 'endpoint'
-      control('connect').textContent = item.value === 'local' ? 'Use local AI' : 'Connect'
-    }
     if (item.id === 'format' || item.id === 'clock') {
       if (item.id === 'clock') prefs.clock = Number(item.value)
       else prefs.bestOf = Number(item.value)
-      savePreferences()
+      settings.save()
     }
   })
   sheetEl.addEventListener('cancel', event => {

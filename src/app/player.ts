@@ -2,7 +2,7 @@ import type { TurnRequest, TurnDecision } from '../ai/types.ts'
 import { loadProfile } from '../ai/profile.ts'
 import { chatHistory, chooseWithAgent, clearChat, createOpenAICompatibleAgent, createScriptedAgent, getPlayer, onChatMessage,
   registerPlayer, sendPlayerMessage } from '../agent/index.ts'
-import type { Frame } from './frame.ts'
+import type { Frame } from '../game/frame.ts'
 import { nominate, placeCue } from '../rules/index.ts'
 
 let pending: AbortController | undefined
