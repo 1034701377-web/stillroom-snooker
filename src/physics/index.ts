@@ -1,5 +1,5 @@
 import type { Ball, Point, Shot, Simulation } from '../game/types.ts'
-import { bodies, dt, emptySimulation, hz } from './flight.ts'
+import { bodies, dt, emptySimulation, hz, SightTrace } from './flight.ts'
 import { bed } from './bed.ts'
 import { collide, cushion, kick, splitHit, strike, type Body } from './contact.ts'
 import { observe } from './stroke.ts'
@@ -41,9 +41,21 @@ function rotate(q: Float32Array, i: number, b: Body, seconds: number) {
 /** Optional observations of the white's path up to and including first contact. */
 export interface CueContact extends Point { kind: 'cushion' | 'ball' }
 
+interface TrialOptions { record?: boolean; contacts?: CueContact[] }
+
+export function previewShot(balls: readonly Ball[], shot: Shot, reach: number) {
+  const trace = new SightTrace(balls[0], reach)
+  run(balls, shot, { record: false }, trace)
+  return trace
+}
+
 /** Solve one stroke from a stationary layout. Rendering and AI trials use
  * identical dynamics, with recording optional to avoid trajectory allocation. */
-export function simulate(balls: readonly Ball[], shot: Shot, options?: { record?: boolean, contacts?: CueContact[] }): Simulation {
+export function simulate(balls: readonly Ball[], shot: Shot, options?: TrialOptions): Simulation {
+  return run(balls, shot, options)
+}
+
+function run(balls: readonly Ball[], shot: Shot, options?: TrialOptions, trace?: SightTrace): Simulation {
   const record = options?.record !== false
   const rotation = record ? rotationsFor(balls) : undefined
   const all = bodies(balls)
@@ -91,6 +103,7 @@ export function simulate(balls: readonly Ball[], shot: Shot, options?: { record?
           body.z += body.vz * t
         }
         left -= t
+        if (trace?.advance(cue, a, b, end - left)) return sim
         if (!a) break
         const at = Math.max(tick / hz, end - left)
         if (options?.contacts && !sim.firstHits.length && (a === cue || b === cue)) {

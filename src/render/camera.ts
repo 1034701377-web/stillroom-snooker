@@ -115,7 +115,10 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       goal.set(follow.x * .32, R, follow.z * .32)
       fov = tall ? 73 : 51
     } else if (mode === 'cue') {
-      const eye = .412 / zoom
+      // On a wide display reserve room for both the departure and the
+      // near end of the cue. A portrait player still needs the larger ball.
+      const wide = THREE.MathUtils.smoothstep(aspect, .92, 1.4)
+      const eye = (.412 + .022 * wide) / zoom
       const anchor = pose.anchor ?? cue
       const rise = Math.max(.082, eye * Math.tan(tilt + .092))
       // Keep the ball below centre as the player zooms. Orbit the eye around
@@ -124,12 +127,12 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       goal.set(anchor.x, R, anchor.z)
       tilt = Math.atan2(rise, eye)
       length = Math.hypot(eye, rise)
-      fov = 42 + 26 * Math.max(0, 1.05 - aspect)
+      fov = 42 + 3.7 * wide + 26 * Math.max(0, 1.05 - aspect)
       // Leave the lower margin for the ferrule, power strip and HUD.
       const slope = Math.min(tilt, (pose.elevation ?? 0) + .177)
       const compact = 1 - THREE.MathUtils.smoothstep(h, 335, 600)
       const recenter = Math.max(compact, THREE.MathUtils.smoothstep(slope, .36, .77))
-      y = mix(-.146 + .07 * recenter, -.01, clamp((zoom - 1) / 1.8, 0, 1))
+      y = mix(mix(-.146 + .067 * wide, -.076, recenter), -.01, clamp((zoom - 1) / 1.8, 0, 1))
       // When bridging over a ball, a fixed field of view can show the
       // shaft but lose the entire far half of the table. Share the extra
       // angle between looking up and widening the lens. Fit the diagonal

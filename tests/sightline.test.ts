@@ -44,34 +44,93 @@ test('thin contacts and misses match the first impulse under squirt, swerve and 
   assert.ok(hits && misses)
 })
 
-test('a feather-weight straight aim stays legible while a distant object gets no cut prediction', () => {
-  const shot = { direction: { x: 1, z: 0 }, power: .01, elevation: .035, side: 0, vertical: 0 }
+test('a short stroke cannot claim a hit, and distant reds get no contact marks', () => {
+  const shot = { direction: { x: 1, z: 0 }, power: .04, elevation: .035, side: 0, vertical: 0 }
   const near = sightline(thinCut(shot, .3, -.7), shot)
-  assert.ok(near.cut < 0 && near.opacity === 1)
-  assert.equal(near.path.length, 2)
-  const far = sightline(thinCut(shot, 2.2, .7), shot)
+  assert.equal(near.object, undefined)
+  assert.equal(near.after, undefined)
+  assert.ok(near.path.length === 2 && near.distance > 0 && near.distance < .24)
+  const firm = { ...shot, power: .5 }
+  const far = sightline(thinCut(firm, 2.2, .7), firm)
   assert.equal(far.opacity, 0)
+  assert.equal(far.after, undefined)
   assert.equal(far.path.at(-1)!.at, HALF_LENGTH)
+  // The target centre is beyond half a table even when the two spheres
+  // would touch just before the forward end of the band.
+  assert.equal(sightline(thinCut(firm, HALF_LENGTH + .01, .4), firm).after, undefined)
 })
 
-test('sighting down a straight red clears its silhouette without drawing through another ball', () => {
+const neutral = { direction: { x: 1, z: 0 }, power: .5, elevation: .035, side: 0, vertical: 0 }
+const gap = (a: { x: number, z: number }, b: { x: number, z: number }) => Math.hypot(a.x - b.x, a.z - b.z)
+
+test('the two contact marks touch, the object fan and white travel diverge and a miss has neither', () => {
+  const view = (cut: number) => sightline(thinCut(neutral, .52, cut), neutral)
+  const full = view(0)
+  assert.ok(full.after && !full.after.leave.length)
+  for (const sign of [-1, 1]) {
+    for (const cut of [.18, .37, .5, .84, .965]) {
+      const shot = view(sign * cut)
+      const { end, object, after } = shot
+      assert.ok(after && object)
+      assert.ok(Math.abs(gap(end, object) - 2 * RADIUS) < 1e-8)
+      const { leave, sector } = after
+      assert.ok(Math.abs(gap(leave[0], end) - RADIUS) < .00005)
+      assert.ok(leave.length > 1 && leave.every((p, i) => !i || p.at > leave[i - 1].at))
+      assert.ok(Math.sign(leave.at(-1)!.z) === -sign)
+      assert.ok(sector.length > 2 && sector.every(p => gap(object, p) <= after.radius + 1e-9))
+      assert.ok(Math.sign(sector[(sector.length - 1) / 2].z - object.z) === sign)
+      assert.ok(shot.distance + leave.at(-1)!.at <= HALF_LENGTH)
+    }
+  }
+  assert.equal(view(1.001).after, undefined)
+  assert.ok(view(.84).after!.radius > view(.965).after!.radius)
+  assert.ok(view(.18).after!.leave.at(-1)!.at < view(.5).after!.leave.at(-1)!.at)
+})
+
+test('direction previews stop at obstructions and do not alter the position', () => {
   const balls = layout('straight')
-  const shot = { direction: { x: 0, z: -1 }, power: .5, elevation: .035, side: 0, vertical: 0 }
-  const eye = { x: 0, y: .152, z: balls[0].z + .438 }
-  const top = sightline(balls, shot)
-  const low = sightline(balls, shot, eye)
-  assert.deepEqual(low.end, top.end)
-  assert.equal(low.cut, top.cut)
-  assert.deepEqual(low.path, top.path)
+  const shot = { ...neutral, direction: { x: 0, z: -1 } }
   const red = balls[1]
-  const radius = Math.asin(RADIUS / Math.hypot(eye.z - red.z, eye.y - RADIUS))
-  const angle = (z: number) => Math.atan2(eye.y - RADIUS, eye.z - z)
-  assert.ok(angle(red.z) - angle(low.target!.z) > 1.5 * radius)
-  const obstacle = { x: 0, z: red.z - .24 }
-  const cutShort = sightline(arrange(balls, 21, obstacle), shot, eye)
-  assert.ok(Math.abs(cutShort.target!.z - obstacle.z - 2 * RADIUS) < 1e-8)
-  assert.deepEqual(cutShort.end, top.end)
-  const fromBaulk = { x: -1.24, y: .155, z: 0 }
-  const longShot = { ...shot, direction: { x: 1, z: 0 } }
-  assert.equal(sightline(thinCut(longShot, 2.2, .7), longShot, fromBaulk).opacity, 0)
+  const blocker = { x: red.x, z: red.z - .24 }
+  const obstructed = arrange(balls, 21, blocker)
+  const saved = structuredClone(obstructed)
+  const clear = sightline(balls, shot)
+  const short = sightline(obstructed, shot)
+  assert.ok(short.after && clear.after)
+  assert.deepEqual(short.end, clear.end)
+  assert.ok(short.after.radius < clear.after.radius)
+  assert.ok(Math.abs(short.after.radius - (.24 - 2 * RADIUS)) < 1e-8)
+  assert.deepEqual(obstructed, saved)
+  const cut = thinCut(neutral, .52, -.5)
+  const { end, after } = sightline(cut, neutral)
+  const other = after!.leave.at(-1)!
+  const block = { x: (other.x + end.x) / 2, z: (other.z + end.z) / 2 }
+  const stopped = sightline(arrange(cut, 21, block), neutral).after!.leave
+  assert.ok(stopped.at(-1)!.at < other.at * .7)
+  assert.ok(stopped.every(p => gap(p, block) >= 2 * RADIUS - 1e-5))
+})
+
+test('when the tip and power change, each point of the white exit follows the played stroke', () => {
+  const endpoints: number[] = []
+  for (const power of [.3, .5, .82]) for (const vertical of [-.85, 0, .85]) {
+    const shot = { ...neutral, power, vertical }
+    const balls = thinCut(shot, .52, -.5)
+    const preview = sightline(balls, shot)
+    const samples = simulate(balls, shot)
+    const hit = samples.events.find(e => e.kind === 'ball')!
+    assert.ok(hit && preview.after?.leave.length)
+    const frames = samples.frames.filter(f => f.t >= hit.t - 1e-7)
+    for (const p of preview.after.leave) {
+      let closest = Infinity
+      for (let j = 1; j < frames.length; j++) {
+        const a = frames[j - 1].xyz, b = frames[j].xyz
+        const dx = b[0] - a[0], dz = b[2] - a[2]
+        const t = Math.max(0, Math.min(1, ((p.x - a[0]) * dx + (p.z - a[2]) * dz) / (dx * dx + dz * dz || 1)))
+        closest = Math.min(closest, Math.hypot(p.x - a[0] - dx * t, p.z - a[2] - dz * t))
+      }
+      assert.ok(closest < .00035, String(closest))
+    }
+    endpoints.push(preview.after.leave.at(-1)!.x)
+  }
+  assert.ok(endpoints[5] - endpoints[3] > .22)
 })

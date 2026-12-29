@@ -85,7 +85,10 @@ function baize(nap: ReturnType<typeof wool>) {
         float axis = min(abs(p.x), min(abs(p.x - ${SPOTS[6].x}), abs(p.x - ${SPOTS[7].x})));
         float spot = min(length(vec2(axis, p.y)), length(vec2(b.x, min(abs(p.y), abs(abs(p.y) - ${D_RADIUS})))));
         float feather = max(.0004, .6 * fwidth(spot));
-        dye = mix(vec3(.006, .026, .016), dye, smoothstep(.0058 - feather, .0058 + feather, spot));
+        // A chalked spot in the same pile as the baulk line, not a small
+        // black dot which reads as an obstacle halfway along an aim.
+        vec3 mark = mix(baizeTint, vec3(.30, .315, .24), clamp(.18 + .30 * tuft, .04, .30));
+        dye = mix(mark, dye, smoothstep(.0058 - feather, .0058 + feather, spot));
 
         vec4 pool = texture2D(bedLight, p * vec2(.25, .5) + .5);
         // Low-angle backscatter follows the pile. Evaluate both flecks in

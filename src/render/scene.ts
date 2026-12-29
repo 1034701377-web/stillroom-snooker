@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { clamp, sightline } from '../game/aim.ts'
-import { HALF_LENGTH, RADIUS as R } from '../game/table.ts'
+import { clamp, sightline, type Departure, type GuidePoint } from '../game/aim.ts'
+import { RADIUS as R } from '../game/table.ts'
 import type { Point } from '../game/types.ts'
 import type { Picture, View } from './view.ts'
 import { createEquipment } from './equipment.ts'
@@ -12,14 +12,13 @@ import { stillTable } from './still.ts'
 import { FrameBudget } from './resolution.ts'
 
 // The guide, target rings and placement ticks share one draw.
-function sight(camera: THREE.PerspectiveCamera) {
+function sight() {
   const sides = 48
   const circle = Array.from({ length: sides + 1 }, (_, i) => {
     const t = 2 * Math.PI * i / sides
     return [Math.cos(t), Math.sin(t)]
   })
-  const capacity = sides * 4 + 160
-  const reach = { value: 0 }
+  const capacity = sides * 4 + 168
   const pos = new THREE.BufferAttribute(new Float32Array(capacity * 12), 3).setUsage(THREE.DynamicDrawUsage)
   const rgba = new THREE.BufferAttribute(new Float32Array(capacity * 16), 4).setUsage(THREE.DynamicDrawUsage)
   const style = new THREE.BufferAttribute(new Uint8Array(capacity * 4), 1).setUsage(THREE.DynamicDrawUsage)
@@ -34,7 +33,7 @@ function sight(camera: THREE.PerspectiveCamera) {
     return [j, j + 1, j + 2, j, j + 2, j + 3]
   }).flat())
   const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
-    vertexColors: true, transparent: true, depthWrite: false, uniforms: { reach },
+    vertexColors: true, transparent: true, depthWrite: false,
     vertexShader: `
       attribute float style, travel;
       varying vec4 ink;
@@ -50,24 +49,20 @@ function sight(camera: THREE.PerspectiveCamera) {
       }`,
     fragmentShader: `
       varying vec4 ink;
-      uniform float reach;
       flat varying int kind;
       varying float across, along;
       void main() {
         float aa = max(.008, .5 * fwidth(across));
         float coverage = clamp((.48 - abs(across)) / (2. * aa) + .5, 0., min(1., .48 / aa));
-        if (kind == 1) {
+        if (kind == 1 || kind == 3) {
           float u = abs(across);
-          float fill = .265 * (1. - smoothstep(.73 - aa, .85 + aa, u));
-          float sigma = .06 + .56 * aa;
-          float edge = exp(-pow(abs(u - .8) / sigma, 2.)) * .06 / sigma;
-          float fade = 1. - smoothstep(.23, ${HALF_LENGTH}, along);
-          coverage = (fill + .47 * edge) * fade * smoothstep(0., .032, along)
-                   * (1. - smoothstep(.88 * reach, reach, along));
-        } else if (kind == 3) {
-          coverage *= 1. - smoothstep(.48, 1.0, along);
+          float body = 1. - smoothstep(.66 - aa, .69 + aa, u);
+          float edge = clamp((.105 - abs(u - .78)) / (2. * aa) + .5, 0., min(1., .105 / aa));
+          float fade = 1. - smoothstep(.09, 1., along);
+          coverage = (.176 * body + .49 * edge) * fade;
+          if (kind == 1) coverage *= smoothstep(0., .042, along);
         } else if (kind == 2) {
-          coverage = 1.;
+          coverage = 1. - smoothstep(.025, 1., along);
         }
         gl_FragColor = vec4(ink.rgb, ink.a * coverage);
         #include <colorspace_fragment>
@@ -104,6 +99,47 @@ function sight(camera: THREE.PerspectiveCamera) {
     vertex(b.x + x, y, b.z + z, ink, opacity, 1)
     vertex(b.x - x, y, b.z - z, ink, opacity, 1)
   }
+  // A constant physical width over the bed gives both parts of the
+  // guide the same perspective. Join bends along the first flight.
+  const y = .00065
+  function band(path: GuidePoint[], alpha: number, leaving = false) {
+    const length = path.at(-1)?.at ?? 0
+    if (length < .002) return
+    kind = leaving ? 3 : 1
+    let ux = 0, uz = 0
+    for (let i = 0; i < path.length; i++) {
+      const p = path[i], prev = path[i - 1] ?? p, next = path[i + 1] ?? p
+      const dx = next.x - prev.x, dz = next.z - prev.z
+      const scale = R * .676 / Math.max(1e-7, Math.hypot(dx, dz))
+      const vx = -dz * scale, vz = dx * scale
+      if (i) {
+        vertex(prev.x - ux, y, prev.z - uz, neutral, alpha, prev.at / length)
+        vertex(prev.x + ux, y, prev.z + uz, neutral, alpha, prev.at / length)
+        vertex(p.x + vx, y, p.z + vz, neutral, alpha, p.at / length)
+        vertex(p.x - vx, y, p.z - vz, neutral, alpha, p.at / length)
+      }
+      ux = vx
+      uz = vz
+    }
+    kind = 0
+  }
+
+  function spread(object: Point, { sector, radius }: Departure, opacity: number) {
+    kind = 2
+    function corner(p: GuidePoint, rim: boolean) {
+      const k = rim && p.at > R ? R / p.at : 1
+      vertex(object.x + k * (p.x - object.x), y, object.z + k * (p.z - object.z),
+        amber, p.at < R ? 0 : opacity, k * p.at / radius)
+    }
+    for (let i = 1; i < sector.length; i++) {
+      const a = sector[i - 1], b = sector[i]
+      corner(a, true)
+      corner(a, false)
+      corner(b, false)
+      corner(b, true)
+    }
+    kind = 0
+  }
   const invalid = new THREE.Color(0xff7052)
   function draw({ balls, movingCue, guides, shot, pose, selected, hoverPoint, hoverLegal }: Picture, width: number) {
     cursor = 0
@@ -120,45 +156,15 @@ function sight(camera: THREE.PerspectiveCamera) {
       }
     }
     if (shot && guides && balls[0].active) {
-      const { path, end, object, target, opacity: alpha, angle, cut } = sightline(balls, shot, camera.position)
-      reach.value = path[path.length - 1].at
-      kind = 1
-      // Joined strip with the same width in world space through swerve.
-      // Perspective narrows the far end naturally.
-      let ux = 0, uz = 0
-      for (let i = 0; i < path.length && reach.value > .002; i++) {
-        const p = path[i], prev = path[i - 1] ?? p, next = path[i + 1] ?? p
-        const dx = next.x - prev.x, dz = next.z - prev.z
-        const scale = R * .96 / Math.max(1e-7, Math.hypot(dx, dz))
-        const vx = -dz * scale, vz = dx * scale
-        if (i) {
-          vertex(prev.x - ux, .00065, prev.z - uz, neutral, .94, prev.at)
-          vertex(prev.x + ux, .00065, prev.z + uz, neutral, .94, prev.at)
-          vertex(p.x + vx, .00065, p.z + vz, neutral, .94, p.at)
-          vertex(p.x - vx, .00065, p.z - vz, neutral, .94, p.at)
-        }
-        ux = vx
-        uz = vz
-      }
-      kind = 0
-      if (object && alpha) {
-        ring(end, R, neutral, thick * .82, .68 * alpha)
-        // The outgoing line and the sector share the impact normal. Give
-        // the sector a brighter outer edge to survive a low, oblique view.
-        kind = 3
-        line(object, target, thick * (2.45 + 3.12 * Math.abs(Math.sin(cut))), amber, .90 * alpha, R)
-        const axis = angle + Math.max(cut, 0)
-        const steps = Math.ceil(Math.abs(cut) * 10)
-        kind = 2
-        for (let i = 0; i < steps; i++) {
-          vertex(end.x, .00065, end.z, amber, .53 * alpha)
-          for (const j of [i, i + 1]) {
-            const a = axis - j * Math.abs(cut) / steps
-            vertex(end.x + 1.27 * R * Math.cos(a), .00065, end.z + 1.27 * R * Math.sin(a), amber, .91 * alpha)
-          }
-          vertex(end.x, .00065, end.z, amber, .53 * alpha)
-        }
-        kind = 0
+      const { path, end, object, opacity, after } = sightline(balls, shot)
+      band(path, 1)
+      if (object && after) {
+        spread(object, after, .36 * opacity)
+        band(after.leave, opacity, true)
+        // Both footprints lie on the cloth and meet at the contact point.
+        // Keep them inside the true diameter, even on a glancing cut.
+        ring(end, R * .917, neutral, .0049, .52 * opacity)
+        ring(object, R * .917, neutral, .0049, .52 * opacity)
       }
     }
     mesh.visible = cursor > 0
@@ -186,7 +192,7 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   const key = new THREE.SpotLight(0xfff7e9, 43, 0, Math.PI / 3, .28, 2)
   key.position.set(0, keyHeight, 0)
   scene.add(key, key.target)
-  const equipment = createEquipment(!!context.getContextAttributes()?.antialias), guides = sight(camera)
+  const equipment = createEquipment(!!context.getContextAttributes()?.antialias), guides = sight()
   // The opaque bed hides most of the floor. Draw the interior after the
   // equipment and bed so covered fragments fail the depth test early.
   room.renderOrder = 3

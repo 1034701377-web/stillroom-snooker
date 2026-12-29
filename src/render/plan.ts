@@ -80,32 +80,40 @@ export function createPlan(canvas: HTMLCanvasElement): View {
       circle(p, p.r, '#0a0909')
     }
     if (shot && guides) {
-      const { path, end, object, target, angle: heading, cut, opacity } = sightline(balls, shot)
-      const start = path[0], stop = path[path.length - 1]
-      const band = ctx.createLinearGradient(start.x, start.z, stop.x, stop.z)
-      band.addColorStop(0, '#fffcf44a')
-      band.addColorStop(.7, '#fffcf42b')
-      band.addColorStop(1, '#fffcf400')
-      ctx.lineJoin = 'round'
-      ctx.lineWidth = 1.55 * R
-      ctx.strokeStyle = band
-      ctx.beginPath()
-      ctx.moveTo(start.x, start.z)
-      for (const p of path) ctx.lineTo(p.x, p.z)
-      ctx.stroke()
-      if (object && opacity) {
-        ctx.globalAlpha = opacity
-        const exit = ctx.createLinearGradient(object.x, object.z, target.x, target.z)
-        exit.addColorStop(0, '#ffbb35ff')
-        exit.addColorStop(1, '#ffbb350a')
-        line(object, target, exit, Math.max(.005, 1.6 / scale))
-        ctx.lineWidth = Math.max(.002, 1 / scale)
-        circle(end, R, 'transparent', '#fff9')
+      const { path, end, object, opacity, after } = sightline(balls, shot)
+      const band = (points: Point[]) => {
+        if (points.length < 2) return
+        const start = points[0], stop = points[points.length - 1]
+        const wash = ctx.createLinearGradient(start.x, start.z, stop.x, stop.z)
+        wash.addColorStop(0, '#fffdf453')
+        wash.addColorStop(.6, '#fffdf42a')
+        wash.addColorStop(1, '#fffdf400')
+        ctx.lineJoin = 'round'
+        ctx.lineWidth = 1.1 * R
+        ctx.strokeStyle = wash
         ctx.beginPath()
-        ctx.moveTo(end.x, end.z)
-        ctx.arc(end.x, end.z, 1.27 * R, heading, heading + cut, cut < 0)
-        ctx.fillStyle = '#ffbb35da'
-        ctx.fill()
+        ctx.moveTo(start.x, start.z)
+        for (const p of points) ctx.lineTo(p.x, p.z)
+        ctx.stroke()
+      }
+      band(path)
+      if (object && after) {
+        ctx.globalAlpha = opacity
+        const { leave, sector, radius } = after
+        if (sector.length) {
+          const wash = ctx.createRadialGradient(object.x, object.z, R, object.x, object.z, radius)
+          wash.addColorStop(0, '#ffc3408a')
+          wash.addColorStop(1, '#ffc34000')
+          ctx.beginPath()
+          ctx.moveTo(object.x, object.z)
+          for (const p of sector) ctx.lineTo(p.x, p.z)
+          ctx.fillStyle = wash
+          ctx.fill()
+        }
+        band(leave)
+        ctx.lineWidth = Math.max(.004, 1 / scale)
+        circle(end, R * .92, 'transparent', '#fff9')
+        circle(object, R * .92, 'transparent', '#fff9')
         ctx.globalAlpha = 1
       }
     }

@@ -1,6 +1,7 @@
 import { HALF_LENGTH, RADIUS as R, TIP_OFFSET } from './table.ts'
-import { firstFlight } from '../physics/flight.ts'
-import { initialDirection } from '../physics/contact.ts'
+import { previewShot } from '../physics/index.ts'
+import type { FlightPoint as GuidePoint, SightTrace } from '../physics/flight.ts'
+export type { FlightPoint as GuidePoint } from '../physics/flight.ts'
 import { railDistance } from '../physics/geometry.ts'
 import type { Ball, Point, Shot } from './types.ts'
 
@@ -62,73 +63,90 @@ function firstObstacle(balls: readonly Ball[], d: Point, cue: Point, skip = 0) {
   return { distance, object }
 }
 
-/** A geometric aiming aid only. Spin, throw and rebounds are solved at strike time. */
+/** A geometric first hit, also used to find a legal opening sight. */
 export function guide(balls: readonly Ball[], d: Point, cue: Point = balls[0]) {
   const { distance, object } = firstObstacle(balls, d, cue)
   const end = { x: cue.x + d.x * distance, z: cue.z + d.z * distance }
-  return contact(end, d, object)
+  return { end, object }
 }
 
-function contact(end: Point, d: Point, object?: Ball) {
-  if (!object) return { end }
-  const normal = towards(end, object)
-  const along = clamp(normal.x * d.x + normal.z * d.z, 0, 1)
-  const len = Math.min(railDistance(object, normal, R), .29 * along + .035)
-  const target = { x: object.x + normal.x * len, z: object.z + normal.z * len }
-  const tangent = { x: end.x + (d.x - along * normal.x) * .22, z: end.z + (d.z - along * normal.z) * .22 }
-  return { end, object, target, tangent }
+export interface Departure {
+  /** White departure starts at the edge of the ghost, after contact. */
+  leave: GuidePoint[]
+  /** A radial gradient on the bed, clipped per ray against neighbouring balls. */
+  sector: GuidePoint[]
+  radius: number
 }
 
-/** Shared 3D and plan-view annotation. Never trace after the first cushion
- * or object, and keep the half-table limit in cloth distance. */
-export function sightline(balls: readonly Ball[], shot: Shot, eye?: Point & { y: number }) {
-  const flight = firstFlight(balls, shot, HALF_LENGTH)
-  const direction = flight?.direction ?? initialDirection(shot)
-  const hit = !flight || flight.extend ? guide(balls, direction, flight?.end)
-    : contact(flight.end, direction, flight.object)
-  const start = balls[0]
-  const path = [{ x: start.x, z: start.z, at: 0 }]
-  let distance = 0
-  function append(point: Point) {
-    const last = path[path.length - 1]
-    const gap = Math.hypot(point.x - last.x, point.z - last.z)
-    if (gap < 1e-7) return
-    distance += gap
-    if (last.at >= HALF_LENGTH) return
-    const t = Math.min(1, (HALF_LENGTH - last.at) / gap)
-    path.push({ x: last.x + (point.x - last.x) * t, z: last.z + (point.z - last.z) * t,
-      at: Math.min(distance, HALF_LENGTH) })
-  }
-  if (flight) {
-    flight.path.forEach(append)
-    append(flight.end)
-  }
-  append(hit.end)
-  const dx = (hit.object?.x ?? hit.end.x) - hit.end.x
-  const dz = (hit.object?.z ?? hit.end.z) - hit.end.z
-  const cut = hit.object ? Math.atan2(direction.x * dz - direction.z * dx, direction.x * dx + direction.z * dz) : 0
-  const angle = Math.atan2(direction.z, direction.x)
-  const opacity = hit.object ? contactOpacity(distance) : 0
-  if (hit.object && opacity && hit.target) {
-    const b = hit.object, out = towards(hit.end, b)
-    let reach = Math.hypot(hit.target.x - b.x, hit.target.z - b.z)
-    if (eye) {
-      // Along the sight axis a short mark on the cloth is hidden by the
-      // object ball. Project the departure at ball height. Aim for another
-      // 0.8 visible radii past its silhouette, allowing for foreshortening.
-      const x = b.x - eye.x, y = b.y - eye.y, z = b.z - eye.z
-      const range = Math.hypot(x, y, z)
-      const parallel = x * out.x + z * out.z
-      const perpendicular = Math.hypot(y, x * out.z - z * out.x)
-      const apparent = R * 1.8
-      const length = apparent * range / Math.max(.001, perpendicular - apparent * parallel / range)
-      reach = Math.max(reach, Math.min(length, .90))
+/** Trim the first radius and fade out before the white's next contact.
+ * Keep the sampled bend of a screw or follow stroke. */
+function beyondGhost(points: GuidePoint[], limit: number) {
+  const leave: GuidePoint[] = []
+  const length = Math.min(limit, points[points.length - 1].at)
+  if (length < R + .01) return leave
+  const centre = points[0]
+  let start = 0
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i]
+    const dx = b.x - a.x, dz = b.z - a.z
+    const t = Math.min(1, (length - a.at) / (b.at - a.at))
+    if (t <= 0) break
+    if (!leave.length) {
+      // On a curving shot, one radius of travel still lies inside the ring.
+      const x = a.x - centre.x, z = a.z - centre.z
+      const reach = dx * dx + dz * dz, dot = x * dx + z * dz
+      if ((x + t * dx) ** 2 + (z + t * dz) ** 2 <= R * R) continue
+      const edge = (Math.sqrt(dot * dot + reach * (R * R - x * x - z * z)) - dot) / reach
+      start = a.at + (b.at - a.at) * edge
+      leave.push({ x: a.x + dx * edge, z: a.z + dz * edge, at: 0 })
     }
-    const stop = firstObstacle(balls, out, b, b.i)
-    reach = Math.min(reach, stop.distance)
-    hit.target = { x: b.x + out.x * reach, z: b.z + out.z * reach }
+    leave.push({ x: a.x + dx * t, z: a.z + dz * t, at: Math.min(b.at, length) - start })
+    if (b.at >= length) break
   }
-  return { ...hit, path, distance, opacity, angle, cut }
+  return leave
+}
+
+function departures(balls: readonly Ball[], object: Ball, trace: SightTrace): Departure {
+  const { objectDirection: out, cut, whiteSpeed, objectSpeed, incoming, outgoing } = trace
+  const sector: GuidePoint[] = []
+  // Use kinetic energy only as a visual cap. Every point on the white
+  // band comes from the trial, including curved paths at high/low tip.
+  const start = outgoing?.points[0], finish = outgoing?.points.at(-1)
+  const backspin = out && start && finish && (finish.x - start.x) * out.x + (finish.z - start.z) * out.z < -.018
+  const leave = outgoing ? beyondGhost(outgoing.points, backspin ? outgoing.distance : .41 * whiteSpeed ** 2) : []
+  const room = Math.max(0, HALF_LENGTH - incoming.distance)
+  let radius = 0
+  if (out) {
+    const angle = Math.atan2(out.z, out.x)
+    const thin = Math.abs(cut)
+    // A thinner contact is much more sensitive to a small aiming error.
+    const spread = Math.min(.81, .065 + .48 * thin + .12 * thin ** 2)
+    const reach = Math.min(room, .395 + .38 * Math.sin(thin) ** 2, .34 * objectSpeed ** 2)
+    radius = Math.min(reach, firstObstacle(balls, out, object, object.i).distance)
+    if (radius > R + .009) {
+      const steps = 2 * Math.ceil(15 * spread)
+      for (let i = 0; i <= steps; i++) {
+        const d = heading(angle + spread * (1 - 2 * i / steps))
+        const at = Math.min(radius, firstObstacle(balls, d, object, object.i).distance)
+        sector.push({ x: object.x + d.x * at, z: object.z + d.z * at, at })
+      }
+    }
+  }
+  return { leave, sector, radius }
+}
+
+/** Both displays use the same brief, unrecorded trial. A short stroke
+ * cannot show a hit the white never makes. Looking around has no effect. */
+export function sightline(balls: readonly Ball[], shot: Shot) {
+  const trace = previewShot(balls, shot, HALF_LENGTH)
+  const path = trace.incoming.points
+  const distance = trace.incoming.distance
+  const end = path[path.length - 1]
+  const object = trace.index === undefined ? undefined : balls[trace.index]
+  const range = object ? Math.hypot(object.x - balls[0].x, object.z - balls[0].z) : Infinity
+  const opacity = contactOpacity(Math.max(distance, range))
+  const after = object && opacity ? departures(balls, object, trace) : undefined
+  return { end, object, path, distance, opacity, cut: trace.cut, after }
 }
 
 /** Leave an angle on the outside red rather than shooting straight through the blue. */
