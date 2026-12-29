@@ -14,6 +14,22 @@ function hold(key: string, ms: number, hz: number, cue = true, fine = false) {
   return total
 }
 
+test('a tap, its release and a held Shift adjustment keep the full detail of the sight', () => {
+  const keys = new AimKeys()
+  keys.change('a', true, false, true, 0)
+  assert.equal(keys.motion, 'fine')
+  keys.change('a', false, false, true, 44)
+  assert.equal(keys.motion, 'fine')
+  keys.advance(144)
+  assert.equal(keys.motion, undefined)
+  keys.change('d', true, false, true, 200)
+  keys.advance(320)
+  assert.equal(keys.motion, 'sweep')
+  keys.change('shift', true, true, true, 400)
+  keys.advance(1260)
+  assert.equal(keys.motion, 'fine')
+})
+
 test('nudge, short adjustment and continuous sweep agree from 24 to 240 Hz', () => {
   for (const cue of [false, true]) for (const ms of [0, 12, 22, 50, 82, 155, 215, 430, 1200]) {
     const reference = hold('a', ms, 60, cue)

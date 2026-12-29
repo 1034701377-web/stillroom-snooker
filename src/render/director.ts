@@ -3,7 +3,7 @@ import type { Ball, Point, Shot } from '../game/types.ts'
 import type { Foley } from '../audio/foley.ts'
 import { rotationsFor } from '../physics/index.ts'
 import { clamp } from '../game/aim.ts'
-import type { CameraMode, Picture, View } from './view.ts'
+import type { CameraMode, Picture, Pose, View } from './view.ts'
 import { createPlan } from './plan.ts'
 import { contactMs, cueMotion, deliveryMs, lowerMs, readyGap, riseMs, smooth, standMs } from './stroke.ts'
 
@@ -45,7 +45,7 @@ export class Director {
   private picture!: Picture
 
   constructor(readonly view: View, private readonly sound: Foley, private readonly changed: () => void,
-    private readonly beforeDraw?: (now: number) => boolean) {
+    private readonly beforeDraw?: (now: number) => Pose['turn']) {
     view.resize()
     window.addEventListener('resize', () => {
       view.resize()
@@ -216,6 +216,7 @@ export class Director {
     if (this.pausedAt) now = this.pausedAt
     const scene = this.picture
     const pose = scene.pose
+    pose.turn = keepTurning
     scene.cueDots = this.cueDots
     if (this.replay) {
       const replay = this.replay
@@ -295,6 +296,7 @@ export class Director {
       else this.centering = undefined
       display = { ...display, shot: { ...scene.shot, side: side * k, vertical: vertical * k } }
     }
+    display.refresh = this.pausedAt ? 'paused' : this.frameId ? 'next' : undefined
     if (this.view.draw(display, now - this.pausedMs) && !this.pausedAt) this.invalidate()
   }
 }

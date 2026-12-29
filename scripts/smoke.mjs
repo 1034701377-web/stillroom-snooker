@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 
 const url = process.argv[2] || 'http://127.0.0.1:8787'
-const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome', args: ['--enable-unsafe-swiftshader'] })
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' })
 const errors = []
 const action = (page, name) => page.locator(`button[data-do="${name}"]:visible`).first()
 const visible = (page, name) => action(page, name).waitFor({ state: 'visible' })
@@ -119,10 +119,12 @@ async function settleView(p) {
   await p.evaluate(async () => {
     const next = () => new Promise(resolve => requestAnimationFrame(resolve))
     for (let i = 0; i < 90; i++) {
-      const n = window.poses.length
+      // An already settled table has no new GPU uploads. Check actual
+      // draw calls and the camera's return value, even on that first frame.
+      const n = window.history3D.length
       await next()
       await next()
-      if (n > 0 && n === window.poses.length) return
+      if (n > 0 && n === window.history3D.length && !window.history3D[n - 1].moving) return
     }
     throw new Error('3D view did not settle')
   })
@@ -584,8 +586,8 @@ async function checkControls(p) {
   await p.locator('#game[data-stance="top"]').waitFor({ state: 'attached' })
   await p.keyboard.press('t')
   await p.locator('#game[data-stance="cue"]').waitFor({ state: 'attached' })
-  await p.evaluate(() => { window.poses = [] })
   await settleView(p)
+  assert.equal((await picture(p)).pose.mode, 'cue')
   const shaft = await p.evaluate(() => {
     const { shot: { direction: d, elevation }, pose: { cue } } = window.picture
     const centre = window.view.project(cue)

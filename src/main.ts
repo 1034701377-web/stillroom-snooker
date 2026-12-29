@@ -962,11 +962,11 @@ function stopTurning() {
 }
 
 function animateTurning(now: number) {
-  if (!aimingKeys.active) return false
+  if (!aimingKeys.active) return
   if (!mayShoot() && !editing) stopTurning()
   const delta = aimingKeys.advance(now)
   if (delta) turn(delta)
-  return aimingKeys.active
+  return aimingKeys.motion
 }
 
 function changeTurning(e: KeyboardEvent) {

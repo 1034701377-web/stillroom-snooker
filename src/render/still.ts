@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { cachePixels } from './resolution.ts'
 
 /** A stationary table can be reused while the balls roll. Preserve depth
  * along with colour so balls still fall behind jaws and below the slate.
@@ -8,7 +9,7 @@ export function stillTable(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   const gl = renderer.getContext() as WebGL2RenderingContext
   const matrix = new THREE.Matrix4(), size = new THREE.Vector2()
   let target: THREE.WebGLRenderTarget | undefined
-  let valid = false, slow = false, previous = 0, lag = 0, release = 0
+  let valid = false, release = 0
   let preparation: 'cold' | 'pending' | 'ready' | 'unavailable' = 'cold'
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     depthFunc: THREE.AlwaysDepth,
@@ -42,9 +43,8 @@ export function stillTable(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
     preparation = 'cold'
   })
 
-  function available(w: number, h: number) {
-    if (w * h > 1_400_000 || !gl.getExtension('EXT_color_buffer_float') ||
-      !gl.getExtension('KHR_parallel_shader_compile')) return false
+  function available() {
+    if (!gl.getExtension('EXT_color_buffer_float')) return false
     const samples = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) as Int32Array
     return samples?.includes(4)
   }
@@ -71,26 +71,22 @@ export function stillTable(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
     }
   }
 
-  return (vp: THREE.Matrix4, rolling: boolean, now: number) => {
-    const dt = now - previous
-    previous = now
-    if (!slow && dt > 0 && dt < 180) {
-      lag = dt > 27 ? Math.min(6, lag + 1) : Math.max(0, lag - 1)
-      slow = lag >= 5
-    }
+  function draw(vp: THREE.Matrix4, rolling: boolean, slow: boolean) {
     renderer.getDrawingBufferSize(size)
     if (target && (target.width !== size.x || target.height !== size.y)) dispose()
-    if (slow && preparation === 'cold' && !rolling && available(size.x, size.y)) {
-      preparation = 'pending'
-      if (window.requestIdleCallback) window.requestIdleCallback(prepare)
-      else window.setTimeout(prepare, 100)
+    if (slow && preparation === 'cold' && !rolling) {
+      if (available()) {
+        preparation = 'pending'
+        if (window.requestIdleCallback) window.requestIdleCallback(prepare)
+        else window.setTimeout(prepare, 100)
+      } else preparation = 'unavailable'
     }
     const same = matrix.elements.every((v, i) => Math.abs(v - vp.elements[i]) < 1e-9)
     if (!same) {
       valid = false
       matrix.copy(vp)
     }
-    if (!rolling || !same || preparation !== 'ready' || size.x * size.y > 1_400_000) {
+    if (!slow || !rolling || !same || preparation !== 'ready' || size.x * size.y > cachePixels) {
       if (target && !release) release = window.setTimeout(dispose, 4500)
       renderer.render(scene, camera)
       return
@@ -118,4 +114,5 @@ export function stillTable(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
     for (const part of fixed) part.visible = true
     mesh.visible = false
   }
+  return { draw, get ready() { return preparation === 'ready' } }
 }

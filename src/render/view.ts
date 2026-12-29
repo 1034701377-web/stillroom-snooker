@@ -10,6 +10,8 @@ export interface Pose {
   azimuth: number
   tilt: number
   zoom: number
+  /** A keyboard turn already has a velocity curve. */
+  turn?: 'fine' | 'sweep'
   follow?: Point
   peek?: number
   /** Desktop head rotation. Independent of the stance and actual shot. */
@@ -23,6 +25,9 @@ export interface Pose {
   stanceMs?: number
 }
 export interface Picture {
+  /** Director will redraw, or the clock has stopped. Otherwise the
+   * camera alone decides whether this is the final frame. */
+  refresh?: 'next' | 'paused'
   pose: Pose
   balls: readonly Ball[]
   shot: Shot | null

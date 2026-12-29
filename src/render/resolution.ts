@@ -1,0 +1,54 @@
+export const cachePixels = 1_400_000
+type Load = 'still' | 'moving' | 'cached'
+
+/** Estimate a pixel budget from consecutive camera frames only.
+ * A cue rests for seconds between adjustments. That gap says nothing
+ * about how long the previous frame took to draw. */
+export class FrameBudget {
+  private last?: number
+  private pixels = Infinity
+  private rendered = 0
+  private lag = 0
+  private recovery = 0
+  private recent: number[] = []
+  private cooldown = 0
+
+  get limited() { return this.pixels < Infinity }
+
+  /** full is the pixel count after the display and memory caps. Return a
+   * linear scale. The final frame, a short nudge and a paused replay keep
+   * full quality. Projection, input and HUD always stay in CSS pixels. */
+  scale(now: number, full: number, load: Load) {
+    const dt = this.last === undefined ? 0 : now - this.last
+    if (dt > 0 && dt < 900) {
+      if (this.cooldown > 0) this.cooldown--
+      else {
+        this.recent.push(dt)
+        if (this.recent.length > 5) this.recent.shift()
+        // Ignore isolated shader compilation and scheduling hiccups.
+        this.lag = dt > 37 ? this.lag + (dt > 96 ? 3 : dt > 59 ? 2 : 1) : Math.max(0, this.lag - 2)
+        if (this.lag >= 6) {
+          const times = this.recent.slice().sort((a, b) => a - b)
+          const median = times[Math.floor((times.length - 1) / 2)]
+          const cap = Math.max(175_000, Math.round(this.rendered * 28 / median))
+          if (cap < .88 * this.rendered) this.pixels = cap
+          this.cooldown = 4
+          this.lag = this.recovery = this.recent.length = 0
+        }
+        // Wait for sustained headroom before increasing the budget.
+        this.recovery = dt <= 19 ? this.recovery + 1 : Math.max(0, this.recovery - 5)
+        if (this.limited && this.recovery >= 64 && this.rendered >= this.pixels * .99) {
+          this.pixels = this.pixels * 1.38 >= full ? Infinity : this.pixels * 1.38
+          this.recovery = this.recent.length = 0
+          this.cooldown = 4
+        }
+      }
+    }
+    this.last = load === 'moving' ? now : undefined
+    // A fixed camera only needs the spheres and a depth copy. A few
+    // seconds of that cheap pass cannot predict the next camera sweep.
+    const cap = load === 'cached' ? Math.min(cachePixels, 4 * this.pixels) : this.pixels
+    this.rendered = load === 'still' || !this.limited ? full : Math.min(full, cap)
+    return Math.sqrt(this.rendered / full)
+  }
+}

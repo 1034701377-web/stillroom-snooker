@@ -9,6 +9,7 @@ import { createTable } from './table.ts'
 import { createRoom, environment } from './room.ts'
 import { cameraRig } from './camera.ts'
 import { stillTable } from './still.ts'
+import { FrameBudget } from './resolution.ts'
 
 // The guide, target rings and placement ticks share one draw.
 function sight(camera: THREE.PerspectiveCamera) {
@@ -190,7 +191,7 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   // equipment and bed so covered fragments fail the depth test early.
   room.renderOrder = 3
   scene.add(room, table.group, equipment.group, guides.group)
-  const drawTable = stillTable(renderer, scene, camera, [room, table.group], [equipment.group, guides.group])
+  const background = stillTable(renderer, scene, camera, [room, table.group], [equipment.group, guides.group])
   for (const set of [room, table.group]) {
     set.updateMatrixWorld(true)
     set.traverse(part => {
@@ -200,7 +201,8 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   }
   const frustum = new THREE.Frustum(), vp = new THREE.Matrix4()
   const walls = room.children.slice(1).map(mesh => ({ mesh, bounds: new THREE.Box3().setFromObject(mesh) }))
-  let w = 1, h = 1
+  const budget = new FrameBudget()
+  let w = 1, h = 1, ratio = 1
   const projected = new THREE.Vector3(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0))
   const ray = new THREE.Raycaster(), pointer = new THREE.Vector2()
   return {
@@ -209,11 +211,18 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
       w = Math.max(1, canvas.clientWidth)
       h = Math.max(1, canvas.clientHeight)
       const limit = matchMedia('(pointer: coarse)').matches ? 2_000_000 : 4_200_000
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 2.25, Math.sqrt(limit / (w * h))))
+      ratio = Math.min(devicePixelRatio, 2.25, Math.sqrt(limit / (w * h)))
+      if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio)
       renderer.setSize(w, h, false)
     },
     draw(picture, now) {
       const moving = setCamera(picture.pose, w, h, now)
+      const next = picture.refresh === 'next' || (moving && picture.refresh !== 'paused')
+      const rolling = !!picture.rolling && !moving
+      const precise = picture.pose.turn === 'fine' && !moving
+      const load = !next || precise ? 'still' : rolling && background.ready ? 'cached' : 'moving'
+      const scale = budget.scale(now, w * h * ratio ** 2, load)
+      if (ratio * scale !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio * scale)
       table.setEye(camera.position)
       const { mode } = picture.pose
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
@@ -222,7 +231,7 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
       equipment.updateCue(picture.pose.cue, picture.shot, picture.pullback, picture.showPower3D,
         mode === 'cue' ? vp : undefined, picture.carry)
       guides.draw(picture, Math.max(w, h))
-      drawTable(vp, !!picture.rolling && !moving, now)
+      background.draw(vp, rolling, budget.limited)
       return moving
     },
     project(p, height = R) {

@@ -48,6 +48,14 @@ export class AimKeys {
 
   get active() { return !!(this.sign || this.coast) }
 
+  // A nudge should never blur the very edge the player is judging.
+  // Keep its short release in the same category as the press.
+  get motion(): 'fine' | 'sweep' | undefined {
+    if (!this.active) return
+    if (this.coast) return Math.abs(this.coast) < .0017 ? 'fine' : 'sweep'
+    return this.fine || this.last - this.since < 55 ? 'fine' : 'sweep'
+  }
+
   cancel() {
     this.sign = this.coast = this.applied = 0
     this.last = 0

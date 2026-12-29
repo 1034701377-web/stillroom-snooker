@@ -52,6 +52,21 @@ test('a change of stance can reverse from the current eye and then settle with z
   }
 })
 
+test('the eye keeps up with a held key on both sides of the angle wrap, even at 10 Hz', () => {
+  for (const mode of ['table', 'cue'] as const) {
+    const eye = new PerspectiveCamera(42, 1, .012, 52)
+    const rig = cameraRig(eye)
+    for (let i = 0; i < 80; i++) {
+      const angle = Math.PI - .07 + .0492 * i
+      const next = { ...pose(angle), mode, tilt: mode === 'cue' ? .188 : .47, turn: 'sweep' as const }
+      assert.equal(rig(next, 1152, 720, 1 + i * 100), false)
+      const v = eye.getWorldDirection(new Vector3())
+      assert.ok(Math.abs(v.x * next.direction.z - v.z * next.direction.x) < 1e-9)
+      assert.ok(v.x * next.direction.x + v.z * next.direction.z > 0)
+    }
+  }
+})
+
 test('mouse inspection changes the view without moving the eye or steering the cue', () => {
   for (const mode of ['table', 'cue'] as const) for (const [w, h] of sizes.slice(0, 4)) {
     const eye = new PerspectiveCamera(42, 1, .012, 52)

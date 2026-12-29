@@ -223,7 +223,10 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       const delta = wrap(az - yaw)
       const error = Math.abs(delta) + Math.abs(tilt - pitch) + Math.abs(length - distance) / length +
         goal.distanceTo(focus) + Math.abs(camera.fov - fov) / 45 + Math.abs(x - ox) + Math.abs(y - oy)
-      moving = !resized && error > (previous ? .0002 : .022)
+      // Key travel already includes acceleration and braking. At low
+      // frame rates a single step may span several degrees. Easing it
+      // again would separate the cue from the centre of the screen.
+      moving = !resized && !pose.turn && error > (previous ? .0002 : .022)
       const dt = previous ? clamp(now - previous, 0, 80) : 16
       const k = moving ? 1 - Math.exp(-dt / (mode === 'cue' ? 24 : 57)) : 1
       focus.lerp(goal, k)
