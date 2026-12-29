@@ -164,6 +164,20 @@ test('outcome-blind attack classification updates angular skill separately from 
   assert.ok(execution(made, 'challenge').angle < matched)
   assert.ok(execution(made, 'easy').angle > matched)
   assert.ok(execution(missed, 'matched').angle > matched)
+
+  // Follow an identical planned escape all the way through delivery. Even
+  // a precise multi-rail plan must still reflect the profile and level.
+  const plan = { shot, target: 1, kind: 'escape' as const, pocket: null }
+  function deviation(profile: typeof made, difficulty: 'easy' | 'matched' | 'challenge') {
+    const played = executeCandidate({ frame: f, seed: 19, difficulty, profile }, plan)
+    return Math.abs(Math.atan2(played.direction.x, played.direction.z))
+  }
+  for (const profile of [made, missed]) {
+    assert.ok(deviation(profile, 'easy') > deviation(profile, 'matched'))
+    assert.ok(deviation(profile, 'matched') > deviation(profile, 'challenge'))
+    assert.ok(deviation(profile, 'challenge') > 0)
+  }
+  assert.ok(deviation(missed, 'matched') > deviation(made, 'matched'))
 })
 
 test('the local checkpoint holds aggregate evidence and no stroke history', t => {

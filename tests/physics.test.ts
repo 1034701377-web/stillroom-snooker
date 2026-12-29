@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, RADIUS as R, rack } from '../src/game/table.ts'
 import type { Ball, Shot } from '../src/game/types.ts'
-import { ballTransfer, collide, cushion, type Body } from '../src/physics/contact.ts'
+import { ballTransfer, collide, cushion, strike, type Body } from '../src/physics/contact.ts'
 import { bed } from '../src/physics/bed.ts'
 import { Replay } from '../src/game/replay.ts'
 import { newFrame } from '../src/rules/index.ts'
@@ -367,6 +367,35 @@ test('the rail cannot add energy to rolling, sliding or airborne balls', () => {
         assert.ok(energy(b) <= before && b.vx < 0)
         if (!vy) assert.equal(b.vy, 0)
       }
+    }
+  }
+})
+
+test('a level shot starts on the cloth even when reusing a body from an airborne trial', () => {
+  const b = body()
+  strike(b, stroke(.67, 1, 0, { elevation: .45 }))
+  assert.ok(b.vy > 0)
+  strike(b, stroke(.4))
+  assert.equal(b.vy, 0)
+})
+
+test('a near-normal bank preserves lateral travel on both sides through successive rails', () => {
+  // Same bridge and bearing, measured at fixed instants. Do not use a
+  // pocket verdict alone: different speeds can fall into the same pocket.
+  for (const sign of [-1, 1]) {
+    for (const [power, t, lateral, count] of [
+      [.5, 2.505, .4599, 1], [.62, 2.505, .5806, 1],
+      [.8, 2.004, .6728, 2], [.92, 1.503, .6742, 2], [1, 2.004, .8177, 3]
+    ]) {
+      const start = ball(0, -1.04, sign * .145)
+      const shot = stroke(power, .99709517, sign * .0676392, { elevation: .03502355 })
+      const sim = simulate([start], shot)
+      const i = sim.frames.findIndex(f => f.t >= t)
+      assert.ok(i > 0)
+      const a = sim.frames[i - 1], b = sim.frames[i]
+      const z = a.xyz[2] + (b.xyz[2] - a.xyz[2]) * (t - a.t) / (b.t - a.t)
+      assert.equal(sim.events.filter(e => e.kind === 'cushion' && e.t < t).length, count)
+      assert.ok(Math.abs(z - sign * lateral) < .016, `bank ${power} at ${t}s`)
     }
   }
 })

@@ -7,7 +7,7 @@ import type { Point, Simulation } from '../game/types.ts'
 import { simulate, type CueContact } from '../physics/index.ts'
 import { handSpots, snooker } from '../rules/geometry.ts'
 import { COLOURS, inspect, RED, remainingPoints, respond, settle, targets } from '../rules/index.ts'
-import { clamp, distance, lanes, layout, railGap, rotate, worth } from './geometry.ts'
+import { clamp, diameter, distance, lanes, layout, railGap, rotate, worth } from './geometry.ts'
 import { deliver, executeCandidate, execution, newProfile } from './profile.ts'
 import type { Execution } from './profile.ts'
 import { FOUL } from '../rules/stroke.ts'
@@ -139,6 +139,13 @@ function aggregate(trial: Trial, risk: number) {
   const values = trial.samples
   const mean = values.reduce((a, b) => a + b) / values.length
   trial.candidate.value = mean - risk * (mean - Math.min(...values))
+  // Break close calls between long escapes in favour of fuller contact.
+  // Do not change the player's delivery error or retry a missed stroke.
+  if (trial.line && trial.line.rails >= 2 && trial.candidate.kind === 'escape') {
+    const { travelled, correction } = trial.line
+    const edge = clamp(Math.abs(correction) * travelled / diameter)
+    trial.candidate.value -= .2 * edge * edge
+  }
   trial.candidate.trials = values.length
 }
 

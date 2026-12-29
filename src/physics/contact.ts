@@ -164,6 +164,7 @@ function launch(b: Motion, shot: Shot) {
   const squirt = side * (.115 - .037 * side * side)
   const v = speed * c / Math.sqrt(1 + squirt * squirt)
   b.vx = v * (x + squirt * z)
+  b.vy = 0
   b.vz = v * (z - squirt * x)
   b.sx = forwardSpin * z + sideSpin * x * s
   b.sy = sideSpin * c
@@ -303,9 +304,16 @@ export function cushion(b: Body, nx: number, nz: number) {
   // grips a little more strongly when the ball is still drawing back.
   const slipT = travel + h * spinNormal + l * b.sy
   const slipY = b.vy - l * spinAlong
-  const shear = slipT * (.252 + .165 * draw)
+  // For a nearly square strike the rubber flexes before the contact
+  // patch fully slides. Using full sliding grip here progressively
+  // straightens a long bank. Use surface slip, so running and check
+  // side are measured relative to the cushion, not the ball's heading.
+  const grip = .146
+  const flex = (grip * speed) ** 2
+  const partial = flex / (flex + slipT * slipT)
+  const shear = slipT * (.252 - .084 * partial + .165 * draw)
   const vertical = slipY / 3.5
-  const scale = 1 / Math.max(1, Math.hypot(shear / .146, vertical / .107) / normal)
+  const scale = 1 / Math.max(1, Math.hypot(shear / grip, vertical / .107) / normal)
   const tangential = -shear * scale
   b.vx += normal * nx - tangential * nz
   b.vz += normal * nz + tangential * nx
