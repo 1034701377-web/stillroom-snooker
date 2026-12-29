@@ -4,13 +4,15 @@ import { cueLift } from '../game/aim.ts'
 import type { Frame } from '../game/frame.ts'
 import { HALF_LENGTH } from '../game/table.ts'
 import type { Simulation } from '../game/types.ts'
-import { simulate } from '../physics/index.ts'
+import { simulate, type CueContact } from '../physics/index.ts'
 import { handSpots, snooker } from '../rules/geometry.ts'
 import { COLOURS, inspect, remainingPoints, respond, settle, targets } from '../rules/index.ts'
-import { clamp, distance, lanes, layout, railGap, worth } from './geometry.ts'
+import { clamp, distance, lanes, layout, railGap, rotate, worth } from './geometry.ts'
 import { deliver, executeCandidate, execution, newProfile } from './profile.ts'
 import type { Execution } from './profile.ts'
-import { attack, diverse, placements, prepare, seeds, withSide } from './seeds.ts'
+import { FOUL } from '../rules/stroke.ts'
+import { approach } from './escapes.ts'
+import { attack, diverse, escapePlans, placements, prepare, seeds, withSide } from './seeds.ts'
 import type { Candidate, Plan, TurnDecision, TurnRequest } from './types.ts'
 
 function choice(frame: Frame): TurnDecision['choice'] {
@@ -48,7 +50,28 @@ function choice(frame: Frame): TurnDecision['choice'] {
   }
 }
 
+interface Attempt {
+  plan: Plan
+  loss: number
+  line: ReturnType<typeof approach>
+}
+
+function escapeCorrections(misses: Attempt[], scale: number) {
+  const result: Plan[] = []
+  for (const { plan, line } of misses.sort((a, b) => a.loss - b.loss)) {
+    const angle = line.correction
+    if (line.travelled < .085 || !angle || Math.abs(angle) > .18) continue
+    const direction = rotate(plan.shot.direction, angle * scale)
+    if (result.some(p => distance(p.shot.direction, direction) < .0004 &&
+      Math.abs(p.shot.power - plan.shot.power) < .005)) continue
+    result.push({ ...plan, kind: 'escape', pocket: null, shot: { ...plan.shot, direction } })
+    if (result.length === 4) break
+  }
+  return result
+}
+
 interface Trial {
+  line?: Attempt['line']
   candidate: Candidate
   start: Frame
   after: Frame
@@ -124,20 +147,53 @@ export function chooseTurn(request: TurnRequest): TurnDecision {
     return used + (used / count) * runs < budget * fraction
   }
   const plans = seeds(frame, skill.angle)
-  const trials: Trial[] = []
-  let legal = false
-  let positionPairs = 0
-  for (const [index, plan] of plans.entries()) {
-    if (!room(legal ? .53 : .87)) break
+  const trials: Trial[] = [], misses: Attempt[] = []
+  const probeAt = Math.min(10, Math.max(1, Math.ceil(maxTrials * .25)))
+  const stages = new Map([[5, 1], [13, .68], [22, 1.24], [36, .95], [51, .5], [67, 1.5]])
+  let legal = false, swept = plans.some(p => p.kind === 'escape')
+  function probe(plan: Plan) {
     const start = prepare(frame, plan)
     plan.shot.elevation = cueLift(start.balls, plan.shot)
-    const sim = simulate(start.balls, plan.shot, { record: false })
+    const contacts: CueContact[] | undefined = !legal || plan.kind === 'escape' ? [] : undefined
+    const sim = simulate(start.balls, plan.shot, { record: false, contacts })
     const after = settle(start, plan.shot, sim)
     count++
-    const { predicted, next, value } = evaluate(frame, plan, after, sim, skill)
-    trials.push({ candidate: { ...plan, predicted, value, trials: 1 }, start, after, next,
-      samples: [value], scored: Number(predicted.score > 0) })
+    const result = evaluate(frame, plan, after, sim, skill)
+    const { predicted, next } = result
+    let value = result.value
     if (!predicted.foulCode) legal = true
+    const line = contacts && approach(start.balls[0], start.balls[plan.target], contacts, sim.balls[0])
+    if (!legal && line) {
+      // Keep misses outside of the legal shortlist. If every route fails,
+      // favour the closest honest attempt before the first obstruction.
+      const unsafe = FOUL.CUE_POTTED | FOUL.OFF_TABLE | FOUL.JUMP | FOUL.PUSH | FOUL.DOUBLE_HIT
+      const loss = line.gap + .04 * Math.abs(predicted.score) + (predicted.foulCode & unsafe ? 1 : 0)
+      misses.push({ plan, line, loss })
+      value -= 5 * loss
+    }
+    const trial = { line, candidate: { ...plan, predicted, value, trials: 1 }, start, after, next,
+      samples: [value], scored: Number(predicted.score > 0) }
+    trials.push(trial)
+    return { trial, line, sim }
+  }
+
+  let positionPairs = 0
+  const escapes: Omit<Attempt, 'loss'>[] = []
+  for (const [index, plan] of plans.entries()) {
+    if (!room(legal ? .53 : .87)) break
+    const { trial, line, sim } = probe(plan)
+    const { start, after, candidate: { predicted } } = trial
+    if (!legal) {
+      if (!swept && (count >= probeAt || index + 1 === plans.length) && room(.87)) {
+        plans.splice(index + 1, 0, ...escapePlans(frame))
+        swept = true
+      }
+      if (swept && stages.has(count)) {
+        plans.splice(index + 1, 0, ...escapeCorrections(misses, stages.get(count)!))
+      }
+    } else if (plan.kind === 'escape' && !predicted.foulCode && line && line.rails) {
+      escapes.push({ plan, line })
+    }
     // Spend at most six trials on running/check side, only for routes
     // where a successful pot actually takes the white to a cushion.
     if (positionPairs < 3 && !plan.shot.side && predicted.score > 0 && after.winner === null &&
@@ -149,12 +205,39 @@ export function chooseTurn(request: TurnRequest): TurnDecision {
   }
   if (!trials.length) throw new Error('No ball on')
 
+  // A grazing three-rail hit can vanish under very small speed errors.
+  // First centre the thinnest hits. Change the speed and the point
+  // where sliding gives way to roll, then correct each measured path.
+  if (escapes.length && escapes.length < 5 && room(.64)) {
+    const routes = escapes.sort((a, b) => Math.abs(b.line.correction) - Math.abs(a.line.correction))
+    for (const [top, change] of [[0, 0], [.24, .07], [.24, .035], [0, .035], [-.18, -.035], [.46, -.07], [0, -.035]]) {
+      for (const {plan, line} of routes) {
+        if (!room(.64)) break
+        const shot = { ...plan.shot, vertical: top, power: clamp(plan.shot.power + change, .06, .91) }
+        const observed = change ? probe({ ...plan, shot }).line : line
+        if (!observed || !room(.64)) break
+        const angle = observed.correction
+        if (Math.abs(angle) > .1 || Math.abs(angle) < .00035) continue
+        probe({ ...plan, shot: { ...shot, direction: rotate(shot.direction, angle) } })
+      }
+    }
+  }
+
   // Compare independent routes before re-testing small variations. Keep a
   // defensive alternative even if all the top nominal results were pots.
   const order = (a: Trial, b: Trial) => b.candidate.value - a.candidate.value
   const ranked = trials.filter(t => !legal || !t.candidate.predicted.foulCode).sort(order)
   const lanes = diverse(ranked, t => [t.candidate.target, t.candidate.pocket, t.candidate.kind].join('/'))
-  const pool = [...new Set([...ranked.slice(0, 2), ...lanes])].slice(0, 6)
+  // Preserve a robust option for each cushion count. Judging on the
+  // leave alone can discard the only reliable route before testing it.
+  const centred = new Map<number, Trial>()
+  for (const trial of ranked) {
+    const line = trial.line
+    if (!line?.rails || trial.candidate.kind !== 'escape') continue
+    const current = centred.get(line.rails)
+    if (!current || Math.abs(line.correction) < Math.abs(current.line!.correction)) centred.set(line.rails, trial)
+  }
+  const pool = [...new Set([...ranked.slice(0, 2), ...centred.values(), ...lanes])].slice(0, 6)
   const safety = ranked.find(t => t.candidate.pocket === null && !t.candidate.predicted.score)
   if (safety && !pool.includes(safety)) pool[pool.length - 1] = safety
   // Each new sample has its opposite. A partial round cannot promote a
@@ -162,9 +245,9 @@ export function chooseTurn(request: TurnRequest): TurnDecision {
   // because a slower device did not have time to sample the remaining lanes.
   const verified = (t: Trial) => Number(t.samples.length > 1)
   const compare = (a: Trial, b: Trial) => verified(b) - verified(a) || order(a, b)
-  for (let pair = 0; pair < 3; pair++) {
+  for (let pair = 0; legal && pair < 3; pair++) {
     for (const trial of pool.sort(compare)) {
-      if (!room(.9, 2)) break
+      if (!room(escapes.length ? 1 : .9, 2)) break
       for (let i = 0; i < 2; i++) {
         const shot = deliver(frame, trial.candidate, skill, Math.random, 2 * pair + i)
         const sim = simulate(trial.start.balls, shot, { record: false })

@@ -6,6 +6,8 @@ import type { Ball, Point, Shot } from '../game/types.ts'
 import { cueSpeed, initialDirection, powerForSpeed, rollingDistance, SLIDE_DECEL, speedForDistance, VERTICAL_SPIN_GAIN } from '../physics/index.ts'
 import { canPlaceCue, COLOURS, inspect, nominate, placeCue, RED } from '../rules/index.ts'
 import { banks, doubles } from './cushions.ts'
+import { escapeLines } from './escapes.ts'
+import { handSpots } from '../rules/geometry.ts'
 import { clamp, cross, diameter, distance, dot, lanes, offset, options, pocketLine,
   rotate, thinLine, unit, worth } from './geometry.ts'
 import type { Lane } from './geometry.ts'
@@ -117,6 +119,10 @@ export function placements(frame: Frame, on: Ball[]): (Point | undefined)[] {
       }
     }
   }
+  if (!positions.length) for (const p of handSpots(frame.balls, 20)) {
+    add(p)
+    if (positions.length === 6) break
+  }
   return positions
 }
 
@@ -182,19 +188,32 @@ function safeties(frame: Frame, on: Ball[], placement?: Point) {
   return plans
 }
 
-function escapes(frame: Frame, on: Ball[], placement?: Point) {
+export function escapePlans(frame: Frame, on = options(frame), placement = placements(frame, on)[0]) {
   const cue = placement ?? frame.balls[0], plans: Plan[] = []
+  const sweep = (firm: boolean) => escapeLines(frame.balls, cue, on, firm, 14).map((line): Plan => {
+    const { angle, target, effort } = line
+    const shot = stroke({ x: Math.cos(angle), z: Math.sin(angle) },
+      travelPower(Math.min(19, effort + .75)) + (firm ? .115 : 0))
+    return { ...setupFor(frame, target, placement), target: target.i, kind: 'escape', pocket: null, shot }
+  })
+  const regular = sweep(false), firm = sweep(true)
+  const mirrored: Plan[][] = []
   for (const depth of [1, 2, 3]) {
     const routes = banks(frame.balls, cue, on, depth).slice(0, depth === 1 ? 10 : 6)
     const paths = routes.map(({ target, direction, length }): Plan => ({
       ...setupFor(frame, target, placement), target: target.i, kind: 'escape',
       pocket: null, shot: stroke(direction, travelPower(length + .92))
     }))
-    plans.push(...paths)
+    const variants: Plan[] = []
     // Long escapes need enough residual side to survive the first rail.
     const side = depth === 1 ? .32 : .52
-    for (const plan of paths.slice(0, 2)) plans.push(withSide(plan, side), withSide(plan, -side))
-    if (depth === 2 && paths.length && plans.length >= 16) break
+    for (const plan of paths.slice(0, 2)) variants.push(withSide(plan, side), withSide(plan, -side))
+    mirrored.push([...paths.slice(0, 2), ...variants, ...paths.slice(2)])
+  }
+  // Do not let the first cushion or the first speed consume the budget.
+  const routes = [regular, mirrored[0], firm, mirrored[1], mirrored[2]]
+  for (let i = 0; i < Math.max(...routes.map(r => r.length)); i++) {
+    for (const group of routes) if (group[i]) plans.push(group[i])
   }
   for (const deviation of [.016, -.016, .032, -.032]) {
     for (const plan of plans.slice(0, 6)) {
@@ -243,7 +262,7 @@ export function seeds(frame: Frame, angle: number) {
     const controls = safeties(frame, on, placement)
     safety.push(...(placement ? controls.slice(0, 6) : controls))
   }
-  if (!safety.length && !routes.length) return escapes(frame, on, positions[0])
+  if (!safety.length && !routes.length) return escapePlans(frame, on, positions[0])
   const rank = (r: Route) => r.quality * (2 + worth(frame, r.target))
   routes.sort((a, b) => rank(b) - rank(a))
   if ((routes[0]?.quality ?? 0) < .22) {
@@ -275,6 +294,6 @@ export function seeds(frame: Frame, angle: number) {
   }
   // A centre line can run straight into the edge of a snooker. Keep a real
   // cushion route available when all visible direct contacts are very thin.
-  if (safety.length < 4 && !routes.length) result.push(...escapes(frame, on, positions[0]))
+  if (safety.length < 4 && !routes.length) result.push(...escapePlans(frame, on, positions[0]))
   return result
 }

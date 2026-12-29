@@ -1,4 +1,4 @@
-import type { Ball, Shot, Simulation } from '../game/types.ts'
+import type { Ball, Point, Shot, Simulation } from '../game/types.ts'
 import { bodies, dt, emptySimulation, hz } from './flight.ts'
 import { bed } from './bed.ts'
 import { collide, cushion, kick, splitHit, strike, type Body } from './contact.ts'
@@ -38,9 +38,12 @@ function rotate(q: Float32Array, i: number, b: Body, seconds: number) {
   q[i + 3] = W * inv
 }
 
+/** Optional observations of the white's path up to and including first contact. */
+export interface CueContact extends Point { kind: 'cushion' | 'ball' }
+
 /** Solve one stroke from a stationary layout. Rendering and AI trials use
  * identical dynamics, with recording optional to avoid trajectory allocation. */
-export function simulate(balls: readonly Ball[], shot: Shot, options?: { record?: boolean }): Simulation {
+export function simulate(balls: readonly Ball[], shot: Shot, options?: { record?: boolean, contacts?: CueContact[] }): Simulation {
   const record = options?.record !== false
   const rotation = record ? rotationsFor(balls) : undefined
   const all = bodies(balls)
@@ -90,6 +93,9 @@ export function simulate(balls: readonly Ball[], shot: Shot, options?: { record?
         left -= t
         if (!a) break
         const at = Math.max(tick / hz, end - left)
+        if (options?.contacts && !sim.firstHits.length && (a === cue || b === cue)) {
+          options.contacts.push({ kind: b ? 'ball' : 'cushion', x: cue.x, z: cue.z })
+        }
         if (a === cue) stroke.contact(b)
         else if (b === cue) stroke.contact(a)
         if (b) {
