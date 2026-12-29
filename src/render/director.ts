@@ -17,11 +17,12 @@ export async function openTable(canvas: HTMLCanvasElement): Promise<View> {
 /** One draw per visible change. The idle table and menus never poll the renderer. */
 export class Director {
   mode: CameraMode = 'home'
-  zoom = 1
   cueDots = false
+  private viewZoom = 1
+  private topZoom = 1
   private azimuth = 0
   private tilt = .47
-  private crouchInspect = false
+  private crouchInspect: false | 'held' | 'low' = false
   private returning = 0
   private stanceAt = 0
   private lowering = false
@@ -56,6 +57,8 @@ export class Director {
   }
 
   get moving() { return !!this.replay }
+  get zoom() { return this.mode === 'top' ? this.topZoom : this.viewZoom }
+  get stance() { return this.crouchInspect === 'low' ? 'low' : this.mode }
   get canWatch() { return this.view.threeD && this.moving && !this.pausedAt }
   get observingTable() { return this.mode === 'table' && !!this.station }
   get canSkip() { return this.moving && this.skippable && !this.pausedAt }
@@ -64,18 +67,26 @@ export class Director {
    * through the stroke, including after the shaft has been withdrawn. */
   get sightedShot() { return this.replay?.stroke.shot ?? this.picture?.shot ?? null }
 
-  camera(mode: CameraMode, reset = false) {
+  private resetSight() {
+    this.viewZoom = 1
+    this.lookYaw = this.lookPitch = 0
+  }
+
+  camera(stance: CameraMode | 'low', reset = false) {
+    const mode = stance === 'low' ? 'table' : stance
     this.lowering = mode === 'cue' && !this.cueView
     this.lifting = this.cueView && mode === 'table' && !this.moving
       ? this.picture?.shot ?? undefined : undefined
     if (mode !== this.mode || this.crouchInspect) this.stanceAt = performance.now()
+    // The overhead view has its own lens and no head rotation. A round
+    // trip must leave the player's view below it untouched.
+    if (reset || (mode !== 'top' && this.mode !== 'top')) this.resetSight()
     this.mode = !this.view.threeD && mode !== 'home' ? 'top' : mode
-    this.zoom = 1
+    this.topZoom = 1
     this.returning = 0
-    this.crouchInspect = false
-    this.lookYaw = this.lookPitch = 0
+    this.crouchInspect = stance === 'low' ? 'low' : false
     this.aimOffsetYaw = this.aimOffsetPitch = 0
-    if (reset) {
+    if (reset || this.cueView) {
       this.station = undefined
       this.azimuth = 0
       this.tilt = .47
@@ -96,14 +107,12 @@ export class Director {
     if (!this.canWatch) return
     this.keepStation()
     const next = mode === 'top' ? 'top' : 'table'
-    if (next !== this.mode || this.crouchInspect !== (mode === 'low')) this.stanceAt = performance.now()
+    if (next !== this.mode || !!this.crouchInspect !== (mode === 'low')) this.stanceAt = performance.now()
     this.mode = next
-    this.crouchInspect = mode === 'low'
-    if (mode === 'reset' || mode === 'top') {
-      this.lookYaw = this.lookPitch = 0
-      this.zoom = 1
-    }
+    this.crouchInspect = mode === 'low' ? 'low' : false
+    if (mode === 'top') this.topZoom = 1
     if (mode === 'reset') {
+      this.resetSight()
       this.azimuth = 0
       this.tilt = .47
     }
@@ -112,9 +121,21 @@ export class Director {
   }
 
   crouch(down: boolean) {
-    if (this.canWatch && down) return this.watch('low')
-    if (this.mode !== 'table' || down === this.crouchInspect) return
-    this.crouchInspect = down
+    // X owns only a temporary crouch. A subsequent W takes ownership
+    // of the low view, even if X has yet to be released.
+    if (this.crouchInspect === 'low') return
+    if (!down) return this.stand()
+    if (this.crouchInspect) return
+    if (this.canWatch) this.watch('table')
+    if (this.mode !== 'table') return
+    this.crouchInspect = 'held'
+    this.stanceAt = performance.now()
+    this.invalidate()
+  }
+
+  stand() {
+    if (!this.crouchInspect) return
+    this.crouchInspect = false
     this.stanceAt = performance.now()
     this.invalidate()
   }
@@ -143,6 +164,7 @@ export class Director {
       return 0
     }
     const angle = this.station ? 0 : this.azimuth
+    if (this.mode === 'top') this.resetSight()
     this.station = undefined
     this.azimuth = 0
     this.invalidate()
@@ -191,7 +213,9 @@ export class Director {
   magnify(factor: number) {
     this.keepStation()
     const close = this.cueView && !this.moving
-    this.zoom = clamp(this.zoom * factor, close ? .62 : .82, close ? 2.8 : 2.3)
+    const zoom = clamp(this.zoom * factor, close ? .62 : .82, close ? 2.8 : 2.3)
+    if (this.mode === 'top') this.topZoom = zoom
+    else this.viewZoom = zoom
     this.invalidate()
   }
 
@@ -347,9 +371,9 @@ export class Director {
     pose.zoom = this.zoom
     pose.azimuth = this.azimuth
     pose.peek = this.aimOffsetYaw
-    pose.lookYaw = this.lookYaw
-    pose.lookPitch = this.lookPitch
-    pose.crouchInspect = this.crouchInspect
+    pose.lookYaw = this.mode === 'top' ? 0 : this.lookYaw
+    pose.lookPitch = this.mode === 'top' ? 0 : this.lookPitch
+    pose.crouchInspect = !!this.crouchInspect
     const lift = this.angleShot?.elevation ?? 0
     pose.elevation = lift
     pose.tilt = this.cueView ? Math.max(this.pitch + this.aimOffsetPitch, lift + .085)

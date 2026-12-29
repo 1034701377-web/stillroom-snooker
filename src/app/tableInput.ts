@@ -37,6 +37,13 @@ interface TableActions {
 
 type Point2D = { x: number, y: number }
 
+// A busy frame can queue an entire press, change of stance and release.
+// Sample all three on the same clock, including the instant of the strike.
+function eventTime(e?: Event) {
+  const now = performance.now()
+  return e && e.timeStamp > 0 && e.timeStamp <= now ? e.timeStamp : now
+}
+
 /** Keyboard and pointer state live for one table. Always read the current
  * turn from the host, never retain a frame across a shot or room sync. */
 export function bindTableInput(canvas: HTMLCanvasElement, director: Director, host: TableActions) {
@@ -47,36 +54,50 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
   const aimingKeys = new AimKeys()
   let activeGesture: number | null = null
   let pulling: ReturnType<typeof grabCue> = null
-  let previousStance: CameraMode = 'table'
+  let previousStance: CameraMode | 'low' = 'table'
 
   function releaseControls(keepTurn = false) {
     if (!keepTurn) aimingKeys.cancel()
     director.crouch(false)
     releasePointers()
+    releaseSpin()
     activeGesture = null
     pulling = null
   }
 
-  function camera(next?: CameraMode) {
+  function acceptPlacement(at: number, stance: CameraMode = 'table') {
+    animateTurning(at)
+    finishPlacement(true, stance)
+  }
+
+  function camera(next?: CameraMode | 'low', at = performance.now(), reset = false) {
     const { mode, editing, placing, aim } = read()
     if (!mode || next === 'home') return
     if (director.moving) {
       if (!director.canWatch) return
-      if (next === 'cue') return director.watch('low')
-      if (next === 'table') return director.watch('table')
-      return director.watch(next ?? (director.mode === 'top' ? 'table' : 'top'))
+      const watch = next === 'cue' ? 'low' : next ?? (director.mode === 'top' ? 'table' : 'top')
+      if (watch === 'top' || director.mode === 'top') {
+        // An old step (even its release tail) would immediately walk us
+        // back out of overhead. Only a fresh turn should do that.
+        if (watch === 'top') previousStance = director.stance === 'low' ? 'low' : 'table'
+        animateTurning(at)
+        releaseControls()
+      }
+      return director.watch(watch)
     }
     if (editing && next === 'cue') return finishEditing(true, 'cue')
-    if (placing && next === 'cue') return finishPlacement(true, 'cue')
+    if (placing && next === 'cue') return acceptPlacement(at, 'cue')
     if (!director.view.threeD) return
-    if (pulling) changeCue({ ...aim, power: pulling.power })
-    if (director.mode !== 'top') previousStance = director.mode
     const stance = next ?? (director.mode === 'table' ? (editing || placing ? 'top' : 'cue') : director.mode === 'cue' ? 'top' : 'table')
-    const keepTurn = mayShoot() && !placing && stance !== 'top' && director.mode !== 'top' && stance !== director.mode
-    if (keepTurn) {
-      const delta = aimingKeys.stance(stance === 'cue', performance.now())
-      if (delta) turn(delta)
+    if (stance === director.mode && !reset && !editing && !placing) {
+      if (stance === 'table') director.stand()
+      return
     }
+    if (pulling) changeCue({ ...aim, power: pulling.power })
+    if (director.mode !== 'top') previousStance = director.stance
+    const keepTurn = mayShoot() && !placing && stance !== 'top' && stance !== director.mode && !reset
+    if (keepTurn && aimingKeys.active) turn(aimingKeys.stance(stance === 'cue', at))
+    else if (stance === 'top' || reset) animateTurning(at)
     releaseControls(keepTurn)
     if (director.mode !== 'cue' && stance === 'cue' && mayShoot()) {
       const line = read().aim.direction
@@ -85,8 +106,9 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
     }
     // A trip to the overhead view is observational until the player
     // deliberately picks a line or turns. Keep any walk around the table.
-    const inspectFromAbove = stance === 'top' || (director.mode === 'top' && stance === 'table')
-    director.camera(stance, !inspectFromAbove)
+    const returning = stance === previousStance || (stance === 'table' && previousStance === 'low')
+    const inspectFromAbove = stance === 'top' || (director.mode === 'top' && returning)
+    director.camera(stance, reset || !inspectFromAbove)
     icons()
     aimUI()
   }
@@ -95,15 +117,19 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
     changeCue({ ...read().aim, side: x / len, vertical: y / len })
   }
   function turn(delta: number) {
+    if (!delta) return
     if (director.moving) return director.walk(delta)
     const { aim, editing } = read()
     if (editing) return director.orbit(-delta / .006, 0)
-    if (director.mode === 'top' && mayShoot()) director.align()
+    let d = aim.direction
+    if (director.mode === 'top' && mayShoot()) {
+      d = director.standingLine(d)
+      director.align()
+    }
     if (director.mode === 'table' && mayShoot()) {
       delta = director.align(delta)
       if (!delta) return
     }
-    const d = aim.direction
     adjust(heading(Math.atan2(d.z, d.x) + delta))
   }
   function updatePower(percent: number) {
@@ -114,25 +140,34 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
   function animateTurning(now: number) {
     if (!aimingKeys.active) return
     const { modal, editing } = read()
-    if (modal || (!mayShoot() && !editing && !director.canWatch)) aimingKeys.cancel()
+    if (modal || (!mayShoot() && !editing && !director.canWatch)) {
+      aimingKeys.cancel()
+      return
+    }
+    // The last release sample still contains integrated travel. Mark that
+    // draw as a turn too, or the camera eases it a second time on slow frames.
+    const motion = aimingKeys.motion
     const delta = aimingKeys.advance(now)
-    if (delta) turn(delta)
-    return aimingKeys.motion
+    turn(delta)
+    return aimingKeys.motion ?? (delta ? motion : undefined)
   }
 
   function changeTurning(e: KeyboardEvent) {
     const key = controlKey(e)
     if (e.repeat || (!turnSide(key) && key !== 'shift')) return
-    const now = performance.now()
-    const at = e.timeStamp > 0 && e.timeStamp <= now ? e.timeStamp : now
-    const delta = aimingKeys.change(key, e.type === 'keydown', e.shiftKey, director.cueView && !director.moving, at)
-    if (delta) turn(delta)
+    turn(aimingKeys.change(key, e.type === 'keydown', e.shiftKey, director.cueView && !director.moving, eventTime(e)))
     if (aimingKeys.active) director.invalidate()
+  }
+
+  function strikeAt(at: number, drawn = false) {
+    if (!mayShoot()) return
+    animateTurning(at)
+    strike(drawn)
   }
 
   function keyboard(e: KeyboardEvent) {
     const { mode, modal, aim, placing, editing } = read()
-    if (e.ctrlKey || e.metaKey || e.altKey || modal) return
+    if (e.ctrlKey || e.metaKey || e.altKey || modal || document.hidden) return
     const key = controlKey(e)
     if (!mode) {
       if (!el('home').hidden && (key === 'arrowdown' || key === 'arrowup')) {
@@ -166,6 +201,7 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
       return
     }
     if (e.repeat && !(key.startsWith('arrow') && document.activeElement === el('tip'))) return
+    const at = eventTime(e)
     switch (key) {
       case 'escape':
         if (!el('more').hidden) action('more')
@@ -174,14 +210,14 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
         else if (editing) action('cancel-edit')
         else action('menu')
         break
-      case 'v': camera(); break
-      case 't': camera(director.mode === 'top' ? (director.moving ? 'table' : previousStance) : 'top'); break
+      case 'v': camera(undefined, at); break
+      case 't': camera(director.mode === 'top' ? previousStance : 'top', at); break
       case 'c': if (mayShoot()) setSpin(0, 0); break
-      case 'w': camera('cue'); break
+      case 'w': camera('cue', at); break
       case 'x':
         if (!placing && !editing) director.crouch(true)
         break
-      case 's': camera('table'); break
+      case 's': camera('table', at); break
       case 'a': case 'd':
         if (mayShoot() || editing || director.canWatch) changeTurning(e)
         break
@@ -190,8 +226,8 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
       case 'm': action('audio'); break
       case 'r':
         if (e.shiftKey && retryEnabled()) action('retry')
-        else if (director.canWatch) { aimingKeys.cancel(); director.watch('reset') }
-        else camera(director.cueView ? 'cue' : 'table')
+        else if (director.canWatch) { releaseControls(); director.watch('reset') }
+        else camera(director.cueView ? 'cue' : 'table', at, true)
         break
       case 'delete': case 'backspace':
         if (editing) action('remove')
@@ -199,13 +235,13 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
         break
       case ' ':
         if (director.canSkip) director.skip()
-        else if (director.cueView || !director.view.threeD || placing) strike()
+        else if (director.cueView || !director.view.threeD || placing) strikeAt(at)
         else if (mayShoot()) notify('Press W to aim', 900)
         break
       case 'enter':
         if (editing) finishEditing(true)
-        else if (placing) finishPlacement(true)
-        else if (director.cueView || !director.view.threeD) strike()
+        else if (placing) acceptPlacement(at)
+        else if (director.cueView || !director.view.threeD) strikeAt(at)
         break
       case 'arrowup': case 'arrowdown': case 'arrowleft': case 'arrowright': {
         if (!mayShoot() && !director.canWatch) return
@@ -214,7 +250,7 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
         if (!director.moving && document.activeElement === el('tip')) {
           setSpin(aim.side + (horizontal ? sign * .04 : 0), aim.vertical + (horizontal ? 0 : sign * .04))
         } else if (horizontal) changeTurning(e)
-        else if (director.view.threeD) camera(sign > 0 ? 'cue' : 'table')
+        else if (director.view.threeD) camera(sign > 0 ? 'cue' : 'table', at)
         else updatePower(aim.power * 100 + sign * (e.shiftKey ? .1 : .5))
         break
       }
@@ -228,20 +264,27 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
     if (controlKey(e) === 'x') director.crouch(false)
     else changeTurning(e)
   })
-  window.addEventListener('blur', () => {
+  function loseFocus() {
     const original = pulling?.power
     releaseControls()
-    director.releasePeek()
-    if (original !== undefined && mayShoot()) updatePower(original * 100)
+    if (original !== undefined && mayShoot()) changeCue({ ...read().aim, power: original })
+  }
+  window.addEventListener('blur', loseFocus)
+  el('words').addEventListener('focus', loseFocus)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) loseFocus()
   })
   power.addEventListener('input', () => updatePower(Number(power.value)))
   lift.addEventListener('input', () => {
     changeCue(read().aim, Number(lift.value) * Math.PI / 180)
   })
   for (const slider of [power, lift]) slider.addEventListener('pointerup', () => slider.blur())
-  spinPad(el('tip'), setSpin)
+  const releaseSpin = spinPad(el('tip'), setSpin)
   const releasePointers = gestures(canvas, {
-    place: placeAt,
+    place(p, confirm, event) {
+      if (confirm) animateTurning(eventTime(event))
+      placeAt(p, confirm)
+    },
     hover(cursor) {
       const { editing, placing, modal } = read()
       if (editing && cursor && !modal) {
@@ -311,6 +354,7 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
         const b = tap ? pick(view, frame.balls, x, y, coarse ? 7 : .6) : null
         if (b?.i === 0 || (!b && (Math.abs(p.x) > HALF_LENGTH || Math.abs(p.z) > HALF_WIDTH))) return
         if (Math.hypot(p.x - white.x, p.z - white.z) > .018) {
+          aimingKeys.cancel()
           director.align()
           adjust(towards(white, b ?? p))
         }
@@ -339,14 +383,14 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
       const { placing, aim } = read()
       if (mayShoot() && !placing && (director.cueView || !view.threeD) && (dx || dy)) setSpin(aim.side + dx * tipTravel, aim.vertical - dy * tipTravel)
     },
-    releaseCue(cancel) {
+    releaseCue(cancel, event) {
       if (!pulling) return
       const { distance, power } = pulling
       pulling = null
-      if (cancel || distance < 7 || !mayShoot()) updatePower(power * 100)
+      if (cancel || distance < 7 || !mayShoot()) changeCue({ ...read().aim, power })
       else {
         aimUI()
-        strike(true)
+        strikeAt(eventTime(event), true)
       }
     },
     turn,
@@ -364,7 +408,9 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
   })
 
   return {
-    camera, setSpin, advance: animateTurning, release: releaseControls,
+    camera: (next?: CameraMode, event?: Event) => camera(next, eventTime(event)),
+    strike: (event?: Event) => strikeAt(eventTime(event)),
+    setSpin, advance: animateTurning, release: releaseControls,
     get pulling() { return pulling },
     reset() {
       releaseControls()

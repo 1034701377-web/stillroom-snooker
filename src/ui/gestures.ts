@@ -16,9 +16,9 @@ interface Handlers {
   wheel: (e: WheelEvent) => void
   spin: (dx: number, dy: number) => void
   hover: (p: Screen | null) => void
-  place: (p: Screen, confirm: boolean) => void
+  place: (p: Screen, confirm: boolean, event?: PointerEvent) => void
   releasePeek: () => void
-  releaseCue: (cancel: boolean) => void
+  releaseCue: (cancel: boolean, event?: PointerEvent) => void
 }
 
 // WheelEvent units measured at the practice table. A detent can arrive as
@@ -122,7 +122,7 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     handlers.hover(null)
     points.set(e.pointerId, p)
     if (points.size > 1) {
-      cancel()
+      if (!pinched) cancel()
       pinched = true
       return
     }
@@ -134,24 +134,32 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     else if (e.button) active = 'orbit'
     else active = handlers.begin(p.x, p.y, e.pointerType !== 'mouse')
   })
-  canvas.addEventListener('pointermove', e => {
+  function move(e: PointerEvent) {
+    const ending = e.type === 'pointerup'
     const p = { x: e.clientX, y: e.clientY }
     const prev = points.get(e.pointerId)
     if (!prev) {
-      if (e.pointerType === 'mouse' && !e.altKey) handlers.hover(p)
+      if (!ending && e.pointerType === 'mouse' && !e.altKey) handlers.hover(p)
       return
     }
+    if (!ending && e.pointerType === 'mouse' && !e.buttons) {
+      release(e)
+      if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId)
+      return
+    }
+    const dx = p.x - prev.x, dy = p.y - prev.y
     if (!pinched && e.pointerType === 'mouse' && e.altKey) {
       // Only a captured drag moves the tip. Lifting the mouse to take a
       // second pass or reaching for the wheel must leave the spin intact.
       cancel()
       points.set(e.pointerId, p)
-      if (e.buttons & 3) handlers.spin(p.x - prev.x, p.y - prev.y)
+      const spin = ending ? e.button === 0 || e.button === 2 : e.buttons & 3
+      if (spin && (dx || dy)) handlers.spin(dx, dy)
       return
     }
+    if (!dx && !dy) return
     if (!pinched && !dragged && distance(start, p) < (e.pointerType === 'touch' ? 5 : active === 'fine' || active === 'inspect' ? .5 : 2)) return
     points.set(e.pointerId, p)
-    const dx = p.x - prev.x, dy = p.y - prev.y
     const dt = Math.max(1, e.timeStamp - lastMove)
     lastMove = e.timeStamp
     if (pinched) {
@@ -164,27 +172,37 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     dragged = true
     if (active === 'inspect') handlers.look(dx, dy)
     else if (active === 'orbit' || active === 'look') handlers.orbit(dx, dy)
-    else if (active === 'place') handlers.place(p, false)
     else if (active === 'fine') handlers.turn(dragTurn(dx, dt, e.shiftKey, e.pointerType !== 'mouse'))
-    else handlers.point(active, p.x, p.y, false, e.pointerType !== 'mouse')
-  })
+    else if (!ending && active === 'place') handlers.place(p, false)
+    else if (!ending && active !== 'none') handlers.point(active, p.x, p.y, false, e.pointerType !== 'mouse')
+  }
+  canvas.addEventListener('pointermove', move)
   canvas.addEventListener('pointerup', e => {
-    if (!points.delete(e.pointerId)) return
-    if (pinched || active === 'inspect' || active === 'orbit' || active === 'none' || (active === 'look' && dragged)) return cancel()
-    if (active === 'place') handlers.place({ x: e.clientX, y: e.clientY }, true)
-    else if (active !== 'fine' || (!dragged && e.pointerType !== 'mouse')) {
-      handlers.point(active, e.clientX, e.clientY, !dragged, e.pointerType !== 'mouse')
-    }
-    if (active === 'pull') handlers.releaseCue(!dragged)
+    if (!points.has(e.pointerId)) return
+    // A busy frame can coalesce the entire drag into the up event. Apply
+    // relative travel first, then commit absolute targets exactly once.
+    move(e)
+    if (pinched) return release(e)
+    points.delete(e.pointerId)
+    const kind = active
     active = 'none'
+    if (kind === 'orbit') return handlers.releasePeek()
+    if (kind === 'place') return handlers.place({ x: e.clientX, y: e.clientY }, true, e)
+    if (kind === 'pull' && !dragged) return handlers.releaseCue(true)
+    if (kind === 'none' || kind === 'inspect' || (kind === 'look' && dragged) ||
+      (kind === 'fine' && (dragged || e.pointerType === 'mouse'))) return
+    handlers.point(kind, e.clientX, e.clientY, !dragged, e.pointerType !== 'mouse')
+    if (kind === 'pull') handlers.releaseCue(false, e)
   })
   function release(e: PointerEvent) {
-    points.delete(e.pointerId)
-    if (!points.size) cancel()
+    if (!points.delete(e.pointerId) || points.size >= 2) return
+    cancel()
+    pinched = false
   }
   canvas.addEventListener('pointercancel', release)
   canvas.addEventListener('lostpointercapture', release)
   return () => {
+    if (active === 'orbit' || pinched) handlers.releasePeek()
     active = 'none'
     pinched = false
     for (const id of points.keys()) {
@@ -195,10 +213,18 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
 }
 
 export function spinPad(pad: HTMLElement, choose: (x: number, y: number) => void) {
+  let pointer: number | null = null
+  function release() {
+    const id = pointer
+    pointer = null
+    if (id !== null && pad.hasPointerCapture(id)) pad.releasePointerCapture(id)
+  }
   function move(e: PointerEvent) {
+    if (e.pointerId !== pointer) return
+    if (e.type === 'pointermove' && e.pointerType === 'mouse' && !e.buttons) return release()
     const rect = pad.getBoundingClientRect()
     // A second finger can dismiss the pad before this pointer is released.
-    if (!rect.width || !rect.height) return
+    if (!rect.width || !rect.height) return release()
     let x = (e.clientX - rect.left - rect.width / 2) / (rect.width * .43)
     let y = (rect.top + rect.height / 2 - e.clientY) / (rect.height * .43)
     if (Math.abs(x) < .065) x = 0
@@ -207,11 +233,20 @@ export function spinPad(pad: HTMLElement, choose: (x: number, y: number) => void
     choose(x / len, y / len)
   }
   pad.addEventListener('pointerdown', e => {
+    if (pointer !== null) return
     pad.setPointerCapture(e.pointerId)
+    pointer = e.pointerId
     move(e)
   })
-  pad.addEventListener('pointermove', e => {
-    if (pad.hasPointerCapture(e.pointerId)) move(e)
-  })
+  pad.addEventListener('pointermove', move)
+  function end(e: PointerEvent) {
+    if (e.pointerId !== pointer) return
+    if (e.type === 'pointerup') move(e)
+    release()
+  }
+  pad.addEventListener('pointerup', end)
+  pad.addEventListener('pointercancel', end)
+  pad.addEventListener('lostpointercapture', end)
   pad.addEventListener('dblclick', () => choose(0, 0))
+  return release
 }

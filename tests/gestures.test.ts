@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { dragTurn, powerFromPercent, wheelEffect, wheelPixels } from '../src/ui/gestures.ts'
+import { dragTurn, gestures, powerFromPercent, spinPad, wheelEffect, wheelPixels, type Gesture } from '../src/ui/gestures.ts'
 
 test('a wheel notch is signed, fractional, and independent of delta mode', () => {
   for (const sign of [-1, 1]) {
@@ -50,4 +50,106 @@ test('small aim corrections preserve sign and large sweeps accelerate independen
     assert.ok(Math.abs(turn(10, 20) - 5 * turn(2, 4)) < 1e-9)
     assert.equal(dragTurn(20, 10, true, touch), .002)
   }
+})
+
+function surface() {
+  const captures = new Set<number>()
+  const canvas = Object.assign(new EventTarget(), {
+    setPointerCapture(id: number) { captures.add(id) },
+    hasPointerCapture(id: number) { return captures.has(id) },
+    releasePointerCapture(id: number) { captures.delete(id) },
+    getBoundingClientRect() { return { left: 0, top: 0, width: 100, height: 100 } }
+  })
+  function send(type: string, x: number, options: Partial<PointerEvent> = {}) {
+    canvas.dispatchEvent(Object.assign(new Event(type), {
+      pointerId: 1, pointerType: 'mouse', clientX: x, clientY: 50,
+      button: 0, buttons: type === 'pointerup' ? 0 : 1
+    }, options))
+  }
+  return { canvas: canvas as unknown as HTMLCanvasElement, send }
+}
+
+function drag(kind: Gesture) {
+  const { canvas, send } = surface()
+  const log: unknown[][] = []
+  const release = gestures(canvas, {
+    begin: () => kind, canLook: () => kind === 'inspect',
+    look: dx => log.push(['look', dx]), spin: dx => log.push(['spin', dx]),
+    orbit: dx => log.push(['orbit', dx]), turn: delta => log.push(['turn', delta]),
+    point: (action, x, _, tap) => log.push([action, x, tap]),
+    releaseCue: cancel => log.push(['release', cancel]), releasePeek: () => log.push(['peek']),
+    hover() {}, wheel() {}, zoom() {}, place() {}
+  })
+  return { send, log, release }
+}
+
+test('the final mouse sample completes look, orbit and Alt spin without a stray tap', () => {
+  for (const kind of ['inspect', 'orbit', 'spin'] as const) {
+    const g = drag(kind === 'spin' ? 'inspect' : kind)
+    const options = { altKey: kind === 'spin', button: kind === 'orbit' ? 2 : 0 }
+    g.send('pointerdown', 300, options)
+    g.send('pointermove', 320, options)
+    g.send('pointerup', 390, options)
+    g.send('lostpointercapture', 390, options)
+    g.send('pointerup', 410, options)
+    const action = kind === 'inspect' ? 'look' : kind
+    assert.deepEqual(g.log, [[action, 20], [action, 70], ...(kind === 'orbit' ? [['peek']] : [])])
+  }
+})
+
+test('a drag delivered as down/up alone is never a tap-to-aim or a zero-power preview', () => {
+  const touch = { pointerType: 'touch', shiftKey: true }
+  for (const kind of ['look', 'fine', 'pull'] as const) {
+    const g = drag(kind)
+    g.send('pointerdown', 100, touch)
+    g.send('pointerup', 150, touch)
+    assert.deepEqual(g.log, kind === 'look' ? [['orbit', 50]] : kind === 'fine' ? [['turn', .005]]
+      : [['pull', 150, false], ['release', false]])
+  }
+  const tap = drag('pull')
+  tap.send('pointerdown', 100, touch)
+  tap.send('pointerup', 100, touch)
+  assert.deepEqual(tap.log, [['release', true]])
+})
+
+test('cancellation, missing buttons and a pinch ending cannot deliver or repeat a gesture', () => {
+  const mouse = drag('inspect')
+  mouse.send('pointerdown', 20)
+  mouse.send('pointermove', 100, { buttons: 0 })
+  mouse.send('pointerup', 120)
+  assert.deepEqual(mouse.log, [])
+  const orbit = drag('orbit')
+  orbit.send('pointerdown', 20, { button: 2 })
+  orbit.send('pointermove', 60, { buttons: 2 })
+  orbit.release()
+  orbit.send('lostpointercapture', 60)
+  orbit.send('pointerup', 80)
+  assert.deepEqual(orbit.log, [['orbit', 40], ['peek']])
+  const g = drag('pull')
+  const touch = { pointerType: 'touch' }
+  g.send('pointerdown', 50, touch)
+  g.send('pointerdown', 120, { ...touch, pointerId: 2 })
+  g.send('pointerup', 120, { ...touch, pointerId: 2 })
+  g.send('lostpointercapture', 120, { ...touch, pointerId: 2 })
+  g.send('pointercancel', 100, touch)
+  g.send('lostpointercapture', 100, touch)
+  g.send('pointerup', 150, touch)
+  assert.deepEqual(g.log, [['release', true], ['peek']])
+})
+
+test('a spin pad takes its final sample and drops capture on a table reset', () => {
+  const { canvas, send } = surface()
+  const side: number[] = []
+  const release = spinPad(canvas, x => side.push(x))
+  send('pointerdown', 50)
+  send('pointerup', 93)
+  send('pointerdown', 7)
+  release()
+  send('pointermove', 75)
+  send('pointerup', 50)
+  send('pointerdown', 50)
+  send('pointermove', 70, { buttons: 0 })
+  send('pointerup', 80)
+  assert.deepEqual(side, [0, 1, -1, 0])
+  assert.equal(canvas.hasPointerCapture(1), false)
 })

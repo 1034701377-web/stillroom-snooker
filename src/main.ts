@@ -682,7 +682,7 @@ function finishEditing(commit: boolean, stance: CameraMode = 'table') {
   refresh()
 }
 
-function action(id: string) {
+function action(id: string, event?: Event) {
   if (id.startsWith('level-')) {
     prefs.difficulty = id.slice(6) as Difficulty
     settings.save()
@@ -772,7 +772,7 @@ function action(id: string) {
       if (document.fullscreenElement) void document.exitFullscreen()
       else if (document.fullscreenEnabled) void document.documentElement.requestFullscreen().catch(() => notify('Full screen unavailable'))
       return
-    case 'cue': case 'table': case 'top': return input.camera(id)
+    case 'cue': case 'table': case 'top': return input.camera(id, event)
     case 'reposition':
       if (frame.inHand && mayShoot()) {
         placing ??= frame.balls[0]
@@ -786,7 +786,7 @@ function action(id: string) {
     case 'reset-spin':
       manualLift = 0
       return input.setSpin(0, 0)
-    case 'strike': return strike()
+    case 'strike': return input.strike(event)
     case 'skip': return director.skip()
     case 'retry': return retry()
     case 'replay':
@@ -866,7 +866,7 @@ function bind(canvas: HTMLCanvasElement) {
     const b = (event.target as Element).closest<HTMLButtonElement>('button[data-do]')
     if (!b || b.disabled || b.closest('[hidden]')) return
     if ((event as MouseEvent).detail) b.blur()
-    action(b.dataset.do!)
+    action(b.dataset.do!, event)
   })
   document.addEventListener('change', event => {
     const item = event.target
