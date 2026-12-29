@@ -220,7 +220,28 @@ async function checkFrame(p) {
   await settleView(p)
   const confirmed = await picture(p)
   assert.equal(confirmed.placement, undefined)
+  near(confirmed.balls[0].x, -1.21, .003)
   near(confirmed.balls[0].z, -.09, .003)
+  // Deep in the D the rear cushion forces the tip above centre. Moving
+  // the mouse with Alt alone must not move the requested or actual tip.
+  await p.keyboard.press('w')
+  await settleView(p)
+  const obstructed = (await picture(p)).shot
+  assert.ok(obstructed.vertical > .15 && obstructed.vertical < .26, JSON.stringify(obstructed))
+  await p.keyboard.down('Alt')
+  await p.mouse.move(470, 208)
+  await settleView(p)
+  near((await picture(p)).shot.vertical, obstructed.vertical)
+  await p.keyboard.up('Alt')
+  await p.keyboard.press('s')
+  await p.keyboard.press('p')
+  await settleView(p)
+  // Use a clear bridge for the centre, spin and reset gestures below.
+  const clearBridge = await project(p, { x: -1.075, z: -.09 }, 0)
+  await p.mouse.click(clearBridge.x, clearBridge.y)
+  await p.locator('#placement').waitFor({ state: 'hidden' })
+  await settleView(p)
+  near((await picture(p)).balls[0].x, -1.075, .003)
   const heading = angle(await picture(p))
   const startBlue = await project(p, 19)
   await drag(p, 440, 310, 160, 2)
@@ -512,15 +533,16 @@ async function checkFrame(p) {
   console.log('Practice, spin, recovery, replacement sequence and final-shot retry passed.')
 }
 
-// On a new rack, eight 120-pixel detents leave blue visible after one red.
+// Use a real break that pots just one red. Locate the blue again after
+// the pack separates, since it need not come to rest on its spot.
 async function openWithRed(p) {
   await p.keyboard.press('w')
   await p.locator('#table').evaluate(table => {
-    for (let i = 0; i < 8; ++i) table.dispatchEvent(new WheelEvent('wheel', { deltaY: 120 }))
+    table.dispatchEvent(new WheelEvent('wheel', { deltaY: 880 }))
   })
   await settleView(p)
   const opening = (await picture(p)).shot
-  assert.equal(opening.power, .98)
+  assert.equal(opening.power, .94)
   assert.deepEqual(opening.direction, { x: 1, z: 0 })
   await shoot(p)
   await visible(p, 'nominate')
@@ -547,7 +569,10 @@ async function checkNomination(p) {
   assert.ok(!(await picture(p)).rolling)
   await p.keyboard.press('t')
   await settleView(p)
-  const thin = await project(p, { x: 0, z: .04 })
+  const layout = (await picture(p)).balls
+  const dx = layout[19].x - layout[0].x, dz = layout[19].z - layout[0].z
+  const scale = .04 / Math.hypot(dx, dz)
+  const thin = await project(p, { x: layout[19].x - dz * scale, z: layout[19].z + dx * scale })
   await p.mouse.click(thin.x, thin.y)
   await settleView(p)
   const aim = (await picture(p)).pose.direction
