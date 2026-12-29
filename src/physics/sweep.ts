@@ -9,7 +9,7 @@ const nose = .036
  */
 export function nextHit(all: Body[], moving: Body[], limit: number, clearance: number) {
   let t = limit, first: Body | undefined, second: Body | undefined
-  const normal = { x: 0, z: 0 }
+  const normal = { x: 0, z: 0, pocket: undefined as number | undefined }
   // On a long unimpeded roll, reuse a conservative lower bound on the
   // nearest pair's horizontal separation. In one step no pair can close
   // either axis faster than twice the largest velocity component.
@@ -60,5 +60,5 @@ export function nextHit(all: Body[], moving: Body[], limit: number, clearance: n
       t = dt
     }
   }
-  return { t, first, second, nx: normal.x, nz: normal.z, gap: first ? 0 : clearance - closing }
+  return { t, first, second, nx: normal.x, nz: normal.z, pocket: normal.pocket, gap: first ? 0 : clearance - closing }
 }

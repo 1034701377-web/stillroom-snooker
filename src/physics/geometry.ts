@@ -9,25 +9,26 @@ const middle = { cut: .098, radius: .038, angle: Math.PI / 2, facing: .027 }
 const maxCut = Math.max(corner.cut, middle.cut)
 
 export const cushionPaths: Point[][] = []
-export const flats: { x: number, z: number, nx: number, nz: number, length: number }[] = []
-export const knuckles: { x: number, z: number, r: number }[] = []
+export const flats: { x: number, z: number, nx: number, nz: number, length: number, pocket?: number }[] = []
+export const knuckles: { x: number, z: number, r: number, pocket: number }[] = []
 
-function flat(from: Point, to: Point) {
+function flat(from: Point, to: Point, pocket?: number) {
   const x = to.x - from.x, z = to.z - from.z
   const length = Math.hypot(x, z)
-  flats.push({ ...from, nx: -z / length, nz: x / length, length })
+  flats.push({ ...from, nx: -z / length, nz: x / length, length, pocket })
 }
 
 function rail(x: number, z: number, dx: number, dz: number, length: number,
-              start: typeof corner, end: typeof corner) {
-  function cheek(shape: typeof corner, reverse: boolean) {
+              start: number, end: number) {
+  function cheek(pocket: number, reverse: boolean) {
+    const shape = POCKETS[pocket].x === 0 ? middle : corner
     // Local u points from the cut towards the straight, v towards the bed.
     const point = (u: number, v: number) => {
       const t = reverse ? length - u : u
       return { x: x + dx * t - dz * v, z: z + dz * t + dx * v }
     }
     const { cut, radius, angle, facing } = shape
-    knuckles.push({ ...point(cut, -radius), r: radius })
+    knuckles.push({ ...point(cut, -radius), r: radius, pocket })
     const path: Point[] = []
     for (let i = 0; i <= 16; i++) {
       const a = angle * i / 16
@@ -38,19 +39,19 @@ function rail(x: number, z: number, dx: number, dz: number, length: number,
     return reverse ? path : path.reverse()
   }
   const left = cheek(start, false), right = cheek(end, true)
-  flat(left[0], left[1])
+  flat(left[0], left[1], start)
   flat(left[left.length - 1], right[0])
-  flat(right[right.length - 2], right[right.length - 1])
+  flat(right[right.length - 2], right[right.length - 1], end)
   cushionPaths.push(left.concat(right))
 }
 
 // Clockwise from the far baulk corner. Each normal points onto the cloth.
-rail(-A, -B, 1, 0, A, corner, middle)
-rail(0, -B, 1, 0, A, middle, corner)
-rail(A, -B, 0, 1, 2 * B, corner, corner)
-rail(A, B, -1, 0, A, corner, middle)
-rail(0, B, -1, 0, A, middle, corner)
-rail(-A, B, 0, -1, 2 * B, corner, corner)
+rail(-A, -B, 1, 0, A, 0, 1)
+rail(0, -B, 1, 0, A, 1, 2)
+rail(A, -B, 0, 1, 2 * B, 2, 5)
+rail(A, B, -1, 0, A, 5, 4)
+rail(0, B, -1, 0, A, 4, 3)
+rail(-A, B, 0, -1, 2 * B, 3, 0)
 
 /** A stationary ball needs slate below its centre and clearance around
  * its equator. The shelf continues past the straight nose between jaws. */
@@ -91,7 +92,7 @@ export function timeOfContact(c: number, b: number, a: number, limit: number) {
 
 // Used with velocity in the solver, and a unit direction in the aiming guide.
 export function traceRail(px: number, pz: number, vx: number, vz: number, r: number,
-                          limit: number, normal?: Point) {
+                          limit: number, normal?: Point & { pocket?: number }) {
   let t = limit
   for (let j = 0; j < flats.length; j++) {
     const f = flats[j]
@@ -107,6 +108,7 @@ export function traceRail(px: number, pz: number, vx: number, vz: number, r: num
     if (normal) {
       normal.x = f.nx
       normal.z = f.nz
+      normal.pocket = f.pocket
     }
   }
   const ax = Math.abs(px), az = Math.abs(pz)
@@ -125,6 +127,7 @@ export function traceRail(px: number, pz: number, vx: number, vz: number, r: num
       const length = Math.sqrt(dx * dx + dz * dz)
       normal.x = dx / length
       normal.z = dz / length
+      normal.pocket = k.pocket
     }
   }
   return t

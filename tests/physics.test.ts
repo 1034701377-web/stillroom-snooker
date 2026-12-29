@@ -123,6 +123,17 @@ test('thirty-degree cut pots enter all six pockets, drop below the cloth, then d
   }
 })
 
+test('the back leather on a clean fast pot is separate from the rubber jaws', () => {
+  for (const [index, p] of POCKETS.entries()) {
+    const dx = Math.sign(p.x) * Math.SQRT1_2
+    const dz = Math.sign(p.z) * (dx ? Math.SQRT1_2 : 1)
+    const input = [ball(0, p.x - .54 * dx, p.z - .54 * dz)]
+    const s = simulate(input, stroke(.7, dx, dz, { elevation: .035 }))
+    assert.deepEqual(s.events.map(e => [e.kind, e.pocket]), [['leather', index], ['pot', index]])
+    assert.ok(s.events[0].t < s.events[1].t)
+  }
+})
+
 test('small weight changes at the side-pocket lip separate a hanger from a drop', () => {
   const start = [ball(0, 0, .7)]
   const short = simulate(start, stroke(powerForSpeed(.288), 0, 1))
@@ -132,6 +143,7 @@ test('small weight changes at the side-pocket lip separate a hanger from a drop'
   assert.ok(over.duration > short.duration)
   const rattle = simulate([ball(0, .056, .55)], stroke(powerForSpeed(.9), 0, 1))
   assert.deepEqual(rattle.events.map(e => e.kind), ['cushion', 'cushion', 'pot'])
+  assert.ok(rattle.events.every(e => e.pocket === 4))
   const wide = simulate([ball(0, .057, .55)], stroke(powerForSpeed(.9), 0, 1))
   assert.equal(wide.events[0].kind, 'cushion')
   assert.ok(wide.balls[0].active && wide.balls[0].z < B - R)
@@ -148,6 +160,12 @@ test('pocket weight, running along a cushion and hitting the far jaw give differ
     const x = (corner ? A : 0) + dz * offset - dx * .59, z = B - dx * offset - dz * .59
     const s = simulate([ball(0, x, sign * z)], stroke(power, dx, sign * dz, { elevation: .035 }))
     assert.equal(s.events[0].kind, 'cushion')
+    const jaw = (sign < 0 ? 0 : 3) + (corner ? 2 : 1)
+    if (offset < 0) {
+      // This approach runs on the straight rubber before the first jaw.
+      assert.equal(s.events[0].pocket, undefined)
+      assert.deepEqual(s.events.slice(1, 3).map(e => [e.kind, e.pocket]), [['cushion', jaw], ['cushion', jaw]])
+    } else assert.equal(s.events[0].pocket, jaw)
     assert.deepEqual(s.outOfBounds, [])
     assert.equal(s.potted.includes(0), power === .34 || firmPot)
     assert.ok(s.duration < 10)

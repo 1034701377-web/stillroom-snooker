@@ -67,7 +67,7 @@ function overPocket(b: Body, i: number, t: number, sim: Simulation) {
       b.vx = .64 * b.vx - .88 * speed * nx
       b.vz = .64 * b.vz - .88 * speed * nz
       b.vy -= .36 * speed
-      if (speed > .06) sim.events.push({ t, kind: 'cushion', i: b.i, speed })
+      if (speed > .06) sim.events.push({ t, kind: 'leather', i: b.i, speed, pocket: i })
       return true
     }
   }

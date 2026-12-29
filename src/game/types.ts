@@ -25,11 +25,13 @@ export interface Shot {
 }
 export interface Impact {
   t: number
-  kind: 'ball' | 'cushion' | 'pot' | 'off' | 'cloth'
+  kind: 'ball' | 'cushion' | 'leather' | 'pot' | 'off' | 'cloth'
   /** Ball i, and for a ball contact its partner j. Relative speed in m/s. */
   i: number
   j?: number
   speed: number
+  /** A cushion with an index is a rubber pocket jaw. Leather and pot
+   * events identify the same pocket independently of the jaw. */
   pocket?: number
 }
 export interface Sample {

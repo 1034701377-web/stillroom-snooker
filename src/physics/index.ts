@@ -94,7 +94,7 @@ function run(balls: readonly Ball[], shot: Shot, options?: TrialOptions, trace?:
       previousStep = step
       let left = step
       while (left > 1e-12) {
-        const { t, first: a, second: b, nx, nz, gap } = nextHit(live, moving, left, clearance)
+        const { t, first: a, second: b, nx, nz, pocket, gap } = nextHit(live, moving, left, clearance)
         clearance = gap
         stroke.flight(t)
         for (const body of moving) {
@@ -125,7 +125,7 @@ function run(balls: readonly Ball[], shot: Shot, options?: TrialOptions, trace?:
           if (speed > .08) sample(at)
         } else {
           const speed = cushion(a, nx, nz)
-          if (speed > .001) sim.events.push({ t: at, kind: 'cushion', i: a.i, speed })
+          if (speed > .001) sim.events.push({ t: at, kind: 'cushion', i: a.i, speed, pocket })
           if (speed > .08) sample(at)
         }
       }

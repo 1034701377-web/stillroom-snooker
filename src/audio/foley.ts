@@ -1,6 +1,6 @@
 import type { Impact, Sample, Shot } from '../game/types.ts'
 
-type Sound = 'cue' | Impact['kind']
+type Sound = 'cue' | 'jaw' | Impact['kind']
 type Mode = [hz: number, amplitude: number, decayMs: number]
 
 function noise(seed: number) {
@@ -12,7 +12,7 @@ function noise(seed: number) {
 function synthesize(ctx: AudioContext, kind: Sound) {
   const rate = 44100
   const ms = rate / 1000
-  const length = { cue: 130, ball: 55, cushion: 130, pot: 440, cloth: 80, off: 185 }
+  const length = { cue: 130, ball: 55, cushion: 130, jaw: 90, leather: 85, pot: 440, cloth: 80, off: 185 }
   const buffer = ctx.createBuffer(1, Math.ceil(length[kind] * ms), rate)
   const data = buffer.getChannelData(0)
   const random = noise(274)
@@ -77,6 +77,19 @@ function synthesize(ctx: AudioContext, kind: Sound) {
         [457, .21, 6.4], [814, .16, 3.8], [1605, -.12, 1.65]])
       knock(3.8, .34, [[113, .6, 15], [316, -.31, 8], [766, .14, 3]])
       break
+    case 'jaw':
+      // Short facing on a hard backing, with less rail vibration.
+      rub(0, 1.12, 230, 2840, .11, 2.7)
+      knock(.17, 1, [[168, .47, 12], [311, -.4, 8.9], [543, .35, 5.6],
+        [1064, .29, 3.2], [1692, -.18, 1.2]])
+      rub(1.2, 1.38, 80, 934, .6, 7)
+      break
+    case 'leather':
+      // The soft back lining catches the ball before it drops to the net.
+      rub(0, 1.3, 96, 1650, .31, 4.8)
+      rub(.8, 1.8, 138, 850, 1, 9)
+      knock(.15, .82, [[118, .62, 10], [216, -.43, 7.3], [524, .22, 3.7]])
+      break
     case 'cloth':
       rub(0, 1.4, 160, 3500, .2, 3.2)
       knock(.2, 1, [[167, .58, 10], [310, -.31, 7], [582, .19, 4], [1180, .22, 2]])
@@ -90,7 +103,7 @@ function synthesize(ctx: AudioContext, kind: Sound) {
       const lip: Mode[] = [[262, .52, 11], [476, -.47, 8], [855, .35, 5], [1660, .33, 2.2]]
       const drop: Mode[] = [[117, .55, 19], [193, .52, 14], [346, -.46, 11],
         [719, .41, 6.7], [1272, .4, 3.1], [2115, -.22, 2.2], [3270, .16, 1.3]]
-      knock(0, .64, lip)
+      knock(0, .24, lip)
       rub(0, .72, 110, 1800, 3, 18)
       rub(14, .46, 120, 1450, 2, 13)
       rub(45, .39, 80, 1700, 6, 18)
@@ -242,7 +255,8 @@ export class Foley {
 
   impact(event: Impact, pan: number): void {
     if (!this.enabled || !this.audio) return
-    const { kind, speed } = event
+    const { speed } = event
+    const kind = event.kind === 'cushion' && event.pocket !== undefined ? 'jaw' : event.kind
     const force = Math.sqrt(Math.min(1, speed / 4.5))
     if (kind === 'pot' || kind === 'off') {
       this.play(kind, .21 + .17 * force, .91 + .16 * force, pan)
@@ -259,7 +273,7 @@ export class Foley {
     }
     if (this.burstSize >= 6) return
     const n = this.burstSize++
-    const peak = kind === 'ball' ? .58 : kind === 'cushion' ? .41 : .22
+    const peak = kind === 'ball' ? .58 : kind === 'cushion' ? .41 : kind === 'jaw' ? .35 : .22
     const delay = n === 0 ? 0 : n * .003 + Math.random() * .0018
     this.play(kind, peak * force / (1 + n * .48), .83 + .25 * force, pan, delay)
   }
