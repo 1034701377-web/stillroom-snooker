@@ -1,4 +1,6 @@
 import { HALF_LENGTH, RADIUS as R, TIP_OFFSET } from './table.ts'
+import { firstFlight } from '../physics/flight.ts'
+import { initialDirection } from '../physics/contact.ts'
 import { railDistance } from '../physics/geometry.ts'
 import type { Ball, Point, Shot } from './types.ts'
 
@@ -43,8 +45,7 @@ export function contactOpacity(distance: number) {
 }
 
 /** A geometric aiming aid only. Spin, throw and rebounds are solved at strike time. */
-export function guide(balls: readonly Ball[], d: Point) {
-  const cue = balls[0]
+export function guide(balls: readonly Ball[], d: Point, cue: Point = balls[0]) {
   let distance = railDistance(cue, d, R)
   let object: Ball | undefined
   for (const other of balls) {
@@ -60,13 +61,50 @@ export function guide(balls: readonly Ball[], d: Point) {
     }
   }
   const end = { x: cue.x + d.x * distance, z: cue.z + d.z * distance }
+  return contact(end, d, object)
+}
+
+function contact(end: Point, d: Point, object?: Ball) {
   if (!object) return { end }
   const normal = towards(end, object)
-  const along = normal.x * d.x + normal.z * d.z
+  const along = clamp(normal.x * d.x + normal.z * d.z, 0, 1)
   const len = Math.min(railDistance(object, normal, R), .29 * along + .035)
   const target = { x: object.x + normal.x * len, z: object.z + normal.z * len }
   const tangent = { x: end.x + (d.x - along * normal.x) * .22, z: end.z + (d.z - along * normal.z) * .22 }
   return { end, object, target, tangent }
+}
+
+/** Shared 3D and plan-view annotation. Never trace after the first cushion
+ * or object, and keep the half-table limit in cloth distance. */
+export function sightline(balls: readonly Ball[], shot: Shot) {
+  const flight = firstFlight(balls, shot, HALF_LENGTH)
+  const direction = flight?.direction ?? initialDirection(shot)
+  const hit = !flight || flight.extend ? guide(balls, direction, flight?.end)
+    : contact(flight.end, direction, flight.object)
+  const start = balls[0]
+  const path = [{ x: start.x, z: start.z, at: 0 }]
+  let distance = 0
+  function append(point: Point) {
+    const last = path[path.length - 1]
+    const gap = Math.hypot(point.x - last.x, point.z - last.z)
+    if (gap < 1e-7) return
+    distance += gap
+    if (last.at >= HALF_LENGTH) return
+    const t = Math.min(1, (HALF_LENGTH - last.at) / gap)
+    path.push({ x: last.x + (point.x - last.x) * t, z: last.z + (point.z - last.z) * t,
+      at: Math.min(distance, HALF_LENGTH) })
+  }
+  if (flight) {
+    flight.path.forEach(append)
+    append(flight.end)
+  }
+  append(hit.end)
+  const dx = (hit.object?.x ?? hit.end.x) - hit.end.x
+  const dz = (hit.object?.z ?? hit.end.z) - hit.end.z
+  const cut = hit.object ? Math.atan2(direction.x * dz - direction.z * dx, direction.x * dx + direction.z * dz) : 0
+  const angle = Math.atan2(direction.z, direction.x)
+  const opacity = hit.object ? contactOpacity(distance) : 0
+  return { ...hit, path, distance, opacity, angle, cut }
 }
 
 /** Leave an angle on the outside red rather than shooting straight through the blue. */

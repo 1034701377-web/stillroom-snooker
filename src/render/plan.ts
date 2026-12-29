@@ -1,7 +1,6 @@
 import { BAULK, D_RADIUS, HALF_LENGTH as X, HALF_WIDTH as Z, POCKETS, RADIUS as R, SPOTS, TIP_OFFSET } from '../game/table.ts'
 import type { Point } from '../game/types.ts'
-import { clamp, contactOpacity, guide } from '../game/aim.ts'
-import { initialDirection } from '../physics/contact.ts'
+import { clamp, sightline } from '../game/aim.ts'
 import type { Picture, View } from './view.ts'
 
 /** The same game remains playable on browsers that deny a WebGL2 context. */
@@ -81,21 +80,32 @@ export function createPlan(canvas: HTMLCanvasElement): View {
       circle(p, p.r, '#0a0909')
     }
     if (shot && guides) {
-      const d = initialDirection(shot), start = balls[0]
-      const g = guide(balls, d)
-      const distance = Math.hypot(g.end.x - start.x, g.end.z - start.z)
-      const reach = Math.min(distance, X)
-      const end = { x: start.x + reach * d.x, z: start.z + reach * d.z }
-      const band = ctx.createLinearGradient(start.x, start.z, end.x, end.z)
-      band.addColorStop(0, '#fff4')
-      band.addColorStop(1, '#fff0')
-      line(start, end, band, 2 * R)
-      const opacity = contactOpacity(distance)
-      if (g.object && opacity) {
+      const { path, end, object, target, angle: heading, cut, opacity } = sightline(balls, shot)
+      const start = path[0], stop = path[path.length - 1]
+      const band = ctx.createLinearGradient(start.x, start.z, stop.x, stop.z)
+      band.addColorStop(0, '#fffcf44a')
+      band.addColorStop(.7, '#fffcf42b')
+      band.addColorStop(1, '#fffcf400')
+      ctx.lineJoin = 'round'
+      ctx.lineWidth = 1.55 * R
+      ctx.strokeStyle = band
+      ctx.beginPath()
+      ctx.moveTo(start.x, start.z)
+      for (const p of path) ctx.lineTo(p.x, p.z)
+      ctx.stroke()
+      if (object && opacity) {
         ctx.globalAlpha = opacity
-        line(g.object, g.target, '#ffdf96ea', .006)
-        line(g.end, g.tangent, '#fffc', .004)
-        circle(g.end, R, 'transparent', '#fff9')
+        const exit = ctx.createLinearGradient(object.x, object.z, target.x, target.z)
+        exit.addColorStop(0, '#ffbb35ff')
+        exit.addColorStop(1, '#ffbb350a')
+        line(object, target, exit, Math.max(.005, 1.6 / scale))
+        ctx.lineWidth = Math.max(.002, 1 / scale)
+        circle(end, R, 'transparent', '#fff9')
+        ctx.beginPath()
+        ctx.moveTo(end.x, end.z)
+        ctx.arc(end.x, end.z, 1.27 * R, heading, heading + cut, cut < 0)
+        ctx.fillStyle = '#ffbb35da'
+        ctx.fill()
         ctx.globalAlpha = 1
       }
     }

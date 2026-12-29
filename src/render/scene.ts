@@ -1,6 +1,5 @@
 import * as THREE from 'three'
-import { clamp, contactOpacity, guide } from '../game/aim.ts'
-import { initialDirection } from '../physics/contact.ts'
+import { clamp, sightline } from '../game/aim.ts'
 import { HALF_LENGTH, RADIUS as R } from '../game/table.ts'
 import type { Point } from '../game/types.ts'
 import type { Picture, View } from './view.ts'
@@ -18,12 +17,14 @@ function sight() {
     const t = 2 * Math.PI * i / sides
     return [Math.cos(t), Math.sin(t)]
   })
-  const capacity = sides * 4 + 24
+  const capacity = sides * 4 + 160
   const reach = { value: 0 }
   const pos = new THREE.BufferAttribute(new Float32Array(capacity * 12), 3).setUsage(THREE.DynamicDrawUsage)
   const rgba = new THREE.BufferAttribute(new Float32Array(capacity * 16), 4).setUsage(THREE.DynamicDrawUsage)
   const style = new THREE.BufferAttribute(new Uint8Array(capacity * 4), 1).setUsage(THREE.DynamicDrawUsage)
+  const offset = new THREE.BufferAttribute(new Float32Array(capacity * 4), 1).setUsage(THREE.DynamicDrawUsage)
   const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('travel', offset)
   geometry.setAttribute('style', style)
   geometry.setAttribute('position', pos)
   geometry.setAttribute('color', rgba)
@@ -34,14 +35,14 @@ function sight() {
   const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
     vertexColors: true, transparent: true, depthWrite: false, uniforms: { reach },
     vertexShader: `
-      attribute float style;
+      attribute float style, travel;
       varying vec4 ink;
       varying float across, along;
       flat varying int kind;
       void main() {
         int corner = gl_VertexID % 4;
         across = (corner == 0 || corner == 3) ? -1.0 : 1.0;
-        along = corner < 2 ? 0. : 1.;
+        along = travel;
         kind = int(style);
         ink = color;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
@@ -56,12 +57,12 @@ function sight() {
         float coverage = clamp((.48 - abs(across)) / (2. * aa) + .5, 0., min(1., .48 / aa));
         if (kind == 1) {
           float u = abs(across);
-          float fill = .25 * (1. - smoothstep(.73 - aa, .85 + aa, u));
+          float fill = .265 * (1. - smoothstep(.73 - aa, .85 + aa, u));
           float sigma = .06 + .56 * aa;
           float edge = exp(-pow(abs(u - .8) / sigma, 2.)) * .06 / sigma;
-          float fade = 1. - smoothstep(.23, ${HALF_LENGTH}, along * reach);
-          coverage = (fill + .47 * edge) * fade * smoothstep(0., .022, reach * along)
-                   * (1. - smoothstep(.86, 1., along));
+          float fade = 1. - smoothstep(.23, ${HALF_LENGTH}, along);
+          coverage = (fill + .47 * edge) * fade * smoothstep(0., .032, along)
+                   * (1. - smoothstep(.88 * reach, reach, along));
         } else if (kind == 2) {
           coverage = 1.;
         }
@@ -73,9 +74,10 @@ function sight() {
   mesh.renderOrder = 4
   mesh.frustumCulled = false
   const neutral = new THREE.Color(0xfffef7), brass = new THREE.Color(0xffd68b)
-  const amber = new THREE.Color(0xffa032)
+  const amber = new THREE.Color(0xffbb35)
   let cursor = 0, kind = 0
-  function vertex(x: number, y: number, z: number, ink: THREE.Color, opacity: number) {
+  function vertex(x: number, y: number, z: number, ink: THREE.Color, opacity: number, travel = 0) {
+    offset.setX(cursor, travel)
     style.setX(cursor, kind)
     pos.setXYZ(cursor, x, y, z)
     rgba.setXYZW(cursor++, ink.r, ink.g, ink.b, opacity)
@@ -116,36 +118,42 @@ function sight() {
       }
     }
     if (shot && guides && balls[0].active) {
-      const direction = initialDirection(shot)
-      const { end, object, target } = guide(balls, direction)
-      const start = balls[0]
-      const distance = Math.hypot(end.x - start.x, end.z - start.z)
-      reach.value = Math.min(distance, HALF_LENGTH)
-      const stop = { x: start.x + direction.x * reach.value, z: start.z + direction.z * reach.value }
+      const { path, end, object, target, opacity: alpha, angle, cut } = sightline(balls, shot)
+      reach.value = path[path.length - 1].at
       kind = 1
-      // The feather beyond each rail occupies the outer fifth of the quad.
-      const inset = Math.min(R, reach.value)
-      const from = { x: start.x + direction.x * inset, z: start.z + direction.z * inset }
-      line(from, stop, 1.78 * R, neutral, .93)
+      // Joined strip with the same width in world space through swerve.
+      // Perspective narrows the far end naturally.
+      let ux = 0, uz = 0
+      for (let i = 0; i < path.length && reach.value > .002; i++) {
+        const p = path[i], prev = path[i - 1] ?? p, next = path[i + 1] ?? p
+        const dx = next.x - prev.x, dz = next.z - prev.z
+        const scale = R * .96 / Math.max(1e-7, Math.hypot(dx, dz))
+        const vx = -dz * scale, vz = dx * scale
+        if (i) {
+          vertex(prev.x - ux, .00065, prev.z - uz, neutral, .94, prev.at)
+          vertex(prev.x + ux, .00065, prev.z + uz, neutral, .94, prev.at)
+          vertex(p.x + vx, .00065, p.z + vz, neutral, .94, p.at)
+          vertex(p.x - vx, .00065, p.z - vz, neutral, .94, p.at)
+        }
+        ux = vx
+        uz = vz
+      }
       kind = 0
-      const alpha = contactOpacity(distance)
       if (object && alpha) {
-        ring(end, R, neutral, thick * .8, .63 * alpha)
-        // Fill the signed cut angle between the launch and contact normals.
-        const dx = object.x - end.x, dz = object.z - end.z
-        const cut = Math.atan2(direction.x * dz - direction.z * dx, direction.x * dx + direction.z * dz)
-        // Across-table cuts foreshorten the stroke to a fraction of a pixel.
-        line(object, target, thick * (2.4 + 3 * Math.abs(Math.sin(cut))), amber, .88 * alpha, 0)
-        const axis = Math.atan2(direction.z, direction.x) + Math.max(cut, 0)
+        ring(end, R, neutral, thick * .82, .68 * alpha)
+        // The outgoing line and the sector share the impact normal. Give
+        // the sector a brighter outer edge to survive a low, oblique view.
+        line(object, target, thick * (2.7 + 3.4 * Math.abs(Math.sin(cut))), amber, .98 * alpha, .04 * alpha)
+        const axis = angle + Math.max(cut, 0)
         const steps = Math.ceil(Math.abs(cut) * 10)
         kind = 2
         for (let i = 0; i < steps; i++) {
-          vertex(end.x, .00065, end.z, amber, .46 * alpha)
+          vertex(end.x, .00065, end.z, amber, .53 * alpha)
           for (const j of [i, i + 1]) {
             const a = axis - j * Math.abs(cut) / steps
-            vertex(end.x + R * Math.cos(a), .00065, end.z + R * Math.sin(a), amber, .23 * alpha)
+            vertex(end.x + 1.27 * R * Math.cos(a), .00065, end.z + 1.27 * R * Math.sin(a), amber, .91 * alpha)
           }
-          vertex(end.x, .00065, end.z, amber, .46 * alpha)
+          vertex(end.x, .00065, end.z, amber, .53 * alpha)
         }
         kind = 0
       }
@@ -153,7 +161,7 @@ function sight() {
     mesh.visible = cursor > 0
     if (mesh.visible) {
       geometry.setDrawRange(0, cursor * 1.5)
-      pos.needsUpdate = rgba.needsUpdate = style.needsUpdate = true
+      pos.needsUpdate = rgba.needsUpdate = style.needsUpdate = offset.needsUpdate = true
     }
   }
   return { group: mesh, draw }

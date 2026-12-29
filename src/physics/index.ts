@@ -1,4 +1,5 @@
 import type { Ball, Shot, Simulation } from '../game/types.ts'
+import { bodies, dt, emptySimulation, hz } from './flight.ts'
 import { bed } from './bed.ts'
 import { collide, cushion, kick, splitHit, strike, type Body } from './contact.ts'
 import { observe } from './stroke.ts'
@@ -37,27 +38,16 @@ function rotate(q: Float32Array, i: number, b: Body, seconds: number) {
   q[i + 3] = W * inv
 }
 
-const hz = 240
-const dt = 1 / hz
-
 /** Solve one stroke from a stationary layout. Rendering and AI trials use
  * identical dynamics, with recording optional to avoid trajectory allocation. */
 export function simulate(balls: readonly Ball[], shot: Shot, options?: { record?: boolean }): Simulation {
   const record = options?.record !== false
   const rotation = record ? rotationsFor(balls) : undefined
-  const all: Body[] = balls.map((b, index) => ({
-    index,
-    i: b.i, n: b.n, x: b.x, y: b.active ? b.y : -.15, z: b.z, r: b.r,
-    active: b.active, awake: false, pocket: -1, restedAt: 0,
-    vx: 0, vy: 0, vz: 0, sx: 0, sy: 0, sz: 0
-  }))
+  const all = bodies(balls)
   const live = all.filter(b => b.active)
   const cue = live.find(b => b.n === 0)
   const moving: Body[] = []
-  const sim: Simulation = {
-    balls: [], frames: [], events: [], duration: 0, firstHits: [], potted: [],
-    outOfBounds: [], jumpFoul: false, pushedTouching: [], cueStrikes: 0
-  }
+  const sim = emptySimulation()
   function sample(t: number) {
     if (!record || (sim.frames.length && t - sim.frames[sim.frames.length - 1].t < 1e-8)) return
     const xyz = new Float32Array(all.length * 3)
