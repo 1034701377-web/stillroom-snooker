@@ -2,26 +2,29 @@ import { getPlayer } from './agent/index.ts'
 import { recordShot } from './ai/profile.ts'
 import type { Difficulty, TurnDecision } from './ai/types.ts'
 import { Foley } from './audio/foley.ts'
-import { clamp, cueLift, firstAim, heading, towards } from './game/aim.ts'
+import { clamp, cueLift, heading, towards } from './game/aim.ts'
 import type { Frame, Response } from './game/frame.ts'
-import { applyClockTimeout, clockStatus, finishFrame, newMatch, validBestOf, type MatchFormat } from './game/match.ts'
+import { DecisionClock } from './game/clock.ts'
+import { finishFrame, newMatch, validBestOf } from './game/match.ts'
 import { cancelTurn, opponent, prepare, resetOpponent, think } from './game/player.ts'
-import { freeResult, LayoutEditor, legalPoint, type Layout, type PracticeSetup } from './game/practice.ts'
+import { LayoutEditor, legalPoint, type Layout, type PracticeSetup } from './game/practice.ts'
 import type { Stroke } from './game/replay.ts'
+import { isPractice, localFormat, openingShot, playShot, receiveShot, retryAllowed, ruleOnJump,
+  type Mode, type PlayedStroke } from './game/session.ts'
 import { BAULK, D_RADIUS, HALF_LENGTH, HALF_WIDTH, RADIUS } from './game/table.ts'
 import type { Point, Shot } from './game/types.ts'
 import { AIM_INTERVAL_MS } from './net/protocol.ts'
 import { RoomClient, type RoomEvent } from './net/room.ts'
-import { initialDirection, simulate } from './physics/index.ts'
+import { initialDirection } from './physics/index.ts'
 import { Director, openTable } from './render/director.ts'
 import { drawGap, readyGap } from './render/stroke.ts'
 import { pick, tableStep, type CameraMode } from './render/view.ts'
-import { canPlaceCue, concede, inspect, newFrame, nominate, placeCue, respond, settle, targets, validateShot } from './rules/index.ts'
+import { canPlaceCue, concede, inspect, newFrame, nominate, placeCue, respond, targets, validateShot } from './rules/index.ts'
 import { AimKeys, controlKey, turnSide } from './ui/aimKeys.ts'
 import { gestures, grabCue, spinPad, tipTravel, wheelPixels } from './ui/gestures.ts'
 import { decisionCard, failureReason, labels } from './ui/hud.ts'
 import { basicControls, board, breakAward, button, dialog, editor, icon, levels, shortcuts, toggle,
-  type Mode, type Driver, type Preferences, type Sheet } from './ui/markup.ts'
+  type Driver, type Preferences, type Sheet } from './ui/markup.ts'
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const control = (key: string) => document.querySelector<HTMLButtonElement>(`button[data-do="${key}"]`)!
@@ -56,22 +59,15 @@ let rackOpen = true
 let remoteAim: Shot | null = null
 let previewTimer = 0
 let clockTimer = 0
-let clockStart = 0
-let frameMs = 0
-let shotMs = 0
-let beforeMatch = newMatch()
-let beforeFrameMs = 0
+const clock = new DecisionClock()
 let director: Director
 let mode: Mode | null = null
 let frame = newFrame()
 let match = newMatch()
-let last: Stroke | null = null
+let last: PlayedStroke | null = null
 let aim: Shot = initialAim()
 let manualLift = 0
-let startTime = 0
-let suspendedAt = 0
-let lastLift = 0
-let jump: Stroke | null = null
+let jump: PlayedStroke | null = null
 let editing: LayoutEditor | null = null
 let customRack: PracticeSetup | undefined
 let previousStance: CameraMode = 'table'
@@ -113,10 +109,8 @@ room.onAim = shot => {
   if (mode === 'online' && !mine() && !director.moving) updatePosition()
 }
 
-function practice() { return mode === 'free' || mode === 'practice' }
-function retryEnabled() {
-  return practice() || (mode === 'duo' && !!match.format.duo?.seats[last?.before.player ?? frame.player].allowRetry)
-}
+function practice() { return isPractice(mode) }
+function retryEnabled() { return retryAllowed(mode, match, last?.before ?? frame) }
 function aiSeat() { return mode === 'single' && frame.player === 1 }
 function manualReview() { return frame.actions.includes('award-free') }
 function mine() {
@@ -135,18 +129,8 @@ function players() {
   if (mode === 'online') return room.seat === 0 ? ['You', 'Guest'] : ['Host', 'You']
   return match.format.duo?.seats.map(seat => seat.name) ?? ['Player 1', 'Player 2']
 }
-function initialAim(): Shot {
-  if (mode === 'free' && frame.balls === customRack?.balls && customRack.opening) {
-    return { ...customRack.opening }
-  }
-  const opening = !frame.last && mode !== 'free'
-  const on = mode === 'free' ? frame.balls : targets(frame)
-  // Keep watching the pocket after the final ball of a drill. There
-  // is no next target to justify a walk back around the table.
-  const direction = mode === 'free' && last?.after === frame && !on.some(b => b.i && b.active)
-    ? last.shot.direction : firstAim(frame.balls, on, opening)
-  return { direction, power: .5, side: 0, vertical: 0, elevation: .035 }
-}
+function initialAim() { return openingShot(mode, frame, last, customRack) }
+
 function notify(text: string, duration = 2100) {
   const notice = el('notice')
   notice.textContent = text
@@ -183,7 +167,7 @@ function clearDesk() {
   stopClock()
   clearTimeout(previewTimer)
   remoteAim = null
-  frameMs = shotMs = 0
+  clock.reset()
   rackOpen = true
   el('messages').replaceChildren()
   el('conversation').hidden = true
@@ -222,20 +206,13 @@ function home() {
 function start(kind: Mode, nextFrame = false, received?: Frame) {
   if (kind === 'online') match = room.match!
   else if (!nextFrame) {
-    const format: MatchFormat = { bestOf: 1 }
-    if (kind === 'duo' || kind === 'single') {
-      format.bestOf = prefs.bestOf
-      if (prefs.clock === 600) format.frameClockSeconds = prefs.clock
-      else if (prefs.clock) format.shotClockSeconds = prefs.clock
+    let duo = match.format.duo
+    if (kind === 'duo' && modal === 'duo') {
+      const allowRetry = el<HTMLInputElement>('allow-retry').checked
+      const seat = (id: string, n: number) => ({ name: el<HTMLInputElement>(id).value.trim() || 'Player ' + n, allowRetry })
+      duo = { seats: [seat('first', 1), seat('second', 2)] }
     }
-    if (kind === 'duo') {
-      if (modal === 'duo') {
-        const allowRetry = el<HTMLInputElement>('allow-retry').checked
-        const seat = (id: string, n: number) => ({ name: el<HTMLInputElement>(id).value.trim() || 'Player ' + n, allowRetry })
-        format.duo = { seats: [seat('first', 1), seat('second', 2)] }
-      } else format.duo = match.format.duo
-    }
-    match = newMatch(format)
+    match = newMatch(localFormat(kind, prefs, duo))
   }
   clearDesk()
   mode = kind
@@ -286,33 +263,27 @@ function icons() {
 
 function stopClock() {
   window.clearTimeout(clockTimer)
-  if (!clockStart) return
-  const elapsed = performance.now() - clockStart
-  frameMs += elapsed
-  shotMs += elapsed
-  clockStart = 0
+  clock.pause(performance.now())
 }
 
-// Count active decision time independently of render frames. Wake only on a
-// displayed second boundary, and recheck the deadline synchronously at strike.
-function tickClock(): boolean {
-  stopClock()
+function tickClock() {
+  window.clearTimeout(clockTimer)
+  if (!mode) return false
+  const paused = !!(modal || director.moving || editing || jump || appeal)
+  const { remaining, frameClock, expired, wakeAfter } = clock.read(performance.now(), frame, match.format, paused)
   const timer = document.getElementById('timer')
-  if (!mode || !timer || frame.winner !== null) return false
-  const status = clockStatus(match.format, frameMs, shotMs)
-  const remaining = status.shot ?? status.frame!
-  const seconds = Math.ceil(remaining / 1000)
-  timer.textContent = status.shot === null
-    ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') : seconds + 's'
-  timer.classList.toggle('urgent', seconds <= 5)
-  if (modal || director.moving || editing || jump || appeal || (status.shot !== null && frame.actions.length)) return false
-  if (status.expired) {
-    frame = applyClockTimeout(frame, match.format, frameMs, shotMs)
+  if (timer && remaining !== null) {
+    const seconds = Math.ceil(remaining / 1000)
+    timer.textContent = frameClock
+      ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') : seconds + 's'
+    timer.classList.toggle('urgent', seconds <= 5)
+  }
+  if (expired) {
+    frame = expired
     enterTurn()
     return true
   }
-  clockStart = performance.now()
-  clockTimer = window.setTimeout(tickClock, remaining % 1000 || 1000)
+  if (wakeAfter !== undefined) clockTimer = window.setTimeout(tickClock, wakeAfter)
   return false
 }
 
@@ -426,7 +397,7 @@ function enterTurn(resetAim = true, restored = false) {
   releaseControls()
   cancelTurn()
   stopClock()
-  shotMs = 0
+  clock.reset(clock.frameMs)
   placing = frame.inHand && mine() && !frame.actions.length && frame.winner === null ? frame : null
   if (placing) director.camera('table', true)
   nominating = frame.freeBall && !frame.freeBallDeclined
@@ -436,7 +407,6 @@ function enterTurn(resetAim = true, restored = false) {
     aim = initialAim()
     manualLift = 0
   }
-  startTime = performance.now()
   offerConcede = true
   el('spin-panel').hidden = true
   if (frame.winner !== null) {
@@ -506,7 +476,7 @@ function play(stroke: Stroke, finish: () => void, drawn = false) {
 }
 
 function strike(selected?: Shot, drawn = false) {
-  if (!selected && !mayShoot()) return
+  if (!mode || (!selected && !mayShoot())) return
   if (!selected && placing) return notify(director.view.threeD ? 'Place the white or press W to aim' : 'Place the white first')
   if (tickClock()) return
   const shot: Shot = { ...(selected || aim) }
@@ -519,23 +489,17 @@ function strike(selected?: Shot, drawn = false) {
   const issue = mode === 'free' ? null : validateShot(before, shot)
   if (issue) return notify(takeover && before.freeBall ? 'Select Play On to choose a free ball' : issue)
   if (takeover && !commit(before)) return
-  const elapsed = Math.max(0, performance.now() - startTime) / 1000
-  const sim = simulate(before.balls, shot)
-  const after = mode === 'free' ? { ...before, balls: freeResult(sim) }
-    : settle(before, shot, sim, elapsed, mode === 'practice' ? 'practice' : 'match')
-  const stroke = { before, shot, sim, after, elapsed }
-  if (mode === 'online' && !room.startShot(before, shot, after)) {
+  stopClock()
+  const stroke = playShot(mode, before, shot, clock.shotSeconds, { match, frameMs: clock.frameMs, lift: manualLift })
+  if (mode === 'online' && !room.startShot(before, shot, stroke.after)) {
     refresh()
     return notify('Waiting for the other player')
   }
-  beforeMatch = match
-  beforeFrameMs = frameMs
-  lastLift = manualLift
   last = stroke
   placing = null
   play(stroke, () => {
-    if (sim.jumpReview && mode !== 'free' && mode !== 'online') {
-      frame = { ...before, balls: sim.balls }
+    if (stroke.sim.jumpReview && mode !== 'free' && mode !== 'online') {
+      frame = { ...before, balls: stroke.sim.balls }
       jump = stroke
       refresh()
     } else complete(stroke)
@@ -559,10 +523,8 @@ function complete(stroke: Stroke) {
 
 function decideJump(foul: boolean) {
   if (!jump) return
-  const { before, shot, sim, elapsed } = jump
-  sim.jumpFoul = foul
-  jump.after = settle(before, shot, sim, elapsed, mode === 'practice' ? 'practice' : 'match')
-  const stroke = jump
+  const stroke = ruleOnJump(jump, foul, mode === 'practice')
+  last = stroke
   jump = null
   complete(stroke)
 }
@@ -572,24 +534,21 @@ function replay(stroke: Stroke) {
   const prior = frame
   frame = stroke.before
   cancelTurn()
-  const priorAimTime = performance.now() - startTime
   play(stroke, () => {
-    // A pause inside the replay has already been excluded with the replay.
-    startTime = performance.now() - priorAimTime
     frame = prior
     refresh()
     runOpponent()
   })
 }
 function retry() {
-  if (!retryEnabled() || !last || editing || director.moving) return
+  if (!retryEnabled() || !last?.restore || editing || director.moving) return
   if (modal) dismiss()
   stopClock()
-  frameMs = beforeFrameMs
-  match = beforeMatch
+  clock.reset(last.restore.frameMs)
+  match = last.restore.match
   frame = last.before
   aim = { ...last.shot }
-  manualLift = lastLift
+  manualLift = last.restore.lift
   jump = last = null
   director.camera('table', true)
   el('announcement').hidden = true
@@ -653,7 +612,6 @@ function show(page: Sheet, verdict?: string) {
   if (!modal) {
     if (pulling) aim.power = pulling.power
     releaseControls()
-    suspendedAt = performance.now()
     if (mode !== 'online') director.pause(true)
     cancelTurn()
   }
@@ -676,7 +634,6 @@ function dismiss() {
   sheetEl.close()
   sheetEl.replaceChildren()
   if (mode !== 'online') director.pause(false)
-  startTime += performance.now() - Math.max(startTime, suspendedAt)
 }
 function closeModal() {
   if (modal === 'result' || modal === 'reviewing') return
@@ -728,7 +685,7 @@ function online(event: RoomEvent) {
     }
   } else if (event.type === 'shot') {
     frame = event.frame
-    const stroke: Stroke = { before: frame, shot: event.shot, sim: simulate(frame.balls, event.shot), after: event.result, elapsed: 0 }
+    const stroke = receiveShot(frame, event.shot, event.result)
     last = stroke
     placing = null
     play(stroke, () => complete(stroke))

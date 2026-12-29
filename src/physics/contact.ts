@@ -203,7 +203,7 @@ export function ballTransfer(speed: number) {
 
 /** The normal impulse transfers momentum. Tangential friction couples the
  * two spins; its effective inverse mass is 1 + 1 + 5/2 + 5/2. */
-export function collide(a: Body, b: Body, at: number, impulse?: number) {
+export function collide(a: Body, b: Body, impulse?: number) {
   const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z
   const distance = Math.sqrt(x * x + y * y + z * z)
   const nx = x / distance, ny = y / distance, nz = z / distance
@@ -252,7 +252,7 @@ export function collide(a: Body, b: Body, at: number, impulse?: number) {
 /** A centre-line shot into two resting reds should split the pair. For an
  * exact double contact, solve the two normal impulses together. The shared
  * striker contributes n1·n2 to each off-diagonal term of the mass matrix. */
-export function splitHit(a: Body, b: Body, all: Body[], at: number) {
+export function splitHit(a: Body, b: Body, all: Body[]) {
   if (b.awake || a.y !== a.r || a.vy !== 0 || all.length < 3) return
   const nx = (b.x - a.x) / (b.r + a.r), nz = (b.z - a.z) / (b.r + a.r)
   const u = a.vx * nx + a.vz * nz
@@ -268,8 +268,8 @@ export function splitHit(a: Body, b: Body, all: Body[], at: number) {
     const j1 = (2 * first - dot * second) * scale, j2 = (2 * second - dot * first) * scale
     if (j1 <= 0 || j2 <= 0) continue
     const left = { ...a }, right = { ...a }
-    const speed = collide(left, b, at, j1)
-    const otherSpeed = collide(right, c, at, j2)
+    const speed = collide(left, b, j1)
+    const otherSpeed = collide(right, c, j2)
     a.vx = left.vx + right.vx - a.vx
     a.vy = left.vy + right.vy - a.vy
     a.vz = left.vz + right.vz - a.vz

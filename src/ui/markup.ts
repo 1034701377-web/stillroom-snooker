@@ -1,6 +1,7 @@
 import type { Difficulty } from '../ai/types.ts'
 import type { Frame, Seat, Statistics } from '../game/frame.ts'
 import type { Match } from '../game/match.ts'
+import type { Mode } from '../game/session.ts'
 import type { Ball } from '../game/types.ts'
 
 const paths: Record<string, string> = {
@@ -58,7 +59,6 @@ export const responses = {
   'play-on': 'Play On', 'play-again': 'Play Again', 'replace': 'Replace', 'call-miss': 'Call Miss & Replace',
   'no-miss': 'No Miss', 'award-free': 'Free Ball', 'no-free': 'No Free Ball', 'take': 'Take the Shot', 'pass': 'Pass'
 }
-export type Mode = 'single' | 'duo' | 'practice' | 'free' | 'online'
 export type Panel = 'single' | 'duo' | 'practice' | 'private'
 export type Driver = 'local' | 'demo' | 'endpoint'
 export interface Preferences {

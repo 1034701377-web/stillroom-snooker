@@ -327,7 +327,7 @@ test('ball contacts conserve planar momentum and never add kinetic energy', () =
       const a = { ...body(), vx: speed, vz, sy, sz }
       const b = { ...body(), i: 1, n: 1, x: 2 * R }
       const before = energy(a) + energy(b)
-      collide(a, b, 0)
+      collide(a, b)
       assert.ok(Math.abs(b.vx - speed * transfer) < 1e-10)
       assert.ok(Math.abs(a.vx + b.vx - speed) + Math.abs(a.vz + b.vz - vz) < 1e-10)
       assert.ok(energy(a) + energy(b) <= before + 1e-12)

@@ -113,8 +113,8 @@ function run(balls: readonly Ball[], shot: Shot, options?: TrialOptions, trace?:
         if (a === cue) stroke.contact(b)
         else if (b === cue) stroke.contact(a)
         if (b) {
-          const split = splitHit(a, b, live, at)
-          const speed = split?.speed ?? collide(a, b, at)
+          const split = splitHit(a, b, live)
+          const speed = split?.speed ?? collide(a, b)
           wake(b)
           sim.events.push({ t: at, kind: 'ball', i: a.i, j: b.i, speed })
           if (split) {
