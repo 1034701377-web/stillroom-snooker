@@ -233,6 +233,7 @@ function start(kind: Mode, nextFrame = false, received?: Frame) {
     if (!nextFrame) editing = new LayoutEditor(frame.balls)
   }
   el('stage').dataset.page = 'game'
+  el('game').toggleAttribute('data-solo', practice())
   el('home').hidden = true
   el('game').hidden = false
   director.camera('table', true)
@@ -312,6 +313,7 @@ function updatePosition() {
   el('game').toggleAttribute('data-preview', !!preview)
   const showCue = (director.cueView || !director.view.threeD) && !placing && (ready || !!preview)
   director.show(editing?.balls ?? placing?.balls ?? frame.balls, preview ?? aim, pullback, showCue, showCue && ready && prefs.guides, {
+    editing: !!editing,
     anchor: ready && placing ? frame.balls[0] : undefined,
     selected: editing ? editing.selected : frame.freeBallNominee,
     showPower3D: director.cueView && mayShoot() && !placing

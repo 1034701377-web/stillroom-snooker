@@ -13,6 +13,7 @@ export interface Pose {
   follow?: Point
   peek?: number
   anchor?: Point
+  editing?: boolean
   /** Low standing inspection crouch without showing the cue stick. */
   crouchInspect?: boolean
 }

@@ -23,6 +23,8 @@
 }
 #pause, #instant-replay { top: calc(var(--top) + 52px); right: var(--right) }
 #instant-replay { right: calc(var(--right) + var(--target) + 5px) }
+#game[data-solo] :is(#pause, #instant-replay) { top: var(--top) }
+#game[data-solo] .player { max-width: calc(100vw - var(--left) - var(--right) - 2 * var(--target) - 16px) }
 #pause:hover, #instant-replay:hover, #skip:hover { background: var(--pc-slab-solid); color: var(--pc-amber) }
 #skip { bottom: var(--bottom); right: var(--right) }
 .ball, #cue-dot, #tip {
@@ -95,13 +97,16 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 .acts button { flex: 1; padding: 0 10px; white-space: nowrap }
 .acts button:has(.ball) { padding: 0 }
 .actions button { padding-inline: 12px }
-#editor, #chat { right: var(--right); top: calc(var(--top) + 98px); max-height: calc(100dvh - var(--top) - 110px); overflow-y: auto }
-#editor { padding: 5px; text-align: center }
-#editor button { width: 100%; padding: 0 6px }
-#rack { display: grid; gap: 3px; margin-top: 3px }
-.balls { display: grid; grid-template-columns: repeat(2, var(--target)); gap: 3px }
-.balls button { position: relative }
-.balls small { position: absolute; right: 3px; bottom: 0; text-shadow: 0 1px 4px black }
+#chat { right: var(--right); top: calc(var(--top) + 98px); max-height: calc(100dvh - var(--top) - 110px); overflow-y: auto }
+#editor { display: flex; padding: 5px; text-align: center; left: 50%; bottom: var(--bottom);
+  translate: -50% 0; width: max-content; gap: 6px; max-width: calc(100vw - var(--left) - var(--right)) }
+#editor button { min-width: 0; padding: 0 clamp(6px, 1vw, 15px); gap: 5px }
+#rack { display: flex; gap: 3px; min-width: 0 }
+.balls { display: grid; grid-template-columns: repeat(8, minmax(0, var(--target))); gap: 3px; margin-right: 6px }
+#editor .balls button { position: relative; justify-content: center; padding: 0 }
+.ball { flex-shrink: 0 }
+#editor > button, #rack > button { flex: none }
+.balls small { position: absolute; right: 1px; top: -5px; font-size: 13px; text-shadow: 0 1px 4px black }
 #chat { padding: 0; max-width: min(320px, 86vw); z-index: 2 }
 #chat > button { width: 100% }
 #conversation { padding: 8px; width: min(320px, 86vw) }
@@ -145,11 +150,21 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
   #placement, #turn, #spectator, #foul { font-size: 16px; padding: 6px 10px }
   #shortcuts { display: none }
 }
-@media (max-height: 520px) {
-  .balls { grid-template-columns: repeat(4, var(--target)) }
-  #rack { grid-template-columns: repeat(3, auto) }
-  #rack .balls { grid-column: 1 / -1 }
-  #rack > button { font-size: 15px }
+@media (max-width: 900px) {
+  #editor button { font-size: 15px; padding-inline: 5px }
+  #editor svg { display: none }
+}
+@media (max-width: 719px) {
+  #editor { width: min(440px, calc(100vw - var(--left) - var(--right))); display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 3px }
+  #editor:has(#rack[hidden]) { display: flex; width: auto }
+  #rack { display: contents }
+  #rack .balls { grid-column: 1 / -1; grid-row: 1; grid-template-columns: repeat(8,minmax(0,1fr)); margin: 0 }
+  #editor button { padding-inline: 2px }
+  #editor .balls button { min-width: 0 }
+  #editor:has(#rack[hidden]) button { padding-inline: 14px }
+}
+@media (max-width: 360px) {
+  #editor button { font-size: 13px }
 }
 @media (pointer: coarse), (any-pointer: coarse) and (max-width: 900px) {
   #shortcuts, #game[data-stance="cue"] #shortcuts, #readout, #placement span:first-of-type { display: none }

@@ -1,16 +1,15 @@
 import * as THREE from 'three'
 import { clamp, contactOpacity, guide } from '../game/aim.ts'
 import { initialDirection } from '../physics/contact.ts'
-import { HALF_LENGTH, HALF_WIDTH, RADIUS as R } from '../game/table.ts'
+import { HALF_LENGTH, RADIUS as R } from '../game/table.ts'
 import type { Point } from '../game/types.ts'
-import type { Picture, Pose, View } from './view.ts'
+import type { Picture, View } from './view.ts'
 import { createEquipment } from './equipment.ts'
 import { keyHeight } from './table/bed.ts'
 import { createTable } from './table.ts'
 import { createRoom, environment } from './room.ts'
-import { glassHeight } from './room/paint.ts'
+import { cameraRig } from './camera.ts'
 
-const radians = Math.PI / 180
 // The guide, target rings and placement ticks share one draw.
 function sight() {
   const sides = 48
@@ -157,122 +156,6 @@ function sight() {
     }
   }
   return { group: mesh, draw }
-}
-
-// Work in target-relative polar coordinates. A change of ends travels round
-// the white instead of crossing straight through the table or flipping at zenith.
-function cameraRig(camera: THREE.PerspectiveCamera) {
-  const focus = new THREE.Vector3(), goal = new THREE.Vector3()
-  let yaw = 0, pitch = 0, distance = 0, ox = 0, oy = 0, previous = 0
-  return (pose: Pose, w: number, h: number, now: number) => {
-    const { cue, direction: d, zoom, mode, follow } = pose
-    const aspect = w / h, tall = aspect < .92
-    let az = Math.atan2(-d.z, -d.x), tilt = pose.tilt
-    let length: number, fov: number, x = 0, y = 0
-    if (mode === 'home') {
-      const px = tall ? -3.75 : -3.36, pz = tall ? .97 : 1.59
-      const rise = tall ? 1.6 : 1.032
-      goal.set(0, tall ? .07 : .083, 0)
-      az = Math.atan2(pz, px)
-      tilt = Math.atan2(rise, Math.hypot(px, pz))
-      length = Math.hypot(px, rise, pz)
-      fov = tall ? clamp(64 / (aspect * 1.57), 49, 86) : clamp(38 * (1.64 / aspect) ** .65, 29, 58)
-      x = tall ? -.132 : -.178 - .035 * clamp((1.58 - aspect) * 4, 0, 1)
-      y = tall ? -.132 : -.053
-    } else if (mode === 'top') {
-      az = tall ? Math.PI : Math.PI / 2
-      tilt = Math.PI / 2 - .0001
-      const margin = h <= 540 ? 64 : tall ? 128 : 82
-      const usable = Math.max(.52, 1 - 2 * margin / h)
-      const a = HALF_LENGTH + .14, b = HALF_WIDTH + .14
-      fov = 15
-      length = Math.max((tall ? a : b) / usable, (tall ? b : a) / (aspect - 20 / h)) /
-        (Math.tan(fov * radians / 2) * zoom)
-      const bias = clamp((zoom - 1) * .8, 0, .85)
-      goal.set(cue.x * bias, R, cue.z * bias)
-      y = tall ? .031 : 0
-    } else if (follow) {
-      az += pose.azimuth
-      tilt = clamp(pose.tilt + .14, .35, 1.4)
-      length = 3.75 / zoom
-      goal.set(follow.x * .32, R, follow.z * .32)
-      fov = tall ? 73 : 51
-    } else if (mode === 'cue') {
-      const eye = .438 / zoom
-      const anchor = pose.anchor ?? cue
-      const rise = Math.max(.082, eye * Math.tan(tilt + .092))
-      // Keep the ball below centre as the player zooms. Orbit the eye around
-      // the white during a peek, leaving the actual shot axis unchanged.
-      az += pose.peek ?? 0
-      goal.set(anchor.x, R, anchor.z)
-      tilt = Math.atan2(rise, eye)
-      length = Math.hypot(eye, rise)
-      fov = 45 + 21 * Math.max(0, 1.05 - aspect)
-      y = -.076 + .067 * clamp((zoom - 1) / 1.8, 0, 1)
-    } else {
-      az += pose.azimuth
-      const anchor = pose.anchor ?? cue
-      const orbit = clamp(Math.abs(pose.azimuth) / 1.45, 0, 1)
-      const bias = (1 - orbit) * ((pose.anchor ? 0 : .55) + .35 * clamp(zoom - 1, 0, 1))
-      goal.set(anchor.x * bias, R, anchor.z * bias)
-      // At normal magnification the player stands on the centre line of
-      // the table. A white near either long cushion must not crop a pocket.
-      const lateral = (goal.z * d.x - goal.x * d.z) * clamp(2 - zoom, 0, 1)
-      goal.x += lateral * d.z
-      goal.z -= lateral * d.x
-      fov = tall ? 68 : 44
-      // Fit all four outside corners, including the near rail. The default
-      // eye is below the suspended light. Vertical orbit can rise overhead.
-      const cos = Math.cos(az), sin = Math.sin(az)
-      // A portrait screen can run out of room behind the player. Widen
-      // the lens only as much as needed to stay inside the near wall.
-      const limit = Math.min((5.04 - Math.sign(cos) * goal.x) / Math.abs(cos),
-        (4.08 - Math.sign(sin) * goal.z) / Math.abs(sin))
-      const halfWidth = Math.tan(fov * radians / 2) * aspect * .96
-      let depth = 0, required = 0
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-        const dx = sx * (HALF_LENGTH + .134) - goal.x, dz = sz * (HALF_WIDTH + .134) - goal.z
-        const across = Math.abs(dz * cos - dx * sin)
-        const near = dx * cos + dz * sin
-        depth = Math.max(depth, near + Math.max(tall ? .94 : 1.08, across / halfWidth - (tall ? .16 : .246)))
-        required = Math.max(required, across / (limit - near))
-      }
-      if (depth > limit) {
-        depth = limit
-        fov = Math.max(fov, 2 * Math.atan(required / (.96 * aspect)) / radians)
-      }
-      const base = Math.atan2((pose.crouchInspect ? .25 : .778) - R, depth)
-      tilt = pose.crouchInspect ? base : clamp(base + (tilt - .47) * 1.19, .061, 1.43)
-      // At higher angles allow extra room for the projected long rail.
-      const high = clamp((tilt - base) / .64, 0, 1)
-      length = (depth / Math.cos(base) + .68 * high) / zoom
-      y = pose.crouchInspect ? 0 : (tall ? .035 : -.104) * (1 - clamp((tilt - .28) / .37, 0, 1))
-    }
-    const delta = Math.atan2(Math.sin(az - yaw), Math.cos(az - yaw))
-    const error = Math.abs(delta) + Math.abs(tilt - pitch) + Math.abs(length - distance) / length +
-      goal.distanceTo(focus) + Math.abs(camera.fov - fov) / 45 + Math.abs(x - ox) + Math.abs(y - oy)
-    const moving = distance > 0 && error > .00012
-    const dt = previous ? Math.max(1, now - previous) : 16
-    const k = moving ? 1 - Math.exp(-dt / 35) : 1
-    previous = moving ? now : 0
-    focus.lerp(goal, k)
-    yaw += delta * k
-    pitch += (tilt - pitch) * k
-    distance += (length - distance) * k
-    ox += (x - ox) * k
-    oy += (y - oy) * k
-    camera.fov += (fov - camera.fov) * k
-    const depth = Math.cos(pitch) * distance
-    camera.position.set(focus.x + Math.cos(yaw) * depth, focus.y + distance * Math.sin(pitch),
-      focus.z + Math.sin(yaw) * depth)
-    camera.lookAt(focus)
-    camera.near = clamp(camera.position.y * .075, .012, .8)
-    camera.setViewOffset(w, h, ox * w, oy * h, w, h)
-    if (mode !== 'top' && camera.position.y < glassHeight + .46) camera.layers.enable(1)
-    else camera.layers.disable(1)
-    camera.updateMatrixWorld()
-    return moving
-  }
 }
 
 export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingContext): View {

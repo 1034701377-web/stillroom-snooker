@@ -120,8 +120,8 @@ export class Director {
   }
 
   show(balls: Ball[], direction: Shot, pullback: number, visible: boolean, guides: boolean,
-    { anchor, selected = null, showPower3D = false }: {
-      anchor?: Ball, selected?: number | null, showPower3D?: boolean
+    { anchor, selected = null, showPower3D = false, editing = false }: {
+      anchor?: Ball, selected?: number | null, showPower3D?: boolean, editing?: boolean
     } = {}) {
     if (this.replay) return
     const previous = this.picture?.shot
@@ -131,7 +131,7 @@ export class Director {
     }
     this.angleShot = direction
     this.picture = {
-      pose: { mode: this.mode, direction: direction.direction, cue: balls[0], azimuth: 0, tilt: 0, zoom: this.zoom, anchor },
+      pose: { mode: this.mode, direction: direction.direction, cue: balls[0], azimuth: 0, tilt: 0, zoom: this.zoom, anchor, editing },
       balls, rotations: rotationsFor(balls), shot: visible ? direction : null, pullback, guides, movingCue: !!anchor, selected, showPower3D
     }
     this.invalidate()

@@ -1,0 +1,164 @@
+import * as THREE from 'three'
+import { clamp } from '../game/aim.ts'
+import { HALF_LENGTH, HALF_WIDTH, RADIUS as R } from '../game/table.ts'
+import type { Pose } from './view.ts'
+import { glassHeight } from './room/paint.ts'
+
+const radians = Math.PI / 180
+
+// Project each of the outer corners into the camera basis. The distance
+// must fit the nearest corner as well as the widest projected rail.
+function fit(az: number, tilt: number, aspect: number, fov: number, top: number, bottom: number,
+  y: number, centre?: THREE.Vector3) {
+  const tan = Math.tan(fov * radians / 2)
+  const dx = Math.cos(az), dz = Math.sin(az)
+  const near = Math.cos(tilt), vertical = Math.sin(tilt)
+  let required = 0
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const x = sx * (HALF_LENGTH + .14) - (centre?.x ?? 0), z = sz * (HALF_WIDTH + .14) - (centre?.z ?? 0)
+    const along = x * dx + z * dz
+    const span = Math.abs(x * dz - z * dx) / (aspect * .966)
+    const margin = along > 0 ? 1 + 2 * (y - bottom) : 1 - 2 * (y + top)
+    const high = Math.abs(along) * vertical / Math.max(.22, margin)
+    required = Math.max(required, along * near + Math.max(span, high) / tan)
+  }
+  return required
+}
+
+// Work in target-relative polar coordinates. A change of ends travels round
+// the white instead of crossing straight through the table or flipping at zenith.
+export function cameraRig(camera: THREE.PerspectiveCamera) {
+  const focus = new THREE.Vector3(), goal = new THREE.Vector3()
+  let yaw = 0, pitch = 0, distance = 0, ox = 0, oy = 0, previous = 0
+  return (pose: Pose, w: number, h: number, now: number) => {
+    const { cue, direction: d, zoom, mode, follow } = pose
+    const aspect = w / h, tall = aspect < .92
+    let az = Math.atan2(-d.z, -d.x), tilt = pose.tilt
+    let length: number, fov: number, x = 0, y = 0
+    if (mode === 'home') {
+      const px = tall ? -3.75 : -3.36, pz = tall ? .97 : 1.59
+      const rise = tall ? 1.6 : 1.032
+      goal.set(0, tall ? .07 : .083, 0)
+      az = Math.atan2(pz, px)
+      tilt = Math.atan2(rise, Math.hypot(px, pz))
+      length = Math.hypot(px, rise, pz)
+      fov = tall ? clamp(64 / (aspect * 1.57), 49, 86) : clamp(38 * (1.64 / aspect) ** .65, 29, 58)
+      x = tall ? -.132 : -.178 - .035 * clamp((1.58 - aspect) * 4, 0, 1)
+      y = tall ? -.132 : -.053
+    } else if (pose.editing) {
+      const flat = mode === 'top'
+      az = (tall ? Math.PI : Math.PI / 2) + (flat ? 0 : pose.azimuth)
+      tilt = flat ? Math.PI / 2 - .0001 : clamp((tall ? 1.22 : .98) + (pose.tilt - .47) * 1.55, .41, 1.52)
+      const top = clamp((h <= 515 ? 52 : 70) / h, .055, .17)
+      const bottom = clamp((w < 720 ? 145 : 89) / h, .07, .34)
+      y = (bottom - top) / 2 + (flat ? 0 : .045)
+      fov = flat ? 15 : tall ? 43 : 39
+      length = fit(az, tilt, aspect, fov, top, bottom, y) / zoom
+      goal.set(0, R, 0)
+    } else if (mode === 'top') {
+      az = tall ? Math.PI : Math.PI / 2
+      tilt = Math.PI / 2 - .0001
+      const margin = h <= 540 ? 64 : tall ? 128 : 82
+      const usable = Math.max(.52, 1 - 2 * margin / h)
+      const a = HALF_LENGTH + .14, b = HALF_WIDTH + .14
+      fov = 15
+      length = Math.max((tall ? a : b) / usable, (tall ? b : a) / (aspect - 20 / h)) /
+        (Math.tan(fov * radians / 2) * zoom)
+      const bias = clamp((zoom - 1) * .8, 0, .85)
+      goal.set(cue.x * bias, R, cue.z * bias)
+      y = tall ? .031 : 0
+    } else if (follow) {
+      az += pose.azimuth
+      tilt = clamp(pose.tilt + .14, .35, 1.4)
+      length = 3.75 / zoom
+      goal.set(follow.x * .32, R, follow.z * .32)
+      fov = tall ? 73 : 51
+    } else if (mode === 'cue') {
+      const eye = .438 / zoom
+      const anchor = pose.anchor ?? cue
+      const rise = Math.max(.082, eye * Math.tan(tilt + .092))
+      // Keep the ball below centre as the player zooms. Orbit the eye around
+      // the white during a peek, leaving the actual shot axis unchanged.
+      az += pose.peek ?? 0
+      goal.set(anchor.x, R, anchor.z)
+      tilt = Math.atan2(rise, eye)
+      length = Math.hypot(eye, rise)
+      fov = 45 + 21 * Math.max(0, 1.05 - aspect)
+      y = -.076 + .067 * clamp((zoom - 1) / 1.8, 0, 1)
+    } else if (tall && !pose.crouchInspect) {
+      // In portrait a waist-high shot from behind the baulk cushion
+      // compresses the bed into a strip. Give the fingers a larger target.
+      az += pose.azimuth
+      tilt = clamp(1.09 + (pose.tilt - .47) * 1.7, .6, 1.52)
+      fov = 53
+      y = .105
+      const bottom = clamp(154 / h, .17, .3)
+      length = fit(az, tilt, aspect, fov, .115, bottom, y) / zoom
+      const bias = clamp(zoom - 1, 0, .82)
+      goal.set(cue.x * bias, R, cue.z * bias)
+    } else {
+      az += pose.azimuth
+      const anchor = pose.anchor ?? cue
+      const orbit = clamp(Math.abs(pose.azimuth) / 1.45, 0, 1)
+      const bias = (1 - orbit) * ((pose.anchor ? 0 : .55) + .35 * clamp(zoom - 1, 0, 1))
+      goal.set(anchor.x * bias, R, anchor.z * bias)
+      // At normal magnification the player stands on the centre line of
+      // the table. A white near either long cushion must not crop a pocket.
+      const lateral = (goal.z * d.x - goal.x * d.z) * clamp(2 - zoom, 0, 1)
+      goal.x += lateral * d.z
+      goal.z -= lateral * d.x
+      fov = tall ? 68 : 44
+      // Fit all four outside corners, including the near rail. The default
+      // eye is below the suspended light. Vertical orbit can rise overhead.
+      const cos = Math.cos(az), sin = Math.sin(az)
+      // A portrait screen can run out of room behind the player. Widen
+      // the lens only as much as needed to stay inside the near wall.
+      const limit = Math.min((5.04 - Math.sign(cos) * goal.x) / Math.abs(cos),
+        (4.08 - Math.sign(sin) * goal.z) / Math.abs(sin))
+      const halfWidth = Math.tan(fov * radians / 2) * aspect * .96
+      let depth = 0, required = 0
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const dx = sx * (HALF_LENGTH + .134) - goal.x, dz = sz * (HALF_WIDTH + .134) - goal.z
+        const across = Math.abs(dz * cos - dx * sin)
+        const near = dx * cos + dz * sin
+        depth = Math.max(depth, near + Math.max(tall ? .94 : 1.08, across / halfWidth - (tall ? .16 : .246)))
+        required = Math.max(required, across / (limit - near))
+      }
+      if (depth > limit) {
+        depth = limit
+        fov = Math.max(fov, 2 * Math.atan(required / (.96 * aspect)) / radians)
+      }
+      const base = Math.atan2((pose.crouchInspect ? .25 : .778 + .185 * sin * sin) - R, depth)
+      tilt = pose.crouchInspect ? base : clamp(base + (tilt - .47) * 1.19, .061, 1.43)
+      const high = clamp((tilt - base) / .44, 0, 1)
+      const compact = clamp((660 - h) / 220, 0, 1)
+      y = pose.crouchInspect ? 0 : THREE.MathUtils.lerp(-.104 + .09 * compact, .105, high)
+      const framed = fit(az, tilt, aspect, fov, .09, .103 + .111 * compact, y, goal)
+      length = Math.max(depth / Math.cos(base), framed) / zoom
+    }
+    const delta = Math.atan2(Math.sin(az - yaw), Math.cos(az - yaw))
+    const error = Math.abs(delta) + Math.abs(tilt - pitch) + Math.abs(length - distance) / length +
+      goal.distanceTo(focus) + Math.abs(camera.fov - fov) / 45 + Math.abs(x - ox) + Math.abs(y - oy)
+    const moving = distance > 0 && error > .00012
+    const dt = previous ? Math.max(1, now - previous) : 16
+    const k = moving ? 1 - Math.exp(-dt / 35) : 1
+    previous = moving ? now : 0
+    focus.lerp(goal, k)
+    yaw += delta * k
+    pitch += (tilt - pitch) * k
+    distance += (length - distance) * k
+    ox += (x - ox) * k
+    oy += (y - oy) * k
+    camera.fov += (fov - camera.fov) * k
+    const depth = Math.cos(pitch) * distance
+    camera.position.set(focus.x + Math.cos(yaw) * depth, focus.y + distance * Math.sin(pitch),
+      focus.z + Math.sin(yaw) * depth)
+    camera.lookAt(focus)
+    camera.near = clamp(camera.position.y * .075, .012, .8)
+    camera.setViewOffset(w, h, ox * w, oy * h, w, h)
+    if (mode !== 'top' && camera.position.y < glassHeight + .46) camera.layers.enable(1)
+    else camera.layers.disable(1)
+    camera.updateMatrixWorld()
+    return moving
+  }
+}
