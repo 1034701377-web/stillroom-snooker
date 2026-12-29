@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { deliver, execution, loadProfile, newProfile, observeShot, recordShot } from '../src/ai/profile.ts'
 import { directAttack, newFrame, settle } from '../src/rules/index.ts'
-import { POCKETS } from '../src/game/table.ts'
+import { HALF_LENGTH, HALF_WIDTH, POCKETS, RADIUS } from '../src/game/table.ts'
 import { simulate } from '../src/physics/index.ts'
 
 function take(cue: number, red: number, dx: number, power: number) {
@@ -17,7 +17,12 @@ function take(cue: number, red: number, dx: number, power: number) {
 }
 
 test('a real red followed by an in-off agrees with the scorecard and cannot inflate the profile', () => {
-  for (const stroke of [take(.62, .80, 0, .22), take(-.81, .04, 0, .44)]) {
+  // The long follow at 44% now stops on the shelf. Two extra points
+  // carry the white over the lip, after the same legal first contact.
+  const held = take(-.81, .04, 0, .44)
+  assert.deepEqual(held[2].potted, [1])
+  assert.equal(observeShot(newProfile(), ...held).global.pots, 1)
+  for (const stroke of [take(.62, .80, 0, .22), take(-.81, .04, 0, .46)]) {
     assert.deepEqual(stroke[2].potted, [1, 0])
     assert.equal(stroke[3].last?.score, -4)
     const profile = observeShot(newProfile(), ...stroke)
@@ -45,13 +50,19 @@ test('a playable sliver is not graded as a forced escape, while a fully covered 
   }
 })
 
-test('a red that rattles off both jaws still counts as one successful attempt', () => {
-  const stroke = take(.34, .48, .078, .4)
-  const profile = observeShot(newProfile(), ...stroke)
-  assert.equal(stroke[2].events.filter(e => e.kind === 'cushion' && e.i === 1).length, 2)
-  assert.equal(stroke[3].last?.score, 1)
-  assert.equal(profile.standard.attempts, 1)
-  assert.equal(profile.global.pots, 1)
+test('a red catching one or both middle jaws counts once, whether it drops or stays out', () => {
+  // Same 140 mm gap, middle pocket, centre ball. Mirror the observed
+  // pots and the wider contacts that came back onto the bed.
+  for (const [cut, hits, score] of [[.064, 1, 1], [.0686, 2, 1], [.074, 2, 0], [.078, 2, 0]]) {
+    for (const sign of [-1, 1]) {
+      const stroke = take(.34, .48, sign * cut, .4)
+      const profile = observeShot(newProfile(), ...stroke)
+      assert.equal(stroke[2].events.filter(e => e.kind === 'cushion' && e.i === 1).length, hits)
+      assert.equal(stroke[3].last?.score, score)
+      assert.equal(profile.standard.attempts, 1)
+      assert.equal(profile.global.pots, score)
+    }
+  }
 })
 
 test('routine successes and unexpected failures contribute different amounts of evidence', () => {
@@ -85,10 +96,12 @@ test('delivery and the scorecard agree on direct shots near the half-diagonal cu
   const plan = { kind: 'attack', target: 1, pocket: 5, shot } as const
   const skill = { ...execution(newProfile(), 'matched'), angle: .0005, longAngle: .006 }
   Object.assign(frame.balls[1], { x: pocket.x - direction.x, z: pocket.z - direction.z })
-  for (const d of [2.025, 2.06]) {
+  // At full contact neither ball travels the intervening diameter.
+  const threshold = Math.hypot(HALF_LENGTH, HALF_WIDTH) + 2 * RADIUS
+  for (const d of [threshold - .004, threshold + .004]) {
     Object.assign(frame.balls[0], { x: pocket.x - direction.x * d, z: pocket.z - direction.z * d })
     const attack = directAttack(frame, shot)
-    assert.equal(attack?.long, d === 2.06)
+    assert.equal(attack?.long, d > threshold)
     const sigma = attack?.long ? skill.longAngle : skill.angle
     const uniform = { ...skill, angle: sigma, longAngle: sigma }
     assert.deepEqual(deliver(frame, plan, skill, () => 1), deliver(frame, plan, uniform, () => 1))

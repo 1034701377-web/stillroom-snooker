@@ -1,6 +1,9 @@
 import type { Difficulty } from '../ai/types.ts'
+import type { Preferences } from './preferences.ts'
 import type { Frame, Seat, Statistics } from '../game/frame.ts'
 import type { Match } from '../game/match.ts'
+import { layouts, type Layout } from '../game/practice.ts'
+import type { Mode } from '../game/session.ts'
 import type { Ball } from '../game/types.ts'
 
 const paths: Record<string, string> = {
@@ -58,20 +61,8 @@ export const responses = {
   'play-on': 'Play On', 'play-again': 'Play Again', 'replace': 'Replace', 'call-miss': 'Call Miss & Replace',
   'no-miss': 'No Miss', 'award-free': 'Free Ball', 'no-free': 'No Free Ball', 'take': 'Take the Shot', 'pass': 'Pass'
 }
-export type Mode = 'single' | 'duo' | 'practice' | 'free' | 'online'
 export type Panel = 'single' | 'duo' | 'practice' | 'private'
 export type Driver = 'local' | 'demo' | 'endpoint'
-export interface Preferences {
-  audio: boolean
-  guides: boolean
-  dots: boolean
-  hints: boolean
-  adaptive: boolean
-  clock: number
-  record: boolean
-  bestOf: number
-  difficulty: Difficulty
-}
 const cancel = button('close', 'Cancel', 'key')
 export const escapeText = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 
@@ -140,13 +131,14 @@ export function basicControls() {
 export function controls(threeD: boolean) {
   const row = (label: string, action: string) => `<div><dt>${label}</dt><dd>${action}</dd></div>`
   const desk = `<section><h3>At the table</h3><dl>
-    ${threeD ? row('<kbd>W</kbd> / <kbd>S</kbd>', 'Aim or stand. ↑ and ↓ work too.') +
+    ${threeD ? row('<kbd>W</kbd> / <kbd>S</kbd>', 'Aim along your chosen line or stand. ↑ and ↓ work too.') +
       row(mouse('drag'), 'Look around without turning the cue.') +
+      row('Balls in motion', 'A / D to walk, drag to look, right-drag to move. Scroll to zoom.') +
       row('<kbd>X</kbd> / <kbd>R</kbd>', 'Hold X to crouch. R resets your view.') +
       row('<kbd>T</kbd> / <kbd>V</kbd>', 'Overhead or cycle views') +
       row(mouse('click'), 'Click a target in overhead view to line up.') :
       row(mouse('click'), 'Click or drag on the cloth to line up.')}
-    ${row('<kbd>P</kbd>', 'Move the white in the D. Click to place, Esc to cancel.')}
+    ${row('<kbd>P</kbd>', 'Move the ring inside the D. Click to place the white, Esc to cancel.')}
     ${row('<kbd>G</kbd> / <kbd>M</kbd>', 'Guide / sound')}
     ${row('Edit', 'Arrow keys move the selected ball 1 mm. Hold Shift for 0.25 mm.')}
     ${row('<kbd>Backspace</kbd>', 'Retry a shot where allowed. Shift + R also works.')}
@@ -154,8 +146,9 @@ export function controls(threeD: boolean) {
   <section><h3>While aiming</h3><dl>
     ${row('<kbd>A</kbd> / <kbd>D</kbd>', 'Move left or right around the white. Tap for a nudge, hold to turn.')}
     ${row(mouse('wheel'), 'Scroll up for less power, down for more.')}
+    ${row('Nominate', 'After a red, aim at a colour or name one without moving the cue. Auto follows your aim.')}
     ${row('Arrow keys', threeD ? '← and → work like A and D.' : '← and → aim. ↑ and ↓ adjust power.')}
-    ${row('<kbd>Shift</kbd>', 'Fine aim or power adjustment')}
+    ${row('<kbd>Shift</kbd>', threeD ? 'Fine aim with A / D or the arrow keys' : 'Fine aim or power with the arrow keys')}
     ${row('<kbd>Alt</kbd> + ' + mouse('spin'), 'Drag to move the tip for spin.')}
     ${row('<kbd>C</kbd>', 'Centre the tip')}
     ${row('<kbd>Alt</kbd> + ' + mouse('wheel'), 'Raise or lower the cue')}
@@ -219,6 +212,12 @@ export function editor(balls: Ball[], selected: number | null) {
     <button data-do="remove" title="Remove ball" aria-label="Remove ball" ${enabled ? '' : 'disabled'}>Remove</button>
     <button data-do="layouts" aria-label="Layouts">${icon('rack')}Layouts</button>
     ${button('cancel-edit', 'Cancel')}${button('done', 'Done', 'primary')}</div>`
+}
+
+const layoutNames: Record<Layout, string> = {
+  'line-up': 'Line-up', straight: 'Straight red', 'half-ball': 'Half-ball cut',
+  weight: 'Pocket weight', double: 'Double to middle', pace: 'Pace control',
+  rack: 'Full rack', empty: 'Clear table'
 }
 
 export function breakAward(points: number) {
@@ -295,13 +294,7 @@ export function dialog(page: Sheet, state: SheetState) {
     case 'about': html = about(); break
     case 'layouts':
       html = sheet('Set the table', `<section>
-        ${button('layout-line-up', 'Line-up')}
-        ${button('layout-straight', 'Straight red')}
-        ${button('layout-half-ball', 'Half-ball cut')}
-        ${button('layout-weight', 'Pocket weight')}
-        ${button('layout-double', 'Double to middle')}
-        ${button('layout-rack', 'Full rack')}
-        ${button('layout-empty', 'Clear table')}
+        ${layouts.map(kind => button('layout-' + kind, layoutNames[kind])).join('')}
       </section>`)
       break
     case 'result': html = result(frame, match, players, mode!, canRetry); break

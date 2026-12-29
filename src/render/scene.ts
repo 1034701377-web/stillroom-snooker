@@ -11,7 +11,7 @@ import { cameraRig } from './camera.ts'
 import { stillTable } from './still.ts'
 import { FrameBudget } from './resolution.ts'
 
-// The guide, target rings and placement ticks share one draw.
+// The guide, target rings and in-hand marker share one draw.
 function sight() {
   const sides = 48
   const circle = Array.from({ length: sides + 1 }, (_, i) => {
@@ -90,15 +90,6 @@ function sight() {
       vertex(p.x + b[0] * outer, y, p.z + b[1] * outer, ink, alpha)
     }
   }
-  function line(a: Point, b: Point, width: number, ink: THREE.Color, opacity: number, y = .00065) {
-    const dx = b.x - a.x, dz = b.z - a.z, length = Math.hypot(dx, dz)
-    if (length < .002) return
-    const x = -dz * width / (2 * length), z = dx * width / (2 * length)
-    vertex(a.x - x, y, a.z - z, ink, opacity)
-    vertex(a.x + x, y, a.z + z, ink, opacity)
-    vertex(b.x + x, y, b.z + z, ink, opacity, 1)
-    vertex(b.x - x, y, b.z - z, ink, opacity, 1)
-  }
   // A constant physical width over the bed gives both parts of the
   // guide the same perspective. Join bends along the first flight.
   const y = .00065
@@ -141,20 +132,12 @@ function sight() {
     kind = 0
   }
   const invalid = new THREE.Color(0xff7052)
-  function draw({ balls, movingCue, guides, shot, pose, selected, hoverPoint, hoverLegal }: Picture, width: number) {
+  function draw({ balls, placement, guides, shot, pose, selected, hoverPoint, hoverLegal }: Picture, width: number) {
     cursor = 0
     const thick = pose.mode === 'cue' ? .003 : clamp(8 / width, .004, .012)
     if (selected !== null && balls[selected]?.active) ring(balls[selected], R * 1.47, brass, thick, .73)
-    if (hoverPoint) ring(hoverPoint, R * 1.22, hoverLegal === false ? invalid : hoverLegal ? neutral : amber, thick, .88)
-    if (movingCue) {
-      const cue = balls[0]
-      ring(cue, R * 1.7, neutral, thick, .88)
-      for (let i = 0; i < sides; i += sides / 4) {
-        const [dx, dz] = circle[i]
-        const tick = (r: number) => ({ x: cue.x + dx * R * r, z: cue.z + dz * R * r })
-        line(tick(1.42), tick(2.1), thick * 2, neutral, .96)
-      }
-    }
+    if (placement) ring(placement, R, neutral, Math.min(thick * .58, .005), .92)
+    else if (hoverPoint) ring(hoverPoint, R * 1.22, hoverLegal === false ? invalid : hoverLegal ? neutral : amber, thick, .88)
     if (shot && guides && balls[0].active) {
       const { path, end, object, opacity, after } = sightline(balls, shot)
       band(path, 1)
@@ -208,7 +191,7 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   const frustum = new THREE.Frustum(), vp = new THREE.Matrix4()
   const walls = room.children.slice(1).map(mesh => ({ mesh, bounds: new THREE.Box3().setFromObject(mesh) }))
   const budget = new FrameBudget()
-  let w = 1, h = 1, ratio = 1
+  let w = 1, h = 1, ratio = 1, wasMoving = false
   const projected = new THREE.Vector3(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0))
   const ray = new THREE.Raycaster(), pointer = new THREE.Vector2()
   return {
@@ -219,26 +202,34 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
       h = Math.max(1, canvas.clientHeight)
       const limit = matchMedia('(pointer: coarse)').matches ? 2_000_000 : 4_200_000
       ratio = Math.min(devicePixelRatio, 2.25, Math.sqrt(limit / (w * h)))
-      if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio)
-      renderer.setSize(w, h, false)
+      renderer.setDrawingBufferSize(w, h, ratio)
     },
     draw(picture, now) {
       const moving = setCamera(picture.pose, w, h, now)
       const next = picture.refresh === 'next' || (moving && picture.refresh !== 'paused')
-      const rolling = !!picture.rolling && !moving
-      const precise = picture.pose.turn === 'fine' && !moving
-      const load = !this.adaptive || !next || precise ? 'still' : rolling && background.ready ? 'cached' : 'moving'
+      vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+      // A last step may change the matrix even when no more camera frames
+      // are due. Invalidate first, then allow a fresh cache on that step.
+      const same = background.sameView(vp)
+      const settled = picture.pose.turn === 'final' || (wasMoving && !picture.pose.turn)
+      wasMoving = moving
+      const rolling = !!picture.rolling && !moving && (same || settled)
+      const precise = picture.pose.turn === 'fine'
+      const cached = rolling && background.ready && budget.limited
+      const load = !this.adaptive || !next || precise ? 'still' : cached ? 'cached' : 'moving'
       const scale = budget.scale(now, w * h * ratio ** 2, load)
       if (ratio * scale !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio * scale)
-      table.setEye(camera.position)
+      if (!same) {
+        frustum.setFromProjectionMatrix(vp)
+        table.setEye(camera.position)
+        for (const { mesh, bounds } of walls) mesh.visible = frustum.intersectsBox(bounds)
+      }
       const { mode } = picture.pose
-      frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
-      for (const { mesh, bounds } of walls) mesh.visible = frustum.intersectsBox(bounds)
       equipment.updateBalls(picture)
       equipment.updateCue(picture.pose.cue, picture.shot, picture.pullback, picture.showPower3D,
         mode === 'cue' ? vp : undefined, picture.carry)
       guides.draw(picture, Math.max(w, h))
-      background.draw(vp, rolling, budget.limited)
+      background.draw(rolling, budget.limited)
       return moving
     },
     project(p, height = R) {

@@ -1,12 +1,16 @@
 import { canRest } from '../physics/geometry.ts'
+import { normalLift, towards } from './aim.ts'
 import { HALF_WIDTH, RADIUS, rack } from './table.ts'
 import type { Ball, Point, Shot, Simulation } from './types.ts'
 
-export type Layout = 'line-up' | 'rack' | 'straight' | 'empty' | 'half-ball' | 'weight' | 'double'
+export const layouts = ['line-up', 'straight', 'half-ball', 'weight', 'double', 'pace', 'rack', 'empty'] as const
+export type Layout = typeof layouts[number]
 
 export interface PracticeSetup {
   balls: Ball[]
   opening?: Shot
+  /** Player input above the natural bridge, independent of shaft clearance. */
+  lift?: number
 }
 
 export function layout(kind: Layout): Ball[] {
@@ -24,8 +28,9 @@ export function layout(kind: Layout): Ball[] {
     }
     if (kind === 'straight') pair(0, .31, 0, -.21)
     if (kind === 'half-ball') pair(.32, -.37 + RADIUS, .84, -.37)
-    if (kind === 'weight') pair(.051, .67 + 2 * RADIUS - HALF_WIDTH, .051, .43 - HALF_WIDTH)
+    if (kind === 'weight') pair(.049, .67 + 2 * RADIUS - HALF_WIDTH, .049, .43 - HALF_WIDTH)
     if (kind === 'double') pair(-1.07, -.4, -.95, 0)
+    if (kind === 'pace') Object.assign(balls[0], { x: -1.04, z: .145 })
   }
   return balls
 }
@@ -55,10 +60,17 @@ export class LayoutEditor {
    * come from the regular shot solver. Moving a ball clears the setup. */
   static preset(kind: Layout) {
     const editor = new LayoutEditor(layout(kind))
-    if (kind === 'half-ball' || kind === 'weight') {
-      const cut = kind === 'half-ball'
-      editor.opening = { direction: cut ? { x: 1, z: 0 } : { x: 0, z: -1 },
-        power: cut ? .5 : .32, vertical: 0, side: 0, elevation: .035 }
+    if (kind === 'straight' || kind === 'double' || kind === 'line-up' || kind === 'half-ball' || kind === 'weight') {
+      const direction = kind === 'half-ball' ? { x: 1, z: 0 }
+        : kind === 'double' ? towards(editor.balls[0], editor.balls[1]) : { x: 0, z: -1 }
+      editor.opening = { direction, power: kind === 'weight' ? .32 : .5, vertical: 0, side: 0, elevation: normalLift }
+    }
+    if (kind === 'pace') {
+      // Stand on the yellow side of baulk. In this right-handed scene
+      // positive Z is the player's right when facing down the table.
+      const angle = .067732486
+      editor.opening = { direction: { x: Math.cos(angle), z: Math.sin(angle) },
+        power: .5, vertical: 0, side: 0, elevation: normalLift }
     }
     return editor
   }

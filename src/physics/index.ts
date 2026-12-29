@@ -1,11 +1,15 @@
 import type { Ball, Point, Shot, Simulation } from '../game/types.ts'
 import { bodies, dt, emptySimulation, hz, SightTrace } from './flight.ts'
 import { bed, pocketSteps } from './bed.ts'
-import { collide, cushion, kick, splitHit, strike, type Body } from './contact.ts'
+import { collide, cushion, splitHit } from './contact.ts'
+import { strike } from './delivery.ts'
+import { kick, type Body } from './motion.ts'
 import { observe } from './stroke.ts'
 import { nextHit } from './sweep.ts'
 
-export { cueSpeed, initialDirection, powerForSpeed, rollingDistance, speedForDistance, SLIDE_DECEL, SIDE_SPIN_GAIN, VERTICAL_SPIN_GAIN } from './contact.ts'
+export { ballTransfer } from './contact.ts'
+export { cueSpeed, initialDirection, powerForSpeed, SIDE_SPIN_GAIN, VERTICAL_SPIN_GAIN } from './delivery.ts'
+export { rollingDistance, speedForDistance, SLIDE_DECEL } from './motion.ts'
 
 export function rotationsFor(balls: readonly Ball[]) {
   const q = new Float32Array(4 * balls.length)
@@ -80,7 +84,7 @@ function run(balls: readonly Ball[], shot: Shot, options?: TrialOptions, trace?:
   }
 
   sample(0)
-  if (cue && shot.power > 0 && (shot.direction.x || shot.direction.z)) {
+  if (cue && shot.power >= 0 && (shot.direction.x || shot.direction.z)) {
     const tip = strike(cue, shot)
     sim.cueStrikes = 1
     const stroke = observe(cue, live, tip, sim)
@@ -113,8 +117,8 @@ function run(balls: readonly Ball[], shot: Shot, options?: TrialOptions, trace?:
         if (a === cue) stroke.contact(b)
         else if (b === cue) stroke.contact(a)
         if (b) {
-          const split = splitHit(a, b, live, at)
-          const speed = split?.speed ?? collide(a, b, at)
+          const split = splitHit(a, b, live)
+          const speed = split?.speed ?? collide(a, b)
           wake(b)
           sim.events.push({ t: at, kind: 'ball', i: a.i, j: b.i, speed })
           if (split) {
@@ -124,7 +128,7 @@ function run(balls: readonly Ball[], shot: Shot, options?: TrialOptions, trace?:
           }
           if (speed > .08) sample(at)
         } else {
-          const speed = cushion(a, nx, nz)
+          const speed = cushion(a, nx, nz, pocket)
           if (speed > .001) sim.events.push({ t: at, kind: 'cushion', i: a.i, speed, pocket })
           if (speed > .08) sample(at)
         }

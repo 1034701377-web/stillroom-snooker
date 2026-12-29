@@ -9,6 +9,22 @@ const radians = Math.PI / 180
 const halfFov = (fov: number) => Math.tan(fov * radians * .5)
 const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle))
 const mix = THREE.MathUtils.lerp
+const diagonal = 2 * Math.hypot(HALF_LENGTH, HALF_WIDTH)
+
+// Angle from the white's centre to the crown of a ball a full diagonal
+// away. This bound stays still when the player feathers past a pocket.
+function farBallAngle(pitch: number, length: number) {
+  return pitch - Math.atan2(length * Math.sin(pitch) - R, diagonal + length * Math.cos(pitch))
+}
+
+// Round the onset of a head movement over two degrees either side of
+// the framing limit. This eases a sweep without adding input latency.
+function excessAngle(angle: number) {
+  const band = 2 * radians
+  if (angle <= -band) return 0
+  if (angle >= band) return angle
+  return (angle + band) ** 2 / (4 * band)
+}
 
 // Project each of the outer corners into the camera basis. The distance
 // must fit the nearest corner as well as the widest projected rail.
@@ -67,13 +83,15 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
   const up = new THREE.Vector3(0, 1, 0)
   let lookYaw = 0, lookPitch = 0, framePitch = 0
   let last = '', width = 0, height = 0
+  let bearing: number | undefined
   let transition: {
     start: number, duration: number, yaw: number, pitch: number, span: number,
     focus: THREE.Vector3, ox: number, oy: number, fov: number, framePitch: number,
     finalYaw: number, walk: boolean
   } | undefined
   return (pose: Pose, w: number, h: number, now: number) => {
-    const { cue, direction: d, zoom, mode, follow } = pose
+    const { zoom, mode, follow } = pose
+    const { cue, direction: d } = pose.station ?? pose
     const aspect = w / h, tall = aspect < .92
     let az = Math.atan2(-d.z, -d.x), tilt = pose.tilt
     let length: number, fov: number, x = 0, y = 0, aimUp = 0
@@ -118,33 +136,48 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       // On a wide display reserve room for both the departure and the
       // near end of the cue. A portrait player still needs the larger ball.
       const wide = THREE.MathUtils.smoothstep(aspect, .92, 1.4)
-      const eye = (.412 + .022 * wide) / zoom
+      const wideReach = .387, reach = mix(.412, wideReach, wide)
+      const eye = reach / zoom
       const anchor = pose.anchor ?? cue
       const rise = Math.max(.082, eye * Math.tan(tilt + .092))
       // Keep the ball below centre as the player zooms. Orbit the eye around
       // the white during a peek, leaving the actual shot axis unchanged.
-      az += pose.peek ?? 0
+      az += (pose.peek ?? 0) + (pose.station ? pose.azimuth : 0)
       goal.set(anchor.x, R, anchor.z)
       tilt = Math.atan2(rise, eye)
       length = Math.hypot(eye, rise)
-      fov = 42 + 3.7 * wide + 26 * Math.max(0, 1.05 - aspect)
-      // Leave the lower margin for the ferrule, power strip and HUD.
+      // Keep reach × tan(fov / 2) constant as the eye moves forward.
+      // A square window then has the same ball scale as a wide one.
+      // Only a narrow portrait needs extra field to either side.
+      const lens = 2 * Math.atan(halfFov(50.6) * wideReach / reach) / radians
+      fov = Math.max(lens, 42 + 26 * (1.05 - aspect))
+      // On a wide screen the centre ray passes just over the white.
+      // Reserve more of the picture for the shot on a tall screen.
       const slope = Math.min(tilt, (pose.elevation ?? 0) + .177)
       const compact = 1 - THREE.MathUtils.smoothstep(h, 335, 600)
       const recenter = Math.max(compact, THREE.MathUtils.smoothstep(slope, .36, .77))
-      y = mix(mix(-.146 + .067 * wide, -.076, recenter), -.01, clamp((zoom - 1) / 1.8, 0, 1))
+      y = mix(-.076 - .07 * (1 - wide) * (1 - recenter), -.01, clamp((zoom - 1) / 1.8, 0, 1))
+      const white = .5 - y, margin = 2 * (white - .08)
       // When bridging over a ball, a fixed field of view can show the
       // shaft but lose the entire far half of the table. Share the extra
-      // angle between looking up and widening the lens. Fit the diagonal
-      // once, so steering across a pocket or a gap cannot pump the lens.
+      // angle between looking up and widening the lens.
       if (slope > .37) {
         length = Math.min(length, .506 / zoom)
-        const run = 2 * Math.hypot(HALF_LENGTH, HALF_WIDTH)
-        const far = slope - Math.atan2(length * Math.sin(slope) - R, run + length * Math.cos(slope))
-        const margin = 1 - 2 * (.08 + y)
+        const far = farBallAngle(slope, length)
         const extra = Math.max(0, far - Math.atan(margin * halfFov(fov)))
         aimUp = extra * (.30 + .18 * extra)
         fov = Math.max(fov, 2 * Math.atan(Math.tan(far - aimUp) / margin) / radians)
+      }
+      // A nearby red can raise the eye even when the shaft is level and
+      // the long pot is clear. Look up just enough to keep that line in
+      // view, without varying the lens as we turn. Leave room for the
+      // ferrule and let an intentional close-up take over.
+      if (tilt > slope && zoom < 1.5) {
+        const top = Math.atan(margin * halfFov(fov))
+        const limit = Math.atan(2 * (.75 - .02 * compact - white) * halfFov(fov))
+        const required = farBallAngle(tilt, length) - top
+        const lift = excessAngle(required - aimUp) - excessAngle(required - limit)
+        aimUp += Math.min(lift, tilt - slope) * (1 - THREE.MathUtils.smoothstep(zoom, 1, 1.5))
       }
     } else if (tall && !pose.crouchInspect) {
       // In portrait a waist-high shot from behind the baulk cushion
@@ -164,7 +197,7 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
     } else {
       az += pose.azimuth
       const anchor = pose.anchor ?? cue
-      const orbit = clamp(Math.abs(pose.azimuth) / 1.45, 0, 1)
+      const orbit = clamp(Math.abs(wrap(pose.azimuth)) / 1.45, 0, 1)
       const bias = pose.crouchInspect ? 1 :
         (1 - orbit) * ((pose.anchor ? 0 : .55) + .35 * clamp(zoom - 1, 0, 1))
       goal.set(anchor.x * bias, R, anchor.z * bias)
@@ -211,6 +244,11 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
     }
     const stance = mode + (pose.editing ? '-edit' : pose.crouchInspect ? '-inspect' : '')
     const resized = width !== w || height !== h
+    // The overhead camera and the editor have their own reference axes.
+    // Save the player's requested bearing independently of the easing eye.
+    const body = !pose.editing && (mode === 'table' || mode === 'cue') ? az : undefined
+    const step = pose.turn && body !== undefined && bearing !== undefined ? wrap(body - bearing) : 0
+    bearing = body
     // A new turn or a retry can put the white at the other end of the
     // table. An exponential correction spends a quarter of that journey
     // on its first frame. Ease both ends of this automatic walk instead.
@@ -240,9 +278,10 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       focus.lerpVectors(from.focus, goal, k)
       // Unwrap the destination against the previous destination. Reaching
       // the opposite end while holding A/D must not switch arc mid-walk.
-      const shift = wrap(az - from.finalYaw)
-      from.finalYaw += shift
-      if (pose.turn && from.walk) from.yaw += shift
+      from.finalYaw += wrap(az - from.finalYaw)
+      // Apply a player's step to both ends, including on the first frame
+      // after W/S. Only the change of stance should ease in and out.
+      from.yaw += step
       yaw = mix(from.yaw, from.finalYaw, k)
       pitch = mix(from.pitch, tilt, k)
       framePitch = mix(from.framePitch, aimUp, k)
@@ -283,7 +322,9 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
     // Turn the head at a fixed eye position. Looking around must not
     // orbit the white, change the line of the shaft or alter a replay.
     const dy = (pose.lookYaw ?? 0) - lookYaw, dp = (pose.lookPitch ?? 0) - lookPitch
-    const tracking = !resized && Math.abs(dy) + Math.abs(dp) > .00004
+    // A one- or two-pixel mouse nudge from rest can land in a single
+    // frame. Keep smoothing a larger drag until its residual is subpixel.
+    const tracking = !resized && Math.abs(dy) + Math.abs(dp) > (previous ? .00012 : .0025)
     const dt = previous ? clamp(now - previous, 0, 100) : 16
     const response = tracking ? 1 - Math.exp(-dt / 46) : 1
     lookYaw += dy * response

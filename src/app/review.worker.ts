@@ -1,5 +1,5 @@
-import type { Frame } from './frame.ts'
-import type { Shot } from './types.ts'
+import type { Frame } from '../game/frame.ts'
+import type { Shot } from '../game/types.ts'
 import { simulate } from '../physics/index.ts'
 import { settle } from '../rules/index.ts'
 

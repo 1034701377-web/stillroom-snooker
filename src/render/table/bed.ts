@@ -3,18 +3,18 @@ import {
   MeshLambertMaterial, ShaderMaterial, ShapeUtils, Vector2
 } from 'three'
 import type { Group } from 'three'
-import { BAULK, D_RADIUS, HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, SPOTS } from '../../game/table.ts'
-import { offset, radial, TAU } from './stock.ts'
-import type { Profile, Stock, wool } from './stock.ts'
+import { BAULK, D_RADIUS, HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, pocketArc, pocketDepth, SPOTS } from '../../game/table.ts'
+import { offset, radial } from './stock.ts'
+import type { Profile, Stock, Vertex, wool } from './stock.ts'
 
-export const clothColor = new Color().setRGB(.0141, .076, .0197, LinearSRGBColorSpace)
+export const clothColor = new Color().setRGB(.018, .077, .023, LinearSRGBColorSpace)
 export const keyHeight = 2.72
 const repeats = 17
 
-// The luminous centre is surrounded by a darker apron of cloth. The
-// diffuser is longer than it is wide, so the transverse gradient is steeper.
+// Spread the pool across the playing width. The louvres near the ends of
+// the diffuser cut the light more quickly behind the baulk and black spots.
 export function bedIrradiance(x: number, z: number) {
-  const q = (x / 1.91) ** 2 + (z / 1.71) ** 2
+  const q = (x / 1.91) ** 2 * (1 + .068 * x * x) + (z / 2.06) ** 2
   return .042 + .958 / (1 + q) ** 2.24
 }
 
@@ -23,16 +23,15 @@ export function bedIrradiance(x: number, z: number) {
 function lightmap() {
   const w = 768, h = 384
   const texels = new Uint8Array(w * h * 4)
-  const corner = POCKETS[2], side = POCKETS[1]
+  const corner = POCKETS[5], side = POCKETS[4]
   for (let j = 0, k = 0; j < h; j++) {
     const z = Math.abs((j + .5) / h * 2 - 1)
     for (let i = 0; i < w; i++) {
       const x = Math.abs((i + .5) / w * 4 - 2)
       const rail = Math.max(0, Math.min(A - x, B - z))
-      const lip = Math.max(0, Math.min(Math.hypot(x - corner.x, z + corner.z) - corner.r,
-        Math.hypot(x, z + side.z) - side.r))
-      const shade = (1 - .64 * Math.exp(-rail * 77)) * (1 - .8 * Math.exp(-lip * 54))
-      const pool = bedIrradiance(x, z) * shade * (1 - .09 * Math.exp(-17 * rail) - .12 * Math.exp(-18 * lip))
+      const edge = Math.max(0, -Math.max(pocketDepth(corner, x, z), pocketDepth(side, x, z)))
+      const shade = (1 - .64 * Math.exp(-rail * 77)) * (1 - .8 * Math.exp(-edge * 54))
+      const pool = bedIrradiance(x, z) * shade * (1 - .09 * Math.exp(-17 * rail) - .12 * Math.exp(-18 * edge))
       texels[k++] = 255 * pool
       texels[k++] = 252 * pool
       texels[k++] = 242 * pool
@@ -70,17 +69,18 @@ function baize(nap: ReturnType<typeof wool>) {
         float radius = length(b);
         vec2 d = vec2(abs(b.x), abs(radius - ${D_RADIUS}));
         vec2 px = max(fwidth(vec2(b.x, radius)), vec2(.0004));
-        float pile = texture2D(map, vMapUv).r;
+        // Filter the short fibres a quarter mip earlier as they recede.
+        float pile = texture2D(map, vMapUv, .25).g;
         // A second, skewed sample at a different scale breaks up the repeating
         // pattern of warp and weft. Both fields are filtered in cloth space.
         float flock = texture2D(map, mat2(.46, -.87, 1.74, .46) * vMapUv * .42).r;
-        float tuft = (pile - .735) + .37 * (flock - .735);
+        float tuft = 1.66 * (pile - .502) + .43 * (flock - .735);
         float width = .00117 + .00035 * tuft;
         px = sqrt(px * px + vec2(.00000484));
         vec2 lines = clamp((vec2(width) - d) / px + .5, vec2(0.), min(vec2(1.), 2. * width / px));
         float chalk = max(lines.x, lines.y * (1. - smoothstep(-px.x, px.x, b.x)));
         float deposit = clamp(.19 + .19 * tuft, .08, .28);
-        vec3 dye = mix(baizeTint, vec3(.23, .31, .205), chalk * deposit);
+        vec3 dye = mix(baizeTint, vec3(.245, .295, .275), chalk * deposit);
 
         float axis = min(abs(p.x), min(abs(p.x - ${SPOTS[6].x}), abs(p.x - ${SPOTS[7].x})));
         float spot = min(length(vec2(axis, p.y)), length(vec2(b.x, min(abs(p.y), abs(abs(p.y) - ${D_RADIUS})))));
@@ -95,10 +95,14 @@ function baize(nap: ReturnType<typeof wool>) {
         // cloth space so the table stays still when the camera pans.
         vec3 v = normalize(toEye);
         float fuzz = pow(1. - max(v.y, 0.), 3.);
-        float nap = clamp(1. + 1.18 * tuft, .51, 1.44);
+        // At the bottom of a low view the near pile projects beyond a
+        // pixel. Let adjacent fibres soften one another in front of the tip.
+        float textureContrast = mix(1.20, .75, smoothstep(2.1, 3.3, gl_FragCoord.w));
+        float nap = clamp(1. + textureContrast * tuft, .38, 1.67);
         float sheen = fuzz * (.101 + .034 * abs(v.x)) + .035 * (flock - .735);
-        vec3 lit = dye * nap * vec3(2.15, 2.125, 1.94) * (.975 + sheen);
-        vec3 colour = lit * pool.rgb + vec3(.00365,.0031,.00255) * pool.a;
+        vec3 lit = dye * nap * vec3(1.76, 2.255, 1.88) * (.975 + sheen);
+        // Reflected room light softens the dye at the dim ends of the bed.
+        vec3 colour = lit * pool.rgb + vec3(.0115, .0075, .0078) * pool.a;
         gl_FragColor = vec4(colour, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -110,20 +114,25 @@ function baize(nap: ReturnType<typeof wool>) {
 export function bed(group: Group, materials: Stock, nap: ReturnType<typeof wool>) {
   const count = 48
   const holes = POCKETS.map(p => {
-    const opening: Vector2[] = []
-    for (let i = 0; i < count; i++) {
-      const a = offset(p, radial(i * TAU / count), p.r)
-      opening.push(new Vector2(a.x, a.z))
-    }
-    const lip: Profile = [[-.005, -.012, .08], [-.004, -.005, .19], [-.002, -.001, .38], [0, 0, .53]]
+    const { start, end } = pocketArc(p)
+    const rim = Array.from({ length: count }, (_, i) => radial(start + (end - start) * i / (count - 1)))
+    const opening = rim.map(n => new Vector2(p.x + n.x * p.r, p.z + n.z * p.r))
+    // Cloth turns down over the front chord. The rounded wall behind
+    // it is a dark binding continuous with the pocket leather.
+    const lip: Profile = [[-.005, -.012, .045], [-.004, -.005, .08], [-.002, -.001, .16], [0, 0, .24]]
     const well: Profile = [[-p.r, -.16, .08], [-.016, -.15, .11], [-.005, -.09, .23], [-.005, -.012, .51]]
-    for (const [profile, surface] of [[lip, materials.cloth], [well, materials.lining]] as const) {
-      surface.grid(count, profile.length - 1, (i, j) => {
-        const [d, y, light] = profile[j]
-        const q = offset(p, radial(i * TAU / count), p.r + d)
-        return [q.x, y, q.z, i / count, y * 5, light]
-      })
+    const arc = (end - start) * p.r
+    const perimeter = arc + 2 * Math.sqrt(p.r ** 2 - p.shelf ** 2)
+    function section(i: number, [d, y, light]: Profile[number]): Vertex {
+      const q = offset(p, rim[i % count], p.r + d)
+      // Reserve the chord's share of the circumference. A single
+      // straight edge should carry as many cords per metre as the arc.
+      const u = i === count ? 1 : i / (count - 1) * arc / perimeter
+      return [q.x, y, q.z, u, y * 5, light]
     }
+    materials.cloth.grid(1, lip.length - 1, (i, j) => section(i + count - 1, lip[j]))
+    materials.lining.grid(count - 1, lip.length - 1, (i, j) => section(i, lip[j]))
+    materials.lining.grid(count, well.length - 1, (i, j) => section(i, well[j]))
     return opening
   })
   // Triangulate each pocket locally. Slivers running between opposing jaws

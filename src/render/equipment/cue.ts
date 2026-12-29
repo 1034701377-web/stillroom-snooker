@@ -1,7 +1,9 @@
 import * as THREE from 'three'
+import { shaftDirection } from '../../game/bridge.ts'
 import { TIP_OFFSET } from '../../game/table.ts'
 import type { Ball, Shot } from '../../game/types.ts'
 import { cueShadow } from './shadows.ts'
+import { diffuserY } from './light.ts'
 
 const length = 1.455
 const tipCurve = 0.0095
@@ -9,9 +11,17 @@ const tipCurve = 0.0095
 function timber() {
   const material = new THREE.MeshPhysicalMaterial({ roughness: .16, clearcoat: .96, clearcoatRoughness: .12 })
   material.onBeforeCompile = shader => {
-    shader.vertexShader = `varying vec3 wood;
-      ${shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nwood = position;')}`
-    shader.fragmentShader = 'varying vec3 wood;\n' + shader.fragmentShader
+    const varyings = 'varying vec3 wood, lampPlane, lightNormal;\n'
+    shader.vertexShader = varyings + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      wood = position;
+      vec3 axis = normalize(modelMatrix[1].xyz);
+      vec3 light = vec3(0., ${diffuserY}, 0.) - (modelMatrix * vec4(position, 1.)).xyz;
+      vec3 span = cross(axis, light);
+      lampPlane = span / max(.2, length(span));
+      lightNormal = cross(lampPlane, axis);
+    `)
+    shader.fragmentShader = varyings + shader.fragmentShader
       .replace('#include <color_fragment>', /* glsl */ `
         float t = wood.y;
         vec2 radial = normalize(wood.xz);
@@ -25,7 +35,7 @@ function timber() {
         float a = atan(radial.x, -radial.y);
         float grain = sin(59.0*a + 0.9*sin(10.0*t)) * sin(23.0*a - t*21.0);
         grain *= 1.0 - smoothstep(0.014, 0.090, fwidth(a));
-        vec3 rosewood = mix(vec3(.047, .016, .009), vec3(.016, .005, .003), .49*late);
+        vec3 rosewood = mix(vec3(.032, .0135, .0085), vec3(.012, .004, .003), .54*late);
         rosewood *= 1.0 + grain*0.14 + sin(6.283*growth) * 0.055 * (1.0 - smoothstep(0.1, 0.4, blur));
 
         // Four hand-spliced points with a fine maple veneer and rosewood border.
@@ -37,11 +47,15 @@ function timber() {
         diffuseColor.rgb = mix(rosewood, butt, smoothstep(-edge, edge, seam));
       `)
       .replace('#include <opaque_fragment>', `
-        // The long diffuser forms a narrow line in the curved lacquer.
+        // Along the grain the clear coat scatters the reflection. Across
+        // it the streak follows the plane of the shaft and the lamp.
         vec3 reflection = inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix);
-        float stripe = abs(wood.x / length(wood.xz) - .21);
-        float spine = (1. - smoothstep(.018, .12, stripe)) * smoothstep(.04, .28, reflection.y);
-        outgoingLight += vec3(.25, .22, .18) * spine * spine;
+        float offset = dot(reflection, lampPlane);
+        float height = dot(reflection, lightNormal);
+        float width = .025 + .13 * max(height, 0.) + .46 * fwidth(offset);
+        float streak = 1. / (1. + offset * offset / (width * width));
+        float sheen = smoothstep(.02, .32, height) * (.07 * streak + .26 * streak * streak);
+        outgoingLight += vec3(1., .94, .87) * sheen;
         #include <opaque_fragment>
       `)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.23, smoothstep(0.0, 0.04, seam));')
@@ -51,8 +65,12 @@ function timber() {
 
 export function createCue() {
   const cue = new THREE.Group()
+  const taper: [number, number][] = [
+    [4.7, 23.5], [4.95, 110], [5.35, 220], [5.9, 350], [7, 600], [8.87, 857],
+    [11.7, 1050], [13.1, 1200], [14.34, 1370], [14.5, 1446]
+  ]
   const heights = new THREE.Vector2()
-  const shadow = cueShadow(heights)
+  const shadow = cueShadow(heights, length, taper)
   cue.name = 'Spliced rosewood cue'
   cue.visible = shadow.visible = false
 
@@ -69,13 +87,12 @@ export function createCue() {
     [0, 0], [1, 0.053], [2, 0.213], [3, 0.486], [4, 0.883], [4.42, 1.09], [4.57, 1.28], [4.61, 1.71]
   ])
   turn('Pressed leather', leather, [[4.61, 1.71], [4.65, 2.6], [4.65, 4.4]])
+  // A long, nearly parallel ferrule leads into a gradual taper through
+  // the bridge. Keep the leather and the contact curve independent of it.
   turn('Ivory ferrule', new THREE.MeshStandardMaterial({ color: 0xf3e5c5, roughness: .24 }), [
-    [4.65, 4.4], [4.72, 4.55], [4.72, 16.2], [4.68, 16.4]
+    [4.65, 4.4], [4.72, 4.55], [4.74, 23.3], [4.7, 23.5]
   ])
-  turn('Rosewood and ebony', timber(), [
-    [4.68, 16.4], [4.81, 110], [5.21, 330], [6.33, 600], [8.87, 857],
-    [11.7, 1050], [13.1, 1200], [14.34, 1370], [14.5, 1446]
-  ])
+  turn('Rosewood and ebony', timber(), taper)
   turn('Joint', brass, [[11.90, 1078], [12.06, 1078.4], [12.1, 1081.6], [11.94, 1082]])
   turn('Butt inlay', brass, [[14.43, 1427], [14.55, 1427.3], [14.56, 1429], [14.45, 1429.3]])
   turn('Rubber bumper', new THREE.MeshStandardMaterial({ color: 0x181617, roughness: 0.65 }), [
@@ -134,7 +151,8 @@ export function createCue() {
     // shoulder. Keep the moving shaft, ferrule and cast shadow in one basis.
     const pitch = elevation + (.012 - elevation) * carry
     const cos = Math.cos(pitch), sin = Math.sin(pitch)
-    const yaw = Math.atan2(direction.z, direction.x) - .034 * carry
+    const shaft = shaftDirection(direction, side, elevation)
+    const yaw = Math.atan2(shaft.z, shaft.x) - .034 * carry
     right.set(-Math.sin(yaw), 0, Math.cos(yaw))
     back.set(-right.z * cos, sin, right.x * cos)
     down.crossVectors(right, back)

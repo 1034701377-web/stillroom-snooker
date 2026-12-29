@@ -155,7 +155,7 @@ test('custom shots can bypass the shortlist with valid setup and detached table 
   shot.power = .8
   assert.equal(result?.decision.shot?.power, .53)
   for (const invalid of [{ power: NaN }, { direction: { x: 0, z: 0 } }, { side: 2 },
-    { elevation: -1 }, { vertical: '0' }, { power: 0 }]) {
+    { elevation: -1 }, { vertical: '0' }, { power: -.01 }]) {
     const reject = await chooseWithAgent(frame, local, () =>
       ({ shot: { ...shot, ...invalid }, nomination: 21 } as PlayerReply), signal())
     assert.equal(reject?.source, 'local')
@@ -218,4 +218,23 @@ test('OpenAI compatible requests are opt-in, keyless by default and keep credent
     assert.doesNotMatch(body, /test-only-secret/)
   }
   assert.equal(calls.length, 2)
+})
+
+test('a model can wrap a move in one code block without bypassing turn or shot validation', async t => {
+  t.after(clearChat)
+  const driver = createOpenAICompatibleAgent({ baseUrl: 'http://localhost:1234/v1', model: 'fixture' })
+  const frame = newFrame()
+  let content: unknown
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ choices: [{ message: { content } }] }))
+  const move = JSON.stringify({ shot: attack.shot })
+  const fenced = (move: string) => '```json\n' + move + '\n```'
+  const play = () => chooseWithAgent(frame, plan, driver, signal())
+  for (content of [fenced(move), '  ```JSON\r\n' + move + '\r\n```\n', '```\n' + move + '\n```']) {
+    assert.equal((await play())?.source, 'agent')
+  }
+  for (content of [null, [move], 'null', '[]', 'Try this ' + fenced(move), fenced(move) + '\n' + fenced(move),
+    fenced(JSON.stringify({ turnId: 'old', shot: attack.shot })),
+    fenced(JSON.stringify({ shot: { ...attack.shot, power: 2 } }))]) {
+    assert.equal((await play())?.source, 'local')
+  }
 })

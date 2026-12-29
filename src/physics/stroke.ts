@@ -1,5 +1,6 @@
 import type { Simulation } from '../game/types.ts'
-import type { Body, strike } from './contact.ts'
+import type { strike } from './delivery.ts'
+import type { Body } from './motion.ts'
 
 const touch = .0002
 

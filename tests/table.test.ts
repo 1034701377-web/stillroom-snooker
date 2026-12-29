@@ -1,15 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { contactOpacity, cueLift, firstAim, guide, sightline, towards } from '../src/game/aim.ts'
-import { arrange, freeResult, layout, LayoutEditor, legalPoint } from '../src/game/practice.ts'
+import { contactOpacity, cueLift, guide, sightline, towards } from '../src/game/aim.ts'
+import { openingShot } from '../src/game/session.ts'
+import { arrange, freeResult, layout, layouts, LayoutEditor, legalPoint } from '../src/game/practice.ts'
 import { Replay } from '../src/game/replay.ts'
-import { HALF_LENGTH, HALF_WIDTH, POCKETS, RADIUS as R, rack, SPOTS } from '../src/game/table.ts'
 import type { Shot } from '../src/game/types.ts'
+import { HALF_LENGTH, HALF_WIDTH, POCKETS, pocketArc, pocketDepth, RADIUS as R, rack, SPOTS } from '../src/game/table.ts'
 import { initialDirection, simulate } from '../src/physics/index.ts'
-import { inspect, newFrame, settle, targets, validateShot } from '../src/rules/index.ts'
+import { inspect, newFrame, settle, validateShot } from '../src/rules/index.ts'
 
 test('each preset has a legal, playable cue and stable identities', () => {
-  for (const preset of ['line-up', 'straight', 'rack', 'empty', 'half-ball', 'weight', 'double'] as const) {
+  for (const preset of layouts) {
     const balls = layout(preset)
     assert.equal(balls.length, 22)
     assert.equal(balls[0].active, true)
@@ -20,11 +21,30 @@ test('each preset has a legal, playable cue and stable identities', () => {
   }
 })
 
+test('the pace drill brackets one and two cushions with a single wheel step', () => {
+  const setup = LayoutEditor.preset('pace')
+  const { balls, opening } = setup
+  assert.ok(opening)
+  assert.equal(opening.power, .5)
+  assert.equal(balls.filter(b => b.active).length, 1)
+  assert.ok(balls[0].z > 0 && opening.direction.z > 0)
+  assert.ok(opening.elevation >= cueLift(balls, opening))
+  for (const power of [.44, .45, .5, .55, .56]) {
+    const sim = simulate(balls, { ...opening, power }, { record: false })
+    assert.equal(sim.events.filter(e => e.kind === 'cushion').length, power > .5 ? 2 : 1)
+    assert.ok(sim.balls[0].active)
+    assert.ok(sim.balls[0].z > balls[0].z)
+  }
+  assert.ok(setup.position(0, { x: 0, z: 0 }))
+  assert.equal(setup.opening, undefined)
+})
+
 test('the cut, pocket weight and double are ordinary editable practice strokes', () => {
   for (const kind of ['half-ball', 'weight', 'double'] as const) {
     const setup = LayoutEditor.preset(kind)
     const { balls } = setup
-    const shot = setup.opening ?? { direction: firstAim(balls, balls), power: .5, side: 0, vertical: 0, elevation: .035 }
+    const shot = setup.opening
+    assert.ok(shot)
     shot.elevation = cueLift(balls, shot)
     const sim = simulate(balls, shot, { record: false })
     assert.deepEqual(sim.potted, [1])
@@ -41,7 +61,7 @@ test('the cut, pocket weight and double are ordinary editable practice strokes',
       assert.equal(sim.events.find(e => e.kind === 'pot')?.pocket, 1)
     }
     assert.ok(!setup.position(1, balls[0]))
-    if (kind !== 'double') assert.ok(setup.opening)
+    assert.ok(setup.opening)
     assert.ok(setup.position(1, { x: balls[1].x + .002, z: balls[1].z }))
     assert.equal(setup.opening, undefined)
   }
@@ -49,7 +69,7 @@ test('the cut, pocket weight and double are ordinary editable practice strokes',
 
 test('editing rejects collisions, jaws, outside points and removing the white', () => {
   const bare = layout('empty')
-  for (const p of [bare[0], ...POCKETS, { x: 2, z: 0 }, { x: NaN, z: 0 }, { x: 0, z: HALF_WIDTH }]) {
+  for (const p of [bare[0], ...POCKETS, { x: 2, z: 0 }, { x: NaN, z: 0 }, { x: 0, z: HALF_WIDTH + .001 }]) {
     assert.equal(arrange(bare, 1, p), bare)
   }
   // The centre is still supported at the middle pocket's cushion line.
@@ -61,17 +81,39 @@ test('editing rejects collisions, jaws, outside points and removing the white', 
   assert.equal(arrange(next, 21, null)[21].active, false)
 })
 
+test('the visible well arc closes on the exact straight support line in all six pockets', () => {
+  for (const p of POCKETS) {
+    const { start, end } = pocketArc(p)
+    for (const a of [start, end]) {
+      const dx = p.r * Math.cos(a), dz = p.r * Math.sin(a)
+      assert.ok(Math.abs(dx * p.nx + dz * p.nz + p.shelf) < 1e-10)
+      assert.ok(Math.abs(pocketDepth(p, p.x + dx, p.z + dz)) < 1e-10)
+    }
+    for (const tangent of [-.018, 0, .018]) {
+      const x = p.x - p.shelf * p.nx - tangent * p.nz
+      const z = p.z - p.shelf * p.nz + tangent * p.nx
+      for (const step of [-.0001, 0, .0001]) {
+        const test = { x: x + step * p.nx, z: z + step * p.nz }
+        assert.ok(Math.abs(pocketDepth(p, test.x, test.z) - step) < 1e-10)
+        assert.equal(legalPoint(layout('empty'), 1, test), step <= 0)
+      }
+    }
+  }
+})
+
 test('the editor accepts real hangers but excludes the slate cut, curved jaws and back leather', () => {
   const balls = layout('empty')
   for (const sz of [-1, 1]) {
-    const edge = HALF_WIDTH - .016
+    const edge = HALF_WIDTH + .0005
     assert.ok(legalPoint(balls, 1, { x: 0, z: sz * (edge - .0001) }))
     assert.ok(!legalPoint(balls, 1, { x: 0, z: sz * (edge + .0001) }))
     assert.ok(!legalPoint(balls, 1, { x: .061, z: sz * (HALF_WIDTH - .005) }))
     assert.ok(!legalPoint(balls, 1, { x: 0, z: sz * (HALF_WIDTH + .112) }))
     for (const sx of [-1, 1]) {
-      assert.ok(legalPoint(balls, 1, { x: sx * (HALF_LENGTH - .022), z: sz * (HALF_WIDTH - .022) }))
-      assert.ok(!legalPoint(balls, 1, { x: sx * (HALF_LENGTH - .020), z: sz * (HALF_WIDTH - .020) }))
+      assert.ok(legalPoint(balls, 1, { x: sx * (HALF_LENGTH - .016), z: sz * (HALF_WIDTH - .016) }))
+      assert.ok(!legalPoint(balls, 1, { x: sx * (HALF_LENGTH - .0159), z: sz * (HALF_WIDTH - .0159) }))
+      // A real four-rail return comes to rest between these jaws.
+      assert.ok(legalPoint(balls, 1, { x: sx * 1.7911373, z: sz * .8672008 }))
       // This resting point from a rail shot is fractionally past the
       // straight cushion in X, but still clear of the rounded facing.
       const hanger = { x: sx * (HALF_LENGTH + .00016), z: sz * (HALF_WIDTH - .04866) }
@@ -134,7 +176,7 @@ test('the rack adds consecutive reds and moves a single colour without mutating 
 test('the default break is a playable outside red and stored positions survive playback', () => {
   const before = newFrame()
   const saved = JSON.stringify(before)
-  const shot: Shot = { direction: firstAim(before.balls, targets(before), true), power: .48, vertical: 0, side: 0, elevation: 0 }
+  const shot = openingShot('practice', before, null)
   shot.elevation = cueLift(before.balls, shot)
   const sim = simulate(before.balls, shot)
   assert.deepEqual(sim.firstHits, [15])
@@ -166,6 +208,19 @@ test('the free table returns an in-off white even if another ball occupies its u
   const next = freeResult(sim)
   assert.ok(next[0].active && next[1].active && legalPoint(next, 0, next[0]))
   assert.notEqual(next, sim.balls)
+})
+
+test('tip height changes the natural bridge and Alt wheel adds lift above it', () => {
+  const { balls, opening } = LayoutEditor.preset('pace')
+  assert.ok(opening)
+  for (const [vertical, expected] of [[-1, .0588335], [-.5, .0469352], [0, .03502355], [.5, .023102], [1, .0111738]]) {
+    const shot: Shot = { ...opening, vertical }
+    const low = cueLift(balls, shot)
+    assert.ok(Math.abs(low - expected) < 1e-7)
+    assert.ok(Math.abs(cueLift(balls, shot, .024) - low - .024) < 1e-10)
+    assert.ok(Math.abs(cueLift(balls, shot, 2) - low - Math.PI / 4) < 1e-10)
+    assert.equal(cueLift(balls, shot, -1), low)
+  }
 })
 
 test('a ball behind the tip raises the cue, and spin guides use the launch direction', () => {

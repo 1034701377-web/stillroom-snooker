@@ -7,7 +7,7 @@ import type { Point, Simulation } from '../game/types.ts'
 import { simulate, type CueContact } from '../physics/index.ts'
 import { handSpots, snooker } from '../rules/geometry.ts'
 import { COLOURS, inspect, RED, remainingPoints, respond, settle, targets } from '../rules/index.ts'
-import { clamp, distance, lanes, layout, railGap, rotate, worth } from './geometry.ts'
+import { clamp, diameter, distance, lanes, layout, railGap, rotate, worth } from './geometry.ts'
 import { deliver, executeCandidate, execution, newProfile } from './profile.ts'
 import type { Execution } from './profile.ts'
 import { FOUL } from '../rules/stroke.ts'
@@ -122,8 +122,10 @@ function evaluate(frame: Frame, plan: Plan, after: Frame, sim: Simulation, skill
     // search. Without a colour for cover, combinations and containing
     // replies are available even when there is no clear pocket line.
     const close = covered || next.hidden ? 0 : clamp((.82 - nearest) / .7)
+    // A genuine snooker is valuable even when no direct pot was available
+    // anyway: the opponent must first find a legal route to a red.
     const contain = reds
-      ? .31 * rail + .42 * separation + .11 * baulk + safe * (1.16 * deep * separation + (covered ? .36 : 0)) - .68 * close
+      ? .31 * rail + .42 * separation + .11 * baulk + safe * (1.16 * deep * separation + (covered ? 1 : 0)) - .68 * close
       : .6 * rail + .55 * clamp(nearest / 2) + .25 * baulk
     const opening = plan.kind === 'break' ? 4 * (baulk - .6) : 0
     const leak = potential * (margin > 0 ? 1.2 : 1)
@@ -137,6 +139,13 @@ function aggregate(trial: Trial, risk: number) {
   const values = trial.samples
   const mean = values.reduce((a, b) => a + b) / values.length
   trial.candidate.value = mean - risk * (mean - Math.min(...values))
+  // Break close calls between long escapes in favour of fuller contact.
+  // Do not change the player's delivery error or retry a missed stroke.
+  if (trial.line && trial.line.rails >= 2 && trial.candidate.kind === 'escape') {
+    const { travelled, correction } = trial.line
+    const edge = clamp(Math.abs(correction) * travelled / diameter)
+    trial.candidate.value -= .2 * edge * edge
+  }
   trial.candidate.trials = values.length
 }
 

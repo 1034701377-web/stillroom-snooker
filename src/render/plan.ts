@@ -1,4 +1,4 @@
-import { BAULK, D_RADIUS, HALF_LENGTH as X, HALF_WIDTH as Z, POCKETS, RADIUS as R, SPOTS, TIP_OFFSET } from '../game/table.ts'
+import { BAULK, D_RADIUS, HALF_LENGTH as X, HALF_WIDTH as Z, POCKETS, pocketArc, RADIUS as R, SPOTS, TIP_OFFSET } from '../game/table.ts'
 import type { Point } from '../game/types.ts'
 import { clamp, sightline } from '../game/aim.ts'
 import type { Picture, View } from './view.ts'
@@ -26,7 +26,7 @@ export function createPlan(canvas: HTMLCanvasElement): View {
     ctx.lineTo(b.x, b.z)
     ctx.stroke()
   }
-  function draw({ pose, balls, shot, guides, movingCue, selected, pullback }: Picture) {
+  function draw({ pose, balls, shot, guides, placement, selected, pullback }: Picture) {
     const tall = h > w * 1.07, home = pose.mode === 'home'
     const bottom = h < 540 ? 62 : tall ? 130 : 90
     const top = h < 540 ? 50 : 74
@@ -76,8 +76,17 @@ export function createPlan(canvas: HTMLCanvasElement): View {
     ctx.stroke()
     for (const p of Object.values(SPOTS)) circle(p, .005, '#ebf0d780')
     for (const p of POCKETS) {
-      circle(p, p.r + .018, '#be905d')
-      circle(p, p.r, '#0a0909')
+      const { start, end } = pocketArc(p)
+      ctx.beginPath()
+      ctx.arc(p.x, p.z, p.r + .009, start, end)
+      ctx.lineWidth = .018
+      ctx.strokeStyle = '#76573b'
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(p.x, p.z, p.r, start, end)
+      ctx.closePath()
+      ctx.fillStyle = '#0a0909'
+      ctx.fill()
     }
     if (shot && guides) {
       const { path, end, object, opacity, after } = sightline(balls, shot)
@@ -123,8 +132,12 @@ export function createPlan(canvas: HTMLCanvasElement): View {
       const p = { x: cue.x - (R + pullback) * d.x - d.z * side, z: cue.z - (R + pullback) * d.z + d.x * side }
       line(p, { x: p.x - 1.45 * d.x, z: p.z - 1.45 * d.z }, '#dbb77d', .018)
     }
+    if (placement) {
+      ctx.lineWidth = Math.max(.004, 1.5 / scale)
+      circle(placement, R, 'transparent', '#fffef7')
+    }
     for (const b of balls) {
-      if (!b.active || b.y < 0) continue
+      if (!b.active || b.y < 0 || (placement && b.i === 0)) continue
       const r = b.r
       const gradient = ctx.createRadialGradient(b.x - r * .22, b.z - r * .36, 0, b.x, b.z, r)
       gradient.addColorStop(0, '#ffffff')
@@ -138,7 +151,7 @@ export function createPlan(canvas: HTMLCanvasElement): View {
       ctx.shadowBlur = ctx.shadowOffsetY = 0
       ctx.shadowColor = 'transparent'
       ctx.lineWidth = .004
-      if (selected === b.i || (movingCue && b.i === 0)) circle(b, r * 1.55, 'transparent', '#ffdf9b')
+      if (selected === b.i) circle(b, r * 1.55, 'transparent', '#ffdf9b')
     }
     ctx.restore()
   }

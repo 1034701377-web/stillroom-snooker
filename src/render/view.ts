@@ -7,11 +7,13 @@ export interface Pose {
   /** A stationary reference used while the balls are moving. */
   cue: Ball
   direction: Point
+  /** A chosen viewing position can outlive the stroke, independent of aim. */
+  station?: { cue: Ball, direction: Point }
   azimuth: number
   tilt: number
   zoom: number
-  /** A keyboard turn already has a velocity curve. */
-  turn?: 'fine' | 'sweep'
+  /** Keyboard travel includes its own easing. The final step has no successor. */
+  turn?: 'fine' | 'sweep' | 'final'
   elevation?: number
   follow?: Point
   peek?: number
@@ -36,7 +38,7 @@ export interface Picture {
   rotations?: Float32Array
   cueDots?: boolean
   showPower3D?: boolean
-  /** Cloth hover target ring when standing or placing the cue ball. */
+  /** Editing cursor, separate from the cue-in-hand marker. */
   hoverPoint?: Point | null
   hoverLegal?: boolean
   pullback: number
@@ -44,7 +46,8 @@ export interface Picture {
   carry?: number
   rolling?: boolean
   guides: boolean
-  movingCue: boolean
+  /** A legal point on the cloth. Until confirmed, the white is off the bed. */
+  placement?: Point
   selected: number | null
 }
 export interface View {

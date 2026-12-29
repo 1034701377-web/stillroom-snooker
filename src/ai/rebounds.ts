@@ -1,7 +1,9 @@
 import { cueLift } from '../game/aim.ts'
 import { HALF_LENGTH as A, HALF_WIDTH as B, RADIUS as R } from '../game/table.ts'
 import type { Ball, Point, Shot } from '../game/types.ts'
-import { bounce, cushion, dampSide, kick, strike, type Body } from '../physics/contact.ts'
+import { cushion } from '../physics/contact.ts'
+import { strike } from '../physics/delivery.ts'
+import { bounce, dampSide, kick, type Body } from '../physics/motion.ts'
 import { bodies, dt } from '../physics/flight.ts'
 import { nextHit } from '../physics/sweep.ts'
 
@@ -29,7 +31,7 @@ function project(objects: Body[], moving: Body[], allowed: Set<number>, shot: Sh
     previous = step
     let left = step
     while (left > 1e-10) {
-      const { first, second, t, nx, nz, gap } = nextHit(objects, moving, left, clearance)
+      const { first, second, t, nx, nz, pocket, gap } = nextHit(objects, moving, left, clearance)
       clearance = gap
       const v = Math.sqrt(b.vx * b.vx + b.vz * b.vz)
       if (v < .03) return
@@ -47,7 +49,7 @@ function project(objects: Body[], moving: Body[], allowed: Set<number>, shot: Sh
       }
       if (++rails > 4) return
       key += nx > .99 ? 'L' : nx < -.99 ? 'R' : nz > .99 ? 'N' : nz < -.99 ? 'S' : 'J'
-      cushion(b, nx, nz)
+      cushion(b, nx, nz, pocket)
     }
     if (b.y < R) {
       b.y = R

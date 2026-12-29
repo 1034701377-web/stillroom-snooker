@@ -2,12 +2,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, RADIUS as R, rack } from '../src/game/table.ts'
 import type { Ball, Shot } from '../src/game/types.ts'
-import { cushion, type Body } from '../src/physics/contact.ts'
+import { ballTransfer, collide, cushion } from '../src/physics/contact.ts'
+import { strike } from '../src/physics/delivery.ts'
+import type { Body } from '../src/physics/motion.ts'
 import { bed } from '../src/physics/bed.ts'
 import { Replay } from '../src/game/replay.ts'
 import { newFrame } from '../src/rules/index.ts'
-import { cushionPaths, railDistance } from '../src/physics/geometry.ts'
-import { cueSpeed, initialDirection, powerForSpeed, rollingDistance, simulate, speedForDistance, SLIDE_DECEL } from '../src/physics/index.ts'
+import { canRest, cushionPaths, flats, railDistance } from '../src/physics/geometry.ts'
+import { cueSpeed, initialDirection, powerForSpeed, rollingDistance, simulate, speedForDistance, SLIDE_DECEL, type CueContact } from '../src/physics/index.ts'
 
 function ball(i: number, x = 0, z = 0): Ball {
   return { i, n: i ? 1 : 0, r: R, x, y: R, z, active: true }
@@ -36,6 +38,33 @@ test('cue and natural-roll inverse functions agree over pocket and break speeds'
   assert.equal(powerForSpeed(-1), 0)
 })
 
+test('the wheel endpoints and the default stroke reproduce the measured centre-ball travel', () => {
+  // Distances in metres. Sample at a fixed time before the cushion rather
+  // than a frame index, which varies with speed and the replay sample rate.
+  const elevation = Math.asin(.0350163914)
+  for (const [power, early, stop] of [
+    [0, .01857, .04713], [.02, .02892, .10001], [.08, .06521, .39077],
+    [.14, .11035, .89563], [.2, .16539, 1.62689], [.26, .23171, 2.59190],
+    [.44, .50282], [.5, .61174], [.56, .72928], [1, 1.85418]
+  ]) {
+    const start = ball(0, -1.04, -.145)
+    const sim = simulate([start], stroke(power, 1, 0, { elevation }))
+    const travel = (t: number) => {
+      const i = sim.frames.findIndex(f => f.t >= t)
+      assert.ok(i > 0)
+      const a = sim.frames[i - 1], b = sim.frames[i]
+      return a.xyz[0] + (b.xyz[0] - a.xyz[0]) * (t - a.t) / (b.t - a.t) - start.x
+    }
+    assert.ok(Math.abs(travel(.2004) - early) < .0015, `initial travel at ${power}`)
+    if (stop !== undefined) {
+      assert.equal(sim.events.length, 0)
+      assert.ok(Math.abs(sim.balls[0].x - start.x - stop) < .004, `stop at ${power}`)
+    }
+    if (power === .5) assert.ok(Math.abs(travel(1.002) - 2.39688) < .005)
+    assert.ok(sim.frames.every(f => Math.abs(f.xyz[1] - R) < 1e-6), 'no artificial hop at a flat bridge')
+  }
+})
+
 test('level centre strikes slide, then roll to a stop without drift or reversal', () => {
   for (const power of [.02, .05, .1, .2]) {
     const s = simulate([ball(0)], stroke(power))
@@ -47,6 +76,22 @@ test('level centre strikes slide, then roll to a stop without drift or reversal'
     assert.equal(s.balls[0].y, R)
     assert.equal(s.events.length, 0)
     assert.ok(s.frames.every(({ xyz }, i) => !i || xyz[0] >= s.frames[i - 1].xyz[0]))
+  }
+})
+
+test('soft straight reds and the following white both stop at pocket weight', () => {
+  // Centre spacing, stroke, red travel and white run-on after contact (m).
+  // Vary the approach independently of power, keeping both balls off the rails.
+  for (const [spacing, power, red, white] of [
+    [.18, .08, .146, .024], [.18, .14, .436, .076], [.18, .2, .871, .162],
+    [.52, .14, .238, .040], [.52, .2, .667, .121], [1.06, .2, .349, .060]
+  ]) {
+    const target = -1.04 + spacing
+    const s = simulate([ball(0, -1.04, -.145), ball(1, target, -.145)],
+      stroke(power, 1, 0, { elevation: .035 }))
+    assert.deepEqual(s.events.map(e => e.kind), ['ball'])
+    assert.ok(Math.abs(s.balls[1].x - target - red) < .007, `red at ${spacing} / ${power}`)
+    assert.ok(Math.abs(s.balls[0].x - target + 2 * R - white) < .004, `white at ${spacing} / ${power}`)
   }
 })
 
@@ -105,6 +150,52 @@ test('the rail ray reaches the pocket leather through a real gap', () => {
   assert.ok(Math.abs(railDistance(ball(0), { x: 1, z: 0 }, 0) - A) < 1e-9)
 })
 
+test('both shoulders of each middle pocket turn smoothly and agree with ball placement', () => {
+  for (const side of [-1, 1]) for (const sign of [-1, 1]) {
+    const hit = (u: number) => railDistance({ x: side * u, z: 0 }, { x: 0, z: sign }, R)
+    // Square approaches, in metres, across the jaw, shoulder and nose.
+    for (const [u, expected] of [[.056, .888014], [.072, .876873], [.082, .874495], [.088, .873077]]) {
+      const d = hit(u)
+      assert.ok(Math.abs(d - expected) < .0014)
+      assert.ok(canRest({ x: side * u, z: sign * d }, R))
+      assert.ok(!canRest({ x: side * u, z: sign * (d + .00001) }, R))
+    }
+    const step = .00001
+    for (const join of [.086843, .108419]) {
+      const left = (hit(join) - hit(join - step)) / step
+      const right = (hit(join + step) - hit(join)) / step
+      assert.ok(Math.abs(left - right) < .0002)
+    }
+  }
+})
+
+test('crossing a straight-to-jaw tangent does not switch rubber response in one step', () => {
+  const rails = flats.filter(f => f.pocket === undefined)
+  assert.equal(rails.length, 6)
+  for (const { x, z, nx, nz, length } of rails) {
+    for (const end of [-1, 1]) for (const [power, degrees] of [[.245, 45], [.44, 60], [.82, 45]]) {
+      const angle = degrees * Math.PI / 180
+      const along = end * Math.sin(angle), normal = -Math.cos(angle)
+      const dx = nz * along + nx * normal, dz = -nx * along + nz * normal
+      // Start 25 cm from impact. Move only the contact point along
+      // the tangent, crossing from a rail event to a numbered jaw.
+      const [rail, jaw] = [-1e-8, 1e-8].map(offset => {
+        const s = (end > 0 ? length : 0) + end * offset
+        const w = ball(0, x + nz * s + nx * R - .25 * dx, z - nx * s + nz * R - .25 * dz)
+        assert.ok(canRest(w, R))
+        return simulate([w], stroke(power, dx, dz, { elevation: .0350236 }), { record: false })
+      })
+      assert.equal(rail.events[0].kind, 'cushion')
+      assert.equal(jaw.events[0].kind, 'cushion')
+      assert.equal(rail.events[0].pocket, undefined)
+      assert.notEqual(jaw.events[0].pocket, undefined)
+      const a = rail.balls[0], b = jaw.balls[0]
+      assert.equal(a.active, b.active)
+      if (a.active) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) < .00002)
+    }
+  }
+})
+
 test('thirty-degree cut pots enter all six pockets, drop below the cloth, then disappear', () => {
   for (const [index, p] of POCKETS.entries()) {
     const dx = Math.sign(p.x) * Math.SQRT1_2
@@ -134,17 +225,29 @@ test('the back leather on a clean fast pot is separate from the rubber jaws', ()
   }
 })
 
-test('small weight changes at the side-pocket lip separate a hanger from a drop', () => {
-  const start = [ball(0, 0, .7)]
-  const short = simulate(start, stroke(powerForSpeed(.288), 0, 1))
-  const over = simulate(start, stroke(powerForSpeed(.29), 0, 1))
-  assert.ok(short.balls[0].active && short.balls[0].z > .87)
-  assert.deepEqual(over.potted, [0])
-  assert.ok(over.duration > short.duration)
-  const rattle = simulate([ball(0, .056, .55)], stroke(powerForSpeed(.9), 0, 1))
+test('a millimetre separates a hanger from a drop across the front of each pocket', () => {
+  // Two measured unobstructed stopping distances and independent shelf
+  // depths. The same stroke works on either side of the centre line.
+  for (const p of POCKETS) for (const offset of [-.018, 0, .018]) {
+    const lip = p.x ? -.02255 : .0005
+    const x = Math.sign(p.x) * A + p.nx * lip - p.nz * offset
+    const z = Math.sign(p.z) * B + p.nz * lip + p.nx * offset
+    for (const [power, range] of [[.02, .1000084], [.08, .3907698]]) {
+      const shot = stroke(power, p.nx, p.nz, { elevation: .03502355 })
+      const play = (distance: number) => simulate([ball(0, x - p.nx * distance, z - p.nz * distance)], shot)
+      const short = play(range + .0005), over = play(range - .0005)
+      assert.ok(short.balls[0].active && Math.hypot(short.balls[0].x - x, short.balls[0].z - z) < .001)
+      assert.deepEqual(over.potted, [0])
+      assert.ok(over.duration > short.duration && over.duration < 8)
+    }
+  }
+})
+
+test('a further millimetre sideways can turn a rattle into a rejection', () => {
+  const rattle = simulate([ball(0, .053, B - .339)], stroke(powerForSpeed(.9), 0, 1))
   assert.deepEqual(rattle.events.map(e => e.kind), ['cushion', 'cushion', 'pot'])
   assert.ok(rattle.events.every(e => e.pocket === 4))
-  const wide = simulate([ball(0, .057, .55)], stroke(powerForSpeed(.9), 0, 1))
+  const wide = simulate([ball(0, .054, B - .339)], stroke(powerForSpeed(.9), 0, 1))
   assert.equal(wide.events[0].kind, 'cushion')
   assert.ok(wide.balls[0].active && wide.balls[0].z < B - R)
 })
@@ -153,7 +256,7 @@ test('pocket weight, running along a cushion and hitting the far jaw give differ
   // The first two lines rattle in at pocket weight, and stay up if forced.
   // The last line runs down the rail into the far jaw of the corner.
   for (const [corner, degrees, offset, firmPot] of [
-    [false, 0, .048, false], [true, 73, -.020, false], [true, 73, .056, true]
+    [false, 0, .047, false], [true, 73, -.020, false], [true, 73, .056, true]
   ] as const) for (const sign of [-1, 1]) for (const power of [.34, .5]) {
     const angle = degrees * Math.PI / 180
     const dx = Math.sin(angle), dz = Math.cos(angle)
@@ -273,6 +376,25 @@ function body(): Body {
     pocket: -1, awake: true, restedAt: 0 }
 }
 
+test('ball contacts conserve planar momentum and never add kinetic energy', () => {
+  const energy = (b: Body) => b.vx ** 2 + b.vy ** 2 + b.vz ** 2 + .4 * (b.sx ** 2 + b.sy ** 2 + b.sz ** 2)
+  let last = 1
+  for (const speed of [.02, .15, .5, 1, 2, 4, 8, 10]) {
+    const transfer = ballTransfer(speed)
+    assert.ok(transfer < last && transfer >= .986)
+    last = transfer
+    for (const vz of [-1, 0, 1]) for (const sy of [-2, 0, 2]) for (const sz of [-speed, 0, speed]) {
+      const a = { ...body(), vx: speed, vz, sy, sz }
+      const b = { ...body(), i: 1, n: 1, x: 2 * R }
+      const before = energy(a) + energy(b)
+      collide(a, b)
+      assert.ok(Math.abs(b.vx - speed * transfer) < 1e-10)
+      assert.ok(Math.abs(a.vx + b.vx - speed) + Math.abs(a.vz + b.vz - vz) < 1e-10)
+      assert.ok(energy(a) + energy(b) <= before + 1e-12)
+    }
+  }
+})
+
 test('normal restitution softens with impact and a spinning contact widens or checks the rebound', () => {
   const ratios = [.1, 1, 3, 8].map(speed => {
     const b = { ...body(), vx: speed }
@@ -306,6 +428,79 @@ test('the rail cannot add energy to rolling, sliding or airborne balls', () => {
         if (!vy) assert.equal(b.vy, 0)
       }
     }
+  }
+})
+
+test('a level shot starts on the cloth even when reusing a body from an airborne trial', () => {
+  const b = body()
+  strike(b, stroke(.67, 1, 0, { elevation: .45 }))
+  assert.ok(b.vy > 0)
+  strike(b, stroke(.4))
+  assert.equal(b.vy, 0)
+})
+
+test('a square approach meets the nose at the measured ball-centre limits on all four sides', () => {
+  for (const sign of [-1, 1]) {
+    for (const [x, z, limit] of [[sign, 0, 1.77075], [0, sign, .87035]]) {
+      const cue = ball(0, -1.04, -.145)
+      const ray = railDistance(cue, { x, z }, R)
+      assert.ok(Math.abs(ray + cue.x * x + cue.z * z - limit) < 1e-6)
+      for (const power of [.4, .7, 1]) {
+        const contacts: CueContact[] = []
+        simulate([cue], stroke(power, x, z, { elevation: .03502355 }), { record: false, contacts })
+        const first = contacts[0]
+        assert.equal(first.kind, 'cushion')
+        assert.ok(Math.abs(first.x * x + first.z * z - limit) < 1e-6)
+      }
+    }
+  }
+})
+
+test('a near-normal bank preserves length and lateral travel on both sides through successive rails', () => {
+  // Same bridge and bearing, measured at fixed instants. Do not use a
+  // pocket verdict alone: different speeds can fall into the same pocket.
+  for (const sign of [-1, 1]) {
+    for (const [power, t, along, lateral, count] of [
+      [.5, 2.505, .4200, .4599, 1], [.62, 2.505, -.9740, .5806, 1],
+      [.8, 2.004, -.5023, .6728, 2], [.92, 1.503, .4688, .6742, 2], [1, 2.004, -.0432, .8177, 3]
+    ]) {
+      const start = ball(0, -1.04, sign * .145)
+      const shot = stroke(power, .99709517, sign * .0676392, { elevation: .03502355 })
+      const sim = simulate([start], shot)
+      const i = sim.frames.findIndex(f => f.t >= t)
+      assert.ok(i > 0)
+      const a = sim.frames[i - 1], b = sim.frames[i]
+      const value = (axis: number) => a.xyz[axis] + (b.xyz[axis] - a.xyz[axis]) * (t - a.t) / (b.t - a.t)
+      assert.equal(sim.events.filter(e => e.kind === 'cushion' && e.t < t).length, count)
+      assert.ok(Math.abs(value(0) - along) < (count === 1 ? .009 : .024), `length at ${power} and ${t}s`)
+      assert.ok(Math.abs(value(2) - sign * lateral) < .012, `lateral at ${power} and ${t}s`)
+    }
+  }
+})
+
+test('two-rail returns preserve running angle and pace on long and short cushions', () => {
+  // Aim at the same first contact from several angles. Check independently
+  // measured second contacts and stops, including mirrored approaches.
+  for (const sign of [-1, 1]) for (const [short, degrees, power, x2, z2, stopX, stopZ] of [
+    [false, 18, .36, .12242, B - R, .18939, .76313],
+    [false, 34, .46, .50026, B - R, 1.52347, -.18344],
+    [false, 55, .36, A - R, .10660, 1.58173, .21821],
+    [true, 34, .36, .68049, B - R, .22051, .58917],
+    [true, 34, .46, .26042, B - R, -1.69594, .01368],
+    [true, 55, .36, 1.32492, B - R, .79095, .04347]
+  ] as const) {
+    const a = degrees * Math.PI / 180
+    const dx = short ? Math.cos(a) : Math.sin(a)
+    const dz = short ? Math.sin(a) : -Math.cos(a)
+    const x = short ? A - R - dx * .512 : -.64 - dx * .405
+    const z = short ? -.15 - dz * .512 : R - B - dz * .405
+    const contacts: CueContact[] = []
+    const s = simulate([ball(0, x, z * sign)], stroke(power, dx, dz * sign, { elevation: .03502355 }),
+      { record: false, contacts })
+    assert.ok(s.balls[0].active)
+    assert.equal(contacts.length, 2)
+    assert.ok(Math.hypot(contacts[1].x - x2, contacts[1].z - z2 * sign) < .031)
+    assert.ok(Math.hypot(s.balls[0].x - stopX, s.balls[0].z - stopZ * sign) < .08)
   }
 })
 

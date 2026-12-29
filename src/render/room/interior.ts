@@ -231,7 +231,9 @@ export function interior(plan: Wall) {
         if (painted.z < -1.5) rgb *= vec3(1.03, 1.012, .994);
         rgb *= 1. - .39 * smoothstep(2.25, 3.5, point.y)
                  - .20 * smoothstep(.28, .50, abs(painted.x - .5));
-        rgb += grain * .012;
+        // Keep the sconce openings luminous as the room falls away.
+        rgb *= mix(.816, 1., smoothstep(.48, .95, max(max(rgb.r,rgb.g),rgb.b)));
+        rgb += grain * .009;
         // Above the ceiling line the cornice recedes into the scene background.
         float above = smoothstep(3.48, 4.17, view.y + point.y);
         float start = mix(.77, 2.68, smoothstep(.05, 1.68, view.z + point.z));

@@ -1,7 +1,8 @@
 import type { Frame, Seat } from '../game/frame.ts'
 import { finishFrame, newMatch, type Match } from '../game/match.ts'
 import type { Shot } from '../game/types.ts'
-import { AIM_INTERVAL_MS, type NextFrame, MAX_MESSAGE, ROOM_ID, TOKEN, type Action, type Change, type Hello, type ServerMessage } from './protocol.ts'
+import { AIM_INTERVAL_MS, aimPreview, MAX_MESSAGE, ROOM_ID, TOKEN, type Action, type AimPreview,
+  type Change, type Hello, type NextFrame, type ServerMessage } from './protocol.ts'
 
 type Status = 'connecting' | 'waiting' | 'ready' | 'reconnecting' | 'closed'
 export type RoomEvent = Change
@@ -40,7 +41,7 @@ export class RoomClient {
   private series?: Match
   private lastAim = -Infinity
   /** Previews never advance the game, interrupt a replay or enter session storage. */
-  onAim?: (aim: Shot | null) => void
+  onAim?: (aim: AimPreview | null) => void
   private ws?: WebSocket
   private status: Status = 'closed'
   private seq = 0
@@ -89,12 +90,12 @@ export class RoomClient {
     return true
   }
 
-  sendAim(shot: Shot): boolean {
+  sendAim(aim: AimPreview): boolean {
     const now = performance.now()
     if (!this.peerOnline || this.ws?.readyState !== WebSocket.OPEN || this.turn !== this.seat ||
         now - this.lastAim < AIM_INTERVAL_MS || this.ws.bufferedAmount > MAX_MESSAGE) return false
     this.lastAim = now
-    this.ws.send(JSON.stringify({ ...shot, type: 'aim', seq: this.seq }))
+    this.ws.send(JSON.stringify({ ...aimPreview(aim), type: 'aim', seq: this.seq }))
     return true
   }
 
@@ -204,9 +205,8 @@ export class RoomClient {
   private receive(message: ServerMessage) {
     const s = this.session!
     if (message.type === 'aim') {
-      if (message.seq === this.seq && this.turn !== s.seat && this.turn !== null) {
-        const { direction, side, vertical, power, elevation } = message
-        this.onAim?.({ direction, side, vertical, power, elevation })
+      if (this.peerOnline && message.seq === this.seq && this.turn !== s.seat && this.turn !== null) {
+        this.onAim?.(aimPreview(message))
       }
       return
     }

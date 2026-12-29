@@ -5,8 +5,8 @@ import { ballMaterial } from './equipment/phenolic.ts'
 import { ballShadows } from './equipment/shadows.ts'
 
 const pigments = [
-  [.837, .797, .688], [.267, .0018, .004], [.642, .313, .0034], [.002, .092, .026],
-  [.169, .047, .014], [.008, .074, .299], [.585, .111, .165], [.00145, .0015, .0019]
+  [.94, .824, .602], [.317, .0042, .008], [.632, .326, .0048], [.013, .111, .051],
+  [.203, .075, .026], [.03, .166, .834], [.816, .209, .275], [.00145, .0015, .0019]
 ].map(([r, g, b]) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace))
 const capacity = 22
 
@@ -28,11 +28,12 @@ export function createEquipment(multisample: boolean) {
   const matrix = new THREE.Matrix4()
   const orientation = new THREE.Quaternion()
   const position = new THREE.Vector3(), scale = new THREE.Vector3()
-  function updateBalls({ balls, rotations, cueDots }: Picture) {
-    dots.value = !!cueDots && balls[0].active
+  function updateBalls({ balls, rotations, cueDots, placement }: Picture) {
+    dots.value = !!cueDots && balls[0].active && !placement
     let i = 0
     for (const { i: id, active, x, y, z, r, n } of balls) {
-      if (!active) continue
+      // Removing it here also removes its shadow and all reflected copies.
+      if (!active || (placement && id === 0)) continue
       centres[i].set(x, y, z, r)
       colours[i] = pigments[n]
       if (rotations && rotations.length >= 4 * (id + 1)) orientation.fromArray(rotations, id * 4).normalize()

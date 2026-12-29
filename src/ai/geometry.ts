@@ -4,6 +4,7 @@
 import { HALF_LENGTH, HALF_WIDTH, POCKETS, RADIUS } from '../game/table.ts'
 import type { Frame } from '../game/frame.ts'
 import type { Ball, Point } from '../game/types.ts'
+import { BALL_FRICTION } from '../physics/contact.ts'
 import { knuckles } from '../physics/geometry.ts'
 import { targets } from '../rules/index.ts'
 
@@ -92,7 +93,7 @@ export interface Lane {
 export function contactLine(balls: Ball[], cue: Point, target: Ball, normal: Point) {
   const first = unit(cue, offset(target, normal, -diameter))
   if (dot(first, normal) < .16) return null
-  const compensated = rotate(normal, -.035 * cross(normal, first))
+  const compensated = rotate(normal, -BALL_FRICTION * cross(normal, first))
   const contact = offset(target, compensated, -diameter)
   if (railGap(contact) < -.001 || !clear(balls, cue, contact, target.i)) return null
   const direction = unit(cue, contact)

@@ -1,6 +1,6 @@
 import { CanvasTexture, MeshBasicMaterial } from 'three'
 import type { Group } from 'three'
-import { HALF_LENGTH as A, HALF_WIDTH as B } from '../../game/table.ts'
+import { HALF_LENGTH as A, HALF_WIDTH as B, POCKETS } from '../../game/table.ts'
 import { radial, Surface } from './stock.ts'
 import type { Profile, Stock } from './stock.ts'
 
@@ -51,12 +51,21 @@ function contactMap() {
   return new CanvasTexture(canvas)
 }
 
-export function frame(group: Group, stock: Stock) {
-  const contact = new Surface()
-  framePart(stock.walnut, 0, 0, A + .072, B + .072, .083, apron)
-  stock.walnut.grid(1, 1, (i, j) => [
+export function frameApron(wood: Surface) {
+  // Keep the frame behind the wells. Centre the corner mouldings on
+  // the pockets so their inner faces cannot cut through the net.
+  const overhang = Math.max(...POCKETS.map(p => Math.abs(p.z) - B + p.r))
+  const corner = POCKETS[0]
+  const bevel = A + overhang - Math.abs(corner.x)
+  framePart(wood, 0, 0, A + overhang, B + overhang, bevel, apron)
+  wood.grid(1, 1, (i, j) => [
     (2 * i - 1) * (A + .048), -.225, (2 * j - 1) * (B + .048), i, j, .32
   ])
+}
+
+export function frame(group: Group, stock: Stock) {
+  const contact = new Surface()
+  frameApron(stock.walnut)
   const aboveLegs = { walnut: stock.walnut.indexCount, brass: stock.brass.indexCount }
   for (const x of [-1.59, -.53, .53, 1.59]) {
     for (const z of [-.698, .698]) {
