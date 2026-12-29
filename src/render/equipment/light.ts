@@ -15,4 +15,8 @@ export const sampleLamp = /* glsl */ `
     }
     weights *= vec3(.75, 1.08, .75);
   }
+  void clothWeights(mat3 rays, inout vec3 weights) {
+    weights *= vec3(rays[0].y, rays[1].y, rays[2].y);
+    weights /= max(dot(weights, vec3(1.)), .0001);
+  }
 `

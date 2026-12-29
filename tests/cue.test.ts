@@ -51,3 +51,32 @@ test('delivery never reverses and recovery stays within the length of each backs
     assert.ok(recovered >= readyGap(power) && recovered <= drawGap(power))
   }
 })
+
+test('the shadow samples the tapered shaft in world space through elevation, draw and recovery', () => {
+  const { cue, shadow, updateCue } = createCue()
+  const [white] = rack()
+  const pos = shadow.geometry.getAttribute('position')
+  const radius = shadow.geometry.getAttribute('radius')
+  assert.equal(radius.count, pos.count)
+  const heights = shadow.material.uniforms.heights.value as Vector2
+  for (const direction of [{ x: 1, z: 0 }, { x: -.8, z: .6 }]) {
+    for (const elevation of [normalLift, .19, .71]) for (const carry of [0, .4]) {
+      updateCue(white, { ...shot, direction, elevation, side: -.4 }, drawGap(.74), true, undefined, carry)
+      cue.updateMatrixWorld()
+      shadow.updateMatrixWorld()
+      for (let i = 0; i < pos.count; i += 2) {
+        const t = pos.getZ(i)
+        const shaft = new Vector3(0, t * 1.455, 0).applyMatrix4(cue.matrixWorld)
+        const axis = new Vector3(0, 0, t).applyMatrix4(shadow.matrixWorld)
+        axis.y = heights.x + t * (heights.y - heights.x)
+        assert.ok(axis.distanceTo(shaft) < 1e-10)
+        assert.equal(radius.getX(i), radius.getX(i + 1))
+        if (i) assert.ok(radius.getX(i) >= radius.getX(i - 2))
+        if (t === 0) assert.ok(Math.abs(radius.getX(i) - .0047) < 1e-8)
+        if (t === 1) assert.ok(Math.abs(radius.getX(i) - .0145) < 1e-8)
+      }
+    }
+  }
+  updateCue(white, null, 0)
+  assert.equal(shadow.visible, false)
+})

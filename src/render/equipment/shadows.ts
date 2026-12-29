@@ -31,8 +31,7 @@ export function ballShadows(spheres: THREE.InstancedMesh) {
         local = position.xz * min(1., .68 + .16 * max(0., height - 1.));
         cloth = centre.xz + local * r;
         sampleLamp(vec3(0., ${diffuserY}, 0.) - centre.xyz, directions, weights);
-        weights *= vec3(directions[0].y, directions[1].y, directions[2].y);
-        weights /= max(dot(weights, vec3(1.)), .0001);
+        clothWeights(directions, weights);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(cloth.x, 0.00028, cloth.y, 1.0);
       }
     `,
@@ -69,37 +68,70 @@ export function ballShadows(spheres: THREE.InstancedMesh) {
   return mesh
 }
 
-export function cueShadow(heights: THREE.Vector2) {
+export function cueShadow(heights: THREE.Vector2, length: number, taper: [number, number][]) {
   const material = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, uniforms: { heights: { value: heights } },
     vertexShader: /* glsl */ `
+      attribute float radius;
+      uniform vec2 heights;
       varying vec2 cloth;
       varying vec2 local;
+      ${sampleLamp}
       void main() {
-        local = position.xz;
-        vec4 world = modelMatrix * vec4(position, 1.0);
-        cloth = world.xz;
+        float t = position.z;
+        vec4 world = modelMatrix * vec4(0., 0., t, 1.);
+        float h = clamp(mix(heights.x, heights.y, t), 0., .35);
+        float gap = ${diffuserY} - h;
+        mat3 rays;
+        vec3 weights;
+        sampleLamp(vec3(-world.x, gap, -world.z), rays, weights);
+        clothWeights(rays, weights);
+        // Project the shaft from the luminous centre seen at this point.
+        // The three panels are neighbours in a single continuous diffuser.
+        mat3 slope = mat3(rays[0] / rays[0].y, rays[1] / rays[1].y, rays[2] / rays[2].y);
+        vec2 mean = (slope * weights).xz;
+        vec2 axis = modelMatrix[2].xz - (heights.y - heights.x) * mean;
+        vec2 side = vec2(axis.y, -axis.x) * inversesqrt(max(1.e-8, dot(axis, axis)));
+        // Only the spread perpendicular to the projected shaft softens
+        // its edge. Include the width of the glass within each panel.
+        float centre = dot(mean, side);
+        vec3 spread = vec3(side.x, 0., side.y) * slope - centre;
+        float variance = dot(weights, spread * spread) + .04 / (gap * gap);
+        float projected = radius * sqrt(1. + centre * centre) * ${diffuserY} / gap;
+        float blur = sqrt(1.25 * projected * projected + 2. * h * h * variance);
+        float shade = .76 * projected / blur;
+        shade *= smoothstep(0., .015, t) * (1. - smoothstep(.965, 1., t));
+        shade *= 1. - smoothstep(.12, .35, h);
+        local = vec2(3. * position.x, shade);
+        cloth = world.xz - h * mean + side * (local.x * blur);
+        world.xz = cloth;
         gl_Position = projectionMatrix * viewMatrix * world;
       }
     `,
     fragmentShader: /* glsl */ `
       ${bed}
-      uniform vec2 heights;
       varying vec2 local;
       void main() {
         clipToBed();
-        float y = mix(heights.x, heights.y, local.y);
-        float r = mix(0.0046, 0.0145, local.y);
-        float d = local.x / (r + 0.36 * y);
-        float shade = 0.58 * exp(-d*d) * r / (r + 0.22 * y);
-        shade *= smoothstep(0.0, 0.015, local.y) * (1.0 - smoothstep(0.965, 1.0, local.y));
-        shade *= 1.0 - smoothstep(0.12, 0.35, y);
+        float shade = local.y * exp(-local.x * local.x);
         gl_FragColor = vec4(0.005, 0.022, 0.015, shade);
       }
     `
   })
-  const geometry = new THREE.PlaneGeometry(0.32, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5)
+  const geometry = new THREE.PlaneGeometry(2, 1, 1, 48).rotateX(-Math.PI / 2).translate(0, 0, .5)
+  const pos = geometry.getAttribute('position')
+  const radii = new Float32Array(pos.count)
+  for (let i = 0; i < pos.count; i++) {
+    const at = pos.getZ(i) * length * 1000
+    let j = 1
+    while (j < taper.length - 1 && taper[j][1] < at) j++
+    const [r0, start] = taper[j - 1], [r1, end] = taper[j]
+    const mix = THREE.MathUtils.clamp((at - start) / (end - start), 0, 1)
+    radii[i] = .001 * THREE.MathUtils.lerp(r0, r1, mix)
+  }
+  geometry.setAttribute('radius', new THREE.BufferAttribute(radii, 1))
   const mesh = new THREE.Mesh(geometry, material)
   mesh.name = 'Cue shadow'
+  mesh.frustumCulled = false
   return mesh
 }

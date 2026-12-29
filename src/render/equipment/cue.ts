@@ -65,8 +65,12 @@ function timber() {
 
 export function createCue() {
   const cue = new THREE.Group()
+  const taper: [number, number][] = [
+    [4.7, 23.5], [4.95, 110], [5.35, 220], [5.9, 350], [7, 600], [8.87, 857],
+    [11.7, 1050], [13.1, 1200], [14.34, 1370], [14.5, 1446]
+  ]
   const heights = new THREE.Vector2()
-  const shadow = cueShadow(heights)
+  const shadow = cueShadow(heights, length, taper)
   cue.name = 'Spliced rosewood cue'
   cue.visible = shadow.visible = false
 
@@ -88,10 +92,7 @@ export function createCue() {
   turn('Ivory ferrule', new THREE.MeshStandardMaterial({ color: 0xf3e5c5, roughness: .24 }), [
     [4.65, 4.4], [4.72, 4.55], [4.74, 23.3], [4.7, 23.5]
   ])
-  turn('Rosewood and ebony', timber(), [
-    [4.7, 23.5], [4.95, 110], [5.35, 220], [5.9, 350], [7, 600], [8.87, 857],
-    [11.7, 1050], [13.1, 1200], [14.34, 1370], [14.5, 1446]
-  ])
+  turn('Rosewood and ebony', timber(), taper)
   turn('Joint', brass, [[11.90, 1078], [12.06, 1078.4], [12.1, 1081.6], [11.94, 1082]])
   turn('Butt inlay', brass, [[14.43, 1427], [14.55, 1427.3], [14.56, 1429], [14.45, 1429.3]])
   turn('Rubber bumper', new THREE.MeshStandardMaterial({ color: 0x181617, roughness: 0.65 }), [
