@@ -26,7 +26,7 @@ export function rack(): Ball[] {
   function place(n: number, { x, z }: Point) {
     balls.push({ i: balls.length, n, x, y: RADIUS, z, r: RADIUS, active: true })
   }
-  place(0, { x: BAULK - .052, z: .178 })
+  place(0, { x: BAULK, z: D_RADIUS / 2 })
   const spacing = RADIUS * 2 + .000025
   for (let row = 0; row < 5; row++) {
     for (let j = 0; j <= row; j++) {

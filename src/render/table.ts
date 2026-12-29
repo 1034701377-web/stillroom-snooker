@@ -16,25 +16,34 @@ export function createTable() {
   ends.forEach(({ to }, i) => pocket(parts, to, ends[(i + 1) % ends.length].from))
   const aboveLegs = frame(group, parts)
 
-  parts.cloth.add(group, 'Cushions', new MeshStandardMaterial({
+  const cushions = parts.cloth.add(group, 'Cushions', new MeshStandardMaterial({
     ...nap, color: clothColor, vertexColors: true
   }))
+  cushions.material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      vec3 world = cameraPosition - vViewPosition * mat3(viewMatrix);
+      float end = smoothstep(.18, 1.78, abs(world.x));
+      outgoingLight = totalDiffuse * mix(.87, .56, end) + .16 * totalSpecular
+                    + diffuseColor.rgb * .23;
+      #include <opaque_fragment>
+    `)
+  }
   parts.lining.add(group, 'Pocket wells', new MeshLambertMaterial({
     color: 0x09080a, vertexColors: true
   }))
   const timber = parts.walnut.add(group, 'French polish', new MeshPhysicalMaterial({
-    ...walnut(), roughness: .39, clearcoat: .96, clearcoatRoughness: .215, vertexColors: true,
+    ...walnut(), roughness: .56, clearcoat: .43, clearcoatRoughness: .155, vertexColors: true,
     // Keep steep, subpixel faces on the leg blocks behind the cloth under MSAA.
     polygonOffset: true, polygonOffsetFactor: .65
   }))
   parts.maple.add(group, 'Stringing', new MeshStandardMaterial({
-    color: 0x976944, roughness: .49, vertexColors: true
+    color: 0x624e3e, roughness: .56, vertexColors: true
   }))
   const metal = parts.brass.add(group, 'Brushed brass', new MeshStandardMaterial({
     map: brushed(), color: 0xcf9e61, metalness: .77, roughness: .265, vertexColors: true
   }))
   const leather = parts.leather.add(group, 'Pocket leathers', new MeshStandardMaterial({
-    normalMap: hide(), color: 0x191819, roughness: .52, vertexColors: true
+    normalMap: hide(), color: 0x171518, roughness: .52, vertexColors: true
   }))
   // Correct the central probe's parallax on the rail. In the overhead view
   // the diffuser is inside the cushion rectangle, not directly above the wood.
@@ -47,7 +56,7 @@ export function createTable() {
           float upper = smoothstep(.1, .44, reflectVec.y);
           vec3 lookup = mix(reflectVec, normalize(plane), upper);
           vec4 envMapColor = textureCubeUV(envMap, envMapRotation * lookup, roughness);
-          envMapColor.rgb *= mix(.30, 1.14, upper) * (1. - .80 * smoothstep(.235, .44, roughness));
+          envMapColor.rgb *= mix(.24, .76, upper) * (1. - .82 * smoothstep(.235, .44, roughness));
         `))
     }
   }

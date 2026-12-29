@@ -39,31 +39,43 @@ function diffuser() {
   const lamp = new THREE.Group()
   lamp.name = 'Suspended opal table light'
   lamp.position.y = .84 + glassHeight
-  const black = new THREE.MeshStandardMaterial({ color: 0x202022, roughness: .69, metalness: .38 })
-  const shell = new THREE.BoxGeometry(3.32, .167, 1.265)
+  const black = new THREE.MeshStandardMaterial({ color: 0x141315, roughness: .89, metalness: 1, envMapIntensity: .16 })
+  const lip = new THREE.MeshStandardMaterial({ color: 0x906538, metalness: .87, roughness: .36, envMapIntensity: .18 })
+  const shell = new THREE.BoxGeometry(3.12, .136, .97)
   const p = shell.attributes.position
   for (let i = 0; i < p.count; i++) {
-    if (p.getY(i) > 0) p.setXYZ(i, p.getX(i) * .88, p.getY(i), p.getZ(i) * .65)
+    if (p.getY(i) > 0) p.setXYZ(i, p.getX(i) * .92, p.getY(i), p.getZ(i) * .61)
   }
   shell.computeVertexNormals()
-  lamp.add(new THREE.Mesh(shell.translate(0, .084, 0), black))
+  lamp.add(new THREE.Mesh(shell.translate(0, .068, 0), black))
+  lamp.add(new THREE.Mesh(new THREE.BoxGeometry(3.126, .008, .976).translate(0, -.002, 0), lip))
+  lamp.add(new THREE.Mesh(new THREE.BoxGeometry(3.12, .020, .97).translate(0, -.016, 0), black))
   for (const s of [-1, 1]) {
-    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(3.32, .052, .102).translate(0, -.022, s * .581), black))
-    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(.09, .052, 1.06).translate(s * 1.615, -.022, 0), black))
-    const reach = height - .84 - glassHeight - .16
+    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(3.12, .062, .103).translate(0, -.046, s * .433), black))
+    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(.14, .062, .77).translate(s * 1.49, -.046, 0), black))
+    const reach = height - .84 - glassHeight - .13
     for (const t of [-1, 1]) {
-      const cable = new THREE.CylinderGeometry(.006, .006, reach, 8)
-      lamp.add(new THREE.Mesh(cable.translate(s * 1.19, .16 + reach / 2, t * .32), black))
+      const cable = new THREE.CylinderGeometry(.007, .007, reach, 8)
+      lamp.add(new THREE.Mesh(cable.translate(s * 1.12, .13 + reach / 2, t * .22), black))
     }
   }
-  // Recess the opal panels behind a black perimeter and cross-baffles.
-  for (const x of [-.79, 0, .79]) {
-    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(.023, .038, 1.06).translate(x, -.019, 0), black))
+  // A recessed, low-glare diffuser. The fins shade the ends at playing
+  // height while leaving the full luminous rectangle visible in the balls.
+  for (const s of [-1, 1]) for (let i = 0; i < 5; ++i) {
+    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(.014, .063, .77).translate((.79 + .126*i) * s, -.058, 0), black))
   }
-  const glass = new THREE.PlaneGeometry(3.14, 1.06).rotateX(Math.PI / 2)
-  lamp.add(new THREE.Mesh(glass, new THREE.MeshBasicMaterial({
-    color: new THREE.Color(2.42, 2.20, 1.87)
-  })))
+  const glass = new THREE.PlaneGeometry(2.84, .77).rotateX(Math.PI / 2).translate(0, -.027, 0)
+  const opal = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.19, 1.09, .93) })
+  opal.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec3 toEye;\n' + shader.vertexShader.replace('#include <project_vertex>',
+      '#include <project_vertex>\ntoEye = cameraPosition - (modelMatrix * vec4(position, 1.)).xyz;')
+    shader.fragmentShader = 'varying vec3 toEye;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
+      float angle = abs(normalize(toEye).y);
+      outgoingLight *= .035 + .965 * smoothstep(.09, .44, angle);
+      #include <opaque_fragment>
+    `)
+  }
+  lamp.add(new THREE.Mesh(glass, opal))
   lamp.traverse(part => part.layers.set(1))
   return lamp
 }
@@ -89,8 +101,8 @@ export function environment(renderer: THREE.WebGLRenderer, room: THREE.Group) {
     return mesh
   }
   card(emitter(.012, .16, .043), 3.57, 1.78, -.19).rotation.x = -Math.PI / 2
-  card(emitter(1.8, 1.73, 1.59), 3.14, 1.06, glassHeight).rotation.x = Math.PI / 2
-  card(emitter(12.3, 11.87, 10.95), 3.14, .67, glassHeight - .001).rotation.x = Math.PI / 2
+  card(emitter(1.8, 1.73, 1.59), 2.85, .77, glassHeight).rotation.x = Math.PI / 2
+  card(emitter(12.3, 11.87, 10.95), 2.85, .55, glassHeight - .001).rotation.x = Math.PI / 2
   const amber = emitter(1.55, .68, .22)
   plans.forEach((wall, i) => {
     for (const s of [-1, 1]) {

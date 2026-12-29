@@ -5,8 +5,8 @@ import { ballMaterial } from './equipment/phenolic.ts'
 import { ballShadows } from './equipment/shadows.ts'
 
 const pigments = [
-  [.80, .60, .40], [.20, 0, .001], [.50, .20, 0], [0, .0585, .0155],
-  [.10, .0172, 0], [.0052, .0484, .238], [.535, .0772, .1028], [0, 0, 0]
+  [.82, .722, .544], [.291, .0018, .004], [.595, .295, .002], [.002, .088, .023],
+  [.164, .048, .013], [.009, .083, .321], [.525, .088, .142], [.0017, .0018, .0024]
 ].map(([r, g, b]) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace))
 const capacity = 22
 
@@ -17,7 +17,7 @@ export function createEquipment() {
   const count = { value: 0 }, dots = { value: false }
   // A reduced mesh still keeps the silhouette well within one screen pixel
   // at table distance. Both views use the same lacquer and neighbours.
-  const close = new THREE.SphereGeometry(1, 48, 32)
+  const close = new THREE.SphereGeometry(1, 64, 40)
   const distant = new THREE.SphereGeometry(1, 24, 16)
   const spheres = new THREE.InstancedMesh(close, ballMaterial(centres, colours, count, dots), capacity)
   const shadows = ballShadows(spheres)

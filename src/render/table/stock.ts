@@ -117,22 +117,22 @@ function relief(map: DataTexture, gain: number) {
 }
 
 export function wool() {
-  const w = 384, h = 192
+  const w = 512, h = 256
   const seeds = texture(w, h, (_x, _y, noise) => 128 + noise() * 254).image.data
   // Tease the pile along the length of the cloth, with a finer cross-grain
   // beneath it. Vary the direction slightly from tuft to tuft.
   const at = (x: number, y: number) => seeds[4 * (((y + h) % h) * w + (x + w) % w)] - 128
   const pile = texture(w, h, (x, y) => {
-    const bias = at(x - x % 8, y - y % 4) / 320
-    let strand = 0
-    for (let i = -3; i <= 3; i++) strand += at(x + i, y + Math.round(i * bias))
-    const weave = Math.sin((x + 2 * y) * TAU / 8 + .002 * strand) * Math.cos(y * TAU / 4)
-    return 128 + .085 * strand + .065 * at(x, y) + 22 * weave
+    const phase = .4 * Math.sin(TAU * y / 32) + .23 * Math.cos(TAU * (x - y) / 64)
+    const strand = at(x - 1, y) + 1.4 * at(x, y) + at(x + 1, y)
+    const weft = Math.cos(TAU * y / 4 + phase + .001 * strand)
+    const twill = Math.sin((x + 2 * y) * TAU / 8 + phase + .002 * strand)
+    return 128 + .141 * strand + .10 * at(x, y + 1) + 21 * twill * weft + 10 * weft
   })
-  const map = texture(w, h, (x, y) => 199 + .6 * (pile.image.data[4 * (y * w + x)] - 128))
-  const roughnessMap = texture(w, h, (x, y) => 238 - .32 * (map.image.data[4 * (y * w + x)] - 199))
+  const map = texture(w, h, (x, y) => 188 + 1.37 * (pile.image.data[4 * (y * w + x)] - 128))
+  const roughnessMap = texture(w, h, (x, y) => 236 - .30 * (map.image.data[4 * (y * w + x)] - 188))
   // Without vertex tangents Three builds the cotangent frame from dFdx/dFdy.
-  const normalMap = relief(pile, .0078)
+  const normalMap = relief(pile, .009)
   normalMap.anisotropy = map.anisotropy = 8
   return { map, normalMap, normalScale: new Vector2(.6, .6), roughnessMap, roughness: .98 }
 }
@@ -179,8 +179,8 @@ export function walnut() {
     const curl = sin(depth * 5 + sin(4 * u)) + .6 * cos(u + 3 * v)
     if (noise() > .34) pore = noise() ** 3 * 69
     return curl * 7 + ring * 9 + sin(2 * wave) * 3 + sin(5 * wave) * 2.5 + pore + noise() * 6
-  }, [84, 37, 20], [1.1, .66, .41])
+  }, [58, 40, 30], [.65, .47, .36])
   map.colorSpace = SRGBColorSpace
-  const roughnessMap = texture(768, 256, (x, y) => 210 - (map.image.data[4 * (y * 768 + x)] - 84))
-  return { map, roughnessMap, bumpMap: roughnessMap, bumpScale: .00011 }
+  const roughnessMap = texture(768, 256, (x, y) => 219 - (map.image.data[4 * (y * 768 + x)] - 58))
+  return { map, roughnessMap, bumpMap: roughnessMap, bumpScale: .00008 }
 }

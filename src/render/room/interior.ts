@@ -47,40 +47,77 @@ export function interior(plan: Wall) {
     add(g, x, y, z, colour, finish)
   }
   function turn(x: number, y: number, z: number, r: number, b: number, h: number,
-    colour: number, finish: number, rotation = 0, sides = 14) {
+    colour: number, finish: number, ...options: [] | [rotation: number, sides: number]) {
+    const [rotation = 0, sides = 14] = options
     const g = new THREE.CylinderGeometry(r, b, h, sides)
     if (rotation) g.rotateX(rotation)
     add(g, x, y, z, colour, finish)
   }
   add(new THREE.PlaneGeometry(2 * plan.half, height), 0, height / 2, 0, 0, -2)
-  box(0, .064, .016, plan.half * 2, .128, .032, dark, polished, .004)
+  const width = plan.half * 2
+  box(0, .064, .016, width, .128, .032, dark, polished, .004)
+  box(0, height - .144, .052, width, .12, .104, 0x28211f)
+  box(0, height - .218, .028, width, .027, .056, 0x523c2c)
+  if (plan.name !== 'bar') {
+    const run = 2 * (plan.lamp + .65)
+    box(0, .47, .025, run, .83, .05, 0x30241e)
+    box(0, .88, .052, run, .057, .105, 0x47332b, polished, .007)
+    box(0, .84, .055, run, .009, .089, 0x795735)
+    for (let x = -.5 * run + .22; x < run / 2; x += .68) box(x, .47, .058, .029, .73, .024, dark)
+  }
   for (const s of [-1, 1]) {
     const x = s * plan.lamp
-    box(x, lampY, .026, .12, .23, .045, 0x1c1714)
-    turn(x, lampY, .126, .108, .108, .29, 0x36281f, .085, 0, 24)
+    box(x, lampY, .026, .115, .354, .04, 0x271f1b, polished, .006)
+    turn(x, lampY, .086, .022, .022, .105, 0x967050, .35, Math.PI / 2, 14)
+    turn(x, lampY, .13, .063, .063, .238, 0x3a302b, .24, 0, 28)
     for (const t of [-1, 1]) {
-      turn(x, lampY + t * .146, .126, .098, .098, .007, 0xe5ab68, -1, 0, 24)
+      turn(x, lampY + t * .142, .13, .058, .058, .047, 0xe0a166, -1, 0, 28)
+      turn(x, lampY + t * .165, .13, .064, .064, .009, 0x825938, .28, 0, 28)
+      turn(x, lampY + t * .109, .13, .064, .064, .011, 0x9a784b, .28, 0, 28)
     }
+    // Recessed, vertically fluted oak returns at the corners.
+    const span = plan.half - plan.lamp - .65
+    const centre = plan.half - span * .5
+    box(s * centre, 1.71, .035, span, 3.26, .068, 0x161314)
+    for (let u = .05; u < span; u += .078) {
+      box(s * (plan.half - u), 1.71, .078, .048, 3.26, .055, 0x3a2921)
+    }
+    box(s * (centre - span / 2), 1.71, .09, .022, 3.26, .061, 0x593f2f)
   }
-  if (plan.name === 'window' || plan.name === 'bar') {
+  if (plan.name === 'window') {
     // A recessed night window. Leave one narrow slit below the last slat.
-    const bar = plan.name === 'bar'
-    const w = bar ? 2.69 : 3.226, base = bar ? 1.177 : .863
-    const count = bar ? 25 : 36, h = .052 * count + .024
+    const w = 3.62, base = .958
+    const count = 35, h = .052 * count + .024
     const mid = base + h / 2
-    box(0, mid, .012, w, h, .022, 0x24303b, -1)
+    box(0, mid, .012, w, h, .022, 0x252933, -1)
     for (const s of [-1, 1]) {
       box(s * (w / 2 + .041), mid, .083, .082, h + .128, .165, dark)
       box(0, mid + s * (h / 2 + .032), .081, w, .064, .162, dark)
     }
-    if (!bar) box(0, base - .029, .123, w + .20, .054, .246, 0x30373e, polished, .008)
-    box(0, base + .015, .026, w, .03, .004, 0x4b6473, -1)
+    box(0, base - .029, .123, w + .20, .054, .246, 0x303034, polished, .008)
+    box(0, base + .015, .026, w, .03, .004, 0x625a63, -1)
     for (let i = 0; i < count; i++) {
       const y = base + .052 + i * .052
-      add(new THREE.BoxGeometry(w, .006, .073).rotateX(.61), 0, y, .072, 0x1c2229, -1)
-      box(0, y - .02, .103, w, .004, .004, 0x323e47, -1)
+      add(new THREE.BoxGeometry(w, .006, .073).rotateX(.61), 0, y, .072, 0x1a1a20, -1)
+      box(0, y - .02, .103, w, .004, .004, 0x322f37, -1)
     }
     for (const x of [-.4, 0, .4]) box(x * w, mid, .109, .017, h, .007, 0x111519, -1)
+  }
+  if (plan.name === 'end') {
+    // Two sets of three ash cues resting in brass clips, their tips just
+    // above the upper rail. Leave the centre of the sight line quiet.
+    for (const s of [-1, 1]) {
+      const x = .87 * s
+      box(x, 1.45, .06, .52, 1.92, .09, 0x271f1c)
+      box(x, 1.45, .113, .445, 1.85, .024, 0x151417)
+      for (const y of [.57, 1.84]) box(x, y, .146, .47, .043, .13, 0x6d523b, polished, .004)
+      for (const d of [-.135, 0, .135]) {
+        turn(x + d, .874, .18, .011, .016, .57, 0x191719, .3)
+        turn(x + d, 1.592, .18, .005, .011, .87, d ? 0xa78864 : 0x80614a, .17)
+        turn(x + d, 1.16, .18, .012, .012, .021, 0x946d3f, .32)
+        turn(x + d, 1.85, .18, .013, .013, .03, 0x825838, .34)
+      }
+    }
   }
   if (plan.name === 'bench') {
     box(0, .121, .46, 2.84, .21, .71, dark)
@@ -92,11 +129,31 @@ export function interior(plan: Wall) {
     }
   }
   if (plan.name === 'bar') {
-    box(0, .514, .034, plan.half * 2, 1.028, .066, 0x38261e)
-    for (let x = -3.85; x < 4; x += .7) box(x, .54, .08, .06, .95, .034, dark)
-    box(0, .993, .115, plan.half * 2, .114, .23, dark)
-    box(0, 1.073, .191, plan.half * 2, .07, .382, 0x462e21, polished, .009)
-    box(0, 1.038, .175, plan.half * 2, .014, .35, 0x71513a)
+    for (const s of [-1, 1]) {
+      box(s * 1.298, 1.774, .038, .046, 1.12, .077, 0x1d1917)
+      box(s * 1.274, 1.774, .032, .009, 1.039, .061, 0x916d43)
+      box(0, 1.774 + s * .539, .038, 2.57, .046, .077, 0x1d1917)
+      box(0, 1.774 + s * .516, .032, 2.55, .008, .061, 0x916d43)
+    }
+    box(0, 2.423, .078, .93, .033, .153, 0x60503d, polished, .008)
+    box(0, 2.405, .103, .875, .005, .073, 0xae8153, -1)
+    box(0, .504, .078, width, 1.008, .15, 0x2f211c)
+    for (let x = -3.92; x < 4; x += .56) box(x, .507, .163, .031, .94, .024, dark)
+    box(0, .96, .167, width, .103, .204, dark)
+    box(0, 1.044, .209, width, .069, .418, 0x492f23, polished, .009)
+    box(0, 1.006, .19, width, .012, .39, 0x84613c)
+    // A water carafe and two tumblers at the end of the counter.
+    box(-1.68, 1.085, .215, .56, .013, .296, 0x211b19, .28, .005)
+    const flask = -1.813
+    turn(flask, 1.181, .23, .06, .064, .18, 0x262124, .45, 0, 24)
+    turn(flask, 1.297, .23, .023, .06, .052, 0x302927, .45, 0, 24)
+    turn(flask, 1.353, .23, .025, .023, .06, 0x2a2624, .34, 0, 24)
+    turn(flask, 1.383, .23, .027, .027, .009, 0x876e52, .34, 0, 24)
+    for (const [x, z] of [[-1.62, .19], [-1.508, .265]]) {
+      turn(x, 1.142, z, .043, .039, .10, 0x362e27, .34, 0, 18)
+      turn(x, 1.192, z, .044, .043, .004, 0x917a58, .36, 0, 18)
+      turn(x, 1.097, z, .041, .04, .01, 0x514333, .35, 0, 18)
+    }
     for (const x of [-.84, 0, .84]) {
       turn(x, .73, .53, .181, .191, .079, 0x423630, fabric, 0, 32)
       turn(x, .682, .53, .187, .17, .026, dark, .24, 0, 32)

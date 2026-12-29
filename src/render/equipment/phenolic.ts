@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 import { HALF_LENGTH, HALF_WIDTH } from '../../game/table.ts'
-import { keyHeight } from '../table/bed.ts'
 import { glassHeight, height } from '../room/paint.ts'
 
 // The PMREM is captured at the bed origin. Sample the point where the
@@ -18,25 +17,30 @@ const room = /* glsl */ `
     vec3 lookup = normalize(wall);
     // The probe also contains the original emitter and bounce cards.
     // Keep only the room behind them, then project both at their real depths.
-    vec3 ambience = vec3(.048,.031,.022);
+    vec3 ambience = vec3(.082,.063,.047);
     #ifdef ENVMAP_TYPE_CUBE_UV
-      vec3 club = textureCubeUV(envMap, envMapRotation * lookup, .125).rgb;
+      vec3 club = textureCubeUV(envMap, envMapRotation * lookup, .095).rgb;
       float walls = 1. - smoothstep(.40, .61, abs(lookup.y));
-      ambience += min(club, vec3(2.4)) * walls;
+      ambience += min(club, vec3(3.4)) * (1.75 * walls);
     #endif
     float lampT = (${glassHeight} - p.y) / max(ray.y, .01);
     vec2 panel = p.xz + ray.xz * lampT;
-    vec2 blur = clamp(.4 * fwidth(panel), vec2(.008), vec2(1.4));
-    float bank = strip(panel.x, 1.57, blur.x);
-    float glass = bank * strip(panel.y, .53, blur.y);
-    float core = bank * strip(panel.y, .335, blur.y);
-    float visible = step(lampT, exitT);
-    vec3 light = vec3(1., .964, .884) * (6.5 * glass + 30. * core);
+    vec2 blur = clamp(.48 * fwidth(panel) + vec2(.065, .045), vec2(.04), vec2(1.4));
+    float bank = strip(panel.x, 1.41, blur.x);
+    float glass = bank * strip(panel.y, .375, blur.y);
+    float core = bank * strip(panel.y, .27, blur.y);
+    // Two narrow rim reflections from the brushed metal apron, with
+    // derivative filtering so distant balls never wink on and off.
+    float rim = strip(abs(panel.y) - .54, .021, blur.y) * bank;
+    float visible = step(lampT, exitT) * step(.01, ray.y);
+    vec3 light = vec3(1., .967, .91) * (7. * glass + 38. * core + 6.5 * rim);
     ambience = mix(ambience, vec3(.012), visible * glass) + visible * light;
     vec2 bed = p.xz + ray.xz * max(0., p.y) / max(-ray.y, .0001);
     vec2 border = vec2(${HALF_LENGTH}, ${HALF_WIDTH}) - abs(bed);
     float fabric = smoothstep(-.045, .025, min(border.x, border.y)) * smoothstep(0., .14, -ray.y);
-    return mix(ambience, vec3(.009, .076, .021) * (1. - .24 * ray.y), fabric);
+    // The lower hemisphere sees a strip of wood, then the green playing bed.
+    vec3 baize = vec3(.036, .102, .041) * (1. - .18 * ray.y);
+    return mix(ambience, baize, fabric);
   }
 `
 
@@ -78,32 +82,29 @@ const gloss = /* glsl */ `
   }
 
   float height = p.y / ball.w;
-  float contact = .035 + .965 * smoothstep(.0, .31, height);
+  float contact = .04 + .96 * smoothstep(.0, .33, height);
   float ao = contact * (1.0 - 0.88 * min(blocked, 1.0));
   float rim = 1.0 - clamp(dot(eye, n), 0.0, 1.0);
-  float fresnel = 0.04 + 0.96 * pow(rim, 5.0);
-  // Soft side fill from the two end walls and cool spill from the blinds.
-  vec3 warm = vec3(1., .87, .73);
-  vec3 west = normalize(vec3(-4.9, 1.12, .4) - p);
-  vec3 east = normalize(vec3(4.9, 1.12, -.4) - p);
-  float wrap = .5 + .21 * dot(n, west) * (1. - .35 * p.x)
-                  + .21 * dot(n, east) * (1. + .35 * p.x);
-  vec3 fill = warm * (.032 + .084 * wrap) + vec3(.013, .018, .026) * (.5 - .5 * n.z);
-  float under = smoothstep(.04, .68, -n.y);
-  vec3 bounce = vec3(.012, .074, .023) * under;
-  // Round the point-light terminator over the angular size of the diffuser.
-  vec3 toKey = vec3(0., ${keyHeight}, 0.) - p;
-  float nl = dot(n, normalize(toKey));
-  float soft = max(.0, .36 - abs(nl));
-  vec3 spill = vec3(1., .94, .84) * (soft * soft / 1.44) * (13.69 / dot(toKey, toKey));
-  vec3 body = reflectedLight.directDiffuse + .44 * reflectedLight.indirectDiffuse
-            + diffuseColor.rgb * (fill + bounce + spill);
-  body += bounce * .016;
-  // Keep headroom for the clear reflections on the ivory cue ball.
+  float fresnel = 0.04 + 0.96 * pow(rim, 5.0) * smoothstep(.03, .97, height);
+  // Integrate a long area emitter with three longitudinal samples. A soft
+  // cosine across its short axis avoids a hard line around the equator.
+  float direct = 0.;
+  for (int j = -1; j <= 1; j++) {
+    vec3 L = vec3(float(j) * 1.08, ${glassHeight}, 0.) - p;
+    float inv = inversesqrt(dot(L,L));
+    float incidence = dot(n,L) * inv;
+    float cosine = .5 * (incidence + sqrt(incidence * incidence + .038));
+    direct += cosine * L.y * inv * inv * inv;
+  }
+  vec3 fill = vec3(.107,.096,.083) * (1. + .29 * n.y);
+  float under = smoothstep(-.05,.7,-n.y);
+  vec3 bounce = vec3(.034,.091,.038) * under;
+  vec3 body = diffuseColor.rgb * (vec3(1.,.96,.90) * 1.72 * direct + fill + bounce);
+  // Resin transmits a little diffuse light close to the silhouette.
+  body += (.039 * bounce + .006 * vec3(.88,.73,.51)) * (1. - .32 * under);
   float peak = max3(body);
-  if (peak > .76) body *= (1.33 - .57 * exp((.76 - peak) / .57)) / peak;
-  body *= .32 + .68 * smoothstep(.08, 1.55, height);
-  vec3 lacquer = 0.035 * reflectedLight.indirectSpecular;
+  if (peak > .82) body *= (1.48 - .66 * exp((.82 - peak) / .66)) / peak;
+  vec3 lacquer = .062 * reflectedLight.indirectSpecular;
   outgoingLight = (body * (1.0 - fresnel) + lacquer * (1.0 - coverage)) * ao
                 + fresnel * mix(reflection, neighbour, coverage) * contact;
 `

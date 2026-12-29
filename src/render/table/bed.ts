@@ -7,8 +7,16 @@ import { BAULK, D_RADIUS, HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, SPOTS } fr
 import { offset, radial, TAU } from './stock.ts'
 import type { Profile, Stock, wool } from './stock.ts'
 
-export const clothColor = new Color().setRGB(.008, .070, .015, LinearSRGBColorSpace)
+export const clothColor = new Color().setRGB(.0094, .058, .0145, LinearSRGBColorSpace)
 export const keyHeight = 2.72
+const repeats = 17
+
+// The luminous centre is surrounded by a darker apron of cloth. The
+// diffuser is longer than it is wide, so the transverse gradient is steeper.
+export function bedIrradiance(x: number, z: number) {
+  const q = (x / 2.08) ** 2 + (z / 1.82) ** 2
+  return .042 + .958 / (1 + q) ** 2.24
+}
 
 // Bake the broad pool and the narrow return under the rubber independently.
 // RGB stores linear irradiance, alpha the visible fraction of the diffuser.
@@ -23,13 +31,8 @@ function lightmap() {
       const rail = Math.max(0, Math.min(A - x, B - z))
       const lip = Math.max(0, Math.min(Math.hypot(x - corner.x, z + corner.z) - corner.r,
         Math.hypot(x, z + side.z) - side.r))
-      const shade = (1 - .72 * Math.exp(-rail * 61)) * (1 - .85 * Math.exp(-lip * 53))
-      // A horizontal emitter and receiver each contribute a cosine.
-      // h² cos²(theta) / distance² is 1 at the blue and .49 at either end.
-      const cos2 = keyHeight ** 2 / (keyHeight ** 2 + x * x + z * z)
-      // Compensate the ACES toe in this exposure range so the rendered
-      // linear luminance still halves before the overhang shadow begins.
-      const pool = (cos2 * cos2) ** .78 * shade * (1 - .14 * Math.exp(-15 * rail) - .15 * Math.exp(-18 * lip))
+      const shade = (1 - .64 * Math.exp(-rail * 77)) * (1 - .8 * Math.exp(-lip * 54))
+      const pool = bedIrradiance(x, z) * shade * (1 - .09 * Math.exp(-17 * rail) - .12 * Math.exp(-18 * lip))
       texels[k++] = 255 * pool
       texels[k++] = 252 * pool
       texels[k++] = 242 * pool
@@ -50,19 +53,22 @@ function baize(nap: ReturnType<typeof wool>) {
   material.onBeforeCompile = shader => {
     shader.uniforms.bedLight = { value: illumination }
     shader.fragmentShader = 'uniform sampler2D bedLight;\n' + shader.fragmentShader.replace('#include <map_fragment>', /* glsl */ `
-      vec2 p = vMapUv * vec2(${2 * A / 30}, ${2 * B / 30});
+      vec2 p = vMapUv * vec2(${2 * A / repeats}, ${2 * B / repeats});
       vec2 b = p - vec2(${BAULK}, 0.);
       float radius = length(b);
       vec2 d = vec2(abs(b.x), abs(radius - ${D_RADIUS}));
       vec2 px = max(fwidth(vec2(b.x, radius)), vec2(.0004));
       float pile = texture2D(map, vMapUv).r;
-      float tuft = pile - .78;
-      float width = .00107;
-      px = sqrt(px * px + vec2(.00000144));
+      // A second, skewed sample at a different scale breaks up the repeating
+      // pattern of warp and weft. Both fields are filtered in cloth space.
+      float flock = texture2D(map, mat2(.46, -.87, 1.74, .46) * vMapUv * .42).r;
+      float tuft = (pile - .735) + .29 * (flock - .735);
+      float width = .00119 + .00036 * tuft;
+      px = sqrt(px * px + vec2(.00000484));
       vec2 lines = clamp((vec2(width) - d) / px + .5, vec2(0.), min(vec2(1.), 2. * width / px));
       float chalk = max(lines.x, lines.y * (1. - smoothstep(-px.x, px.x, b.x)));
-      float deposit = clamp(.41 + .28 * tuft, .38, .44);
-      vec3 dye = mix(diffuseColor.rgb, vec3(.36, .48, .31), chalk * deposit);
+      float deposit = clamp(.164 + .18 * tuft, .08, .28);
+      vec3 dye = mix(diffuseColor.rgb, vec3(.23, .31, .205), chalk * deposit);
 
       float axis = min(abs(p.x), min(abs(p.x - ${SPOTS[6].x}), abs(p.x - ${SPOTS[7].x})));
       float spot = min(length(vec2(axis, p.y)), length(vec2(b.x, min(abs(p.y), abs(abs(p.y) - ${D_RADIUS})))));
@@ -70,13 +76,15 @@ function baize(nap: ReturnType<typeof wool>) {
       dye = mix(vec3(.006, .026, .016), dye, smoothstep(.0058 - feather, .0058 + feather, spot));
 
       vec4 pool = texture2D(bedLight, p * vec2(.25, .5) + .5);
-      diffuseColor.rgb = dye * (1. + .46 * tuft);
+      diffuseColor.rgb = dye * clamp(1. + 1.43 * tuft, .46, 1.45);
     `).replace('#include <opaque_fragment>', `
       // Undo the punctual light's cos³ on the flat bed before applying the
       // baked pool. Retain local slope variation and attenuate room spill.
       float invCos = sqrt(1. + dot(p,p) / ${keyHeight ** 2});
       vec3 lit = reflectedLight.directDiffuse * invCos * invCos * invCos + reflectedLight.indirectDiffuse;
-      outgoingLight = lit * pool.rgb + .30 * totalSpecular * pool.a;
+      // At a grazing angle the tips of the nap catch some stray light.
+      float fuzz = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 3.);
+      outgoingLight = lit * pool.rgb * (.94 + .12 * fuzz) + .15 * totalSpecular * pool.a;
       #include <opaque_fragment>
     `)
   }
@@ -134,7 +142,7 @@ export function bed(group: Group, materials: Stock, nap: ReturnType<typeof wool>
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(points.flatMap(p => [p.x, 0, p.y]), 3))
   geometry.setAttribute('normal', new Float32BufferAttribute(points.flatMap(() => [0, 1, 0]), 3))
-  geometry.setAttribute('uv', new Float32BufferAttribute(points.flatMap(p => [p.x * 15 / A, p.y * 15 / B]), 2))
+  geometry.setAttribute('uv', new Float32BufferAttribute(points.flatMap(p => [p.x * repeats / (2 * A), p.y * repeats / (2 * B)]), 2))
   geometry.setIndex(faces)
   const cloth = new Mesh(geometry, baize(nap))
   cloth.name = 'Baize · 12 foot'

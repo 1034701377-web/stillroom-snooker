@@ -25,7 +25,7 @@ function timber() {
         float a = atan(radial.x, -radial.y);
         float grain = sin(59.0*a + 0.9*sin(10.0*t)) * sin(23.0*a - t*21.0);
         grain *= 1.0 - smoothstep(0.014, 0.090, fwidth(a));
-        vec3 rosewood = mix(vec3(.066, .017, .007), vec3(.021, .004, .002), .61*late);
+        vec3 rosewood = mix(vec3(.047, .016, .009), vec3(.016, .005, .003), .49*late);
         rosewood *= 1.0 + grain*0.14 + sin(6.283*growth) * 0.055 * (1.0 - smoothstep(0.1, 0.4, blur));
 
         // Four hand-spliced points with a fine maple veneer and rosewood border.
@@ -58,7 +58,7 @@ export function createCue() {
 
   // Radius and distance from the chalked face in millimetres.
   function turn(name: string, material: THREE.Material, profile: [number, number][]) {
-    const points = profile.map(([r, d]) => new THREE.Vector2(r * .89 / 1000, d / 1000))
+    const points = profile.map(([r, d]) => new THREE.Vector2(r / 1000, d / 1000))
     const mesh = new THREE.Mesh(new THREE.LatheGeometry(points, 48), material)
     mesh.name = name
     cue.add(mesh)
@@ -99,18 +99,19 @@ export function createCue() {
       uniform vec3 cyan;
       varying vec2 st;
       void main() {
-        // The plane includes the glow. The actual filament is 2.3 mm wide.
-        float x = abs(st.x - .5) * .010;
-        float aa = max(.00006, .55 * fwidth(x));
-        float track = 1. - smoothstep(.00068 - aa, .00068 + aa, x);
-        float core = 1. - smoothstep(.00115 - aa, .00115 + aa, x);
+        // Integrate a sub-pixel filament over one screen pixel. Taking the
+        // derivative before abs avoids a flickering seam on the axis.
+        float x = (st.x - .5) * .010;
+        float px = max(.00004, fwidth(x));
+        float track = clamp((.00021 - abs(x)) / px + .5, 0., min(1., .00042 / px));
+        float core = clamp((.00032 - abs(x)) / px + .5, 0., min(1., .00064 / px));
         float feather = max(.001, .55 * fwidth(st.y));
         float ink = 1. - smoothstep(power - feather, power + feather, st.y);
-        float tip = smoothstep(power - .052, power, st.y);
-        float glow = .30 * exp(-x * x / .000006);
-        vec3 activeInk = mix(cyan, vec3(.85,.97,1.), tip);
+        float tip = smoothstep(power - .018, power, st.y);
+        float glow = .14 * exp(-x * x / .0000014);
+        vec3 activeInk = mix(cyan, vec3(.56,.89,1.), tip);
         gl_FragColor = vec4(mix(vec3(.75,.82,.87), activeInk, ink),
-                            mix(.22 * track, max(core, glow), ink));
+                            mix(.32 * track, max(core, glow), ink));
         #include <colorspace_fragment>
       }`
   }))
@@ -142,8 +143,9 @@ export function createCue() {
       power.value = shot.power
       // At neutral spin the filament begins level with the white. Pull its
       // start back when the shaft moves left, clearing the ball silhouette.
-      const offset = .032
-      const gap = Math.sqrt(Math.max(0, (ball.r + .004) ** 2 - (offset + lateral) ** 2))
+      const offset = .0185
+      const clearance = Math.sqrt(Math.max(0, (ball.r + .005) ** 2 - (offset + lateral) ** 2))
+      const gap = axial + .023 + clearance * .38
       const start = gap - axial - pullback
       let span = .34
       if (vp) {

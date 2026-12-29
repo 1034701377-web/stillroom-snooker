@@ -44,10 +44,11 @@ export function ballShadows(spheres: THREE.InstancedMesh) {
         float lift = max(height - 1.0, 0.0);
         float r2 = dot(local, local);
         float r = sqrt(r2);
-        float core = .92 * exp(-4.6 * r2 - 3.8 * lift);
-        float ambient = .68 * (1. - smoothstep(.24, 1.35, r)) * exp(-1.7 * lift);
-        float castRadius = length(local - shift * .52) / (1. + lift * .38);
-        float diffuse = .32 * (1. - smoothstep(.52, 2.1, castRadius)) / (1. + lift * .6);
+        float core = .94 * exp(-6.4 * r2 - 3.8 * lift);
+        float ambient = .58 * (1. - smoothstep(.19, 1.18, r)) * exp(-1.7 * lift);
+        vec2 penumbra = (local - shift * .72) * vec2(.79, 1.);
+        float castRadius = length(penumbra) / (1. + lift * .38);
+        float diffuse = .43 * (1. - smoothstep(.38, 1.75, castRadius)) / (1. + lift * .6);
         float shade = 1. - (1. - core) * (1. - ambient) * (1. - diffuse);
         shade *= smoothstep(-0.15, 0.75, height) * (1.0 - smoothstep(14., 25., r2));
         gl_FragColor = vec4(0.0, 0.0, 0.0, shade);

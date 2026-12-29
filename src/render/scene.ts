@@ -56,11 +56,11 @@ function sight() {
         float coverage = clamp((.48 - abs(across)) / (2. * aa) + .5, 0., min(1., .48 / aa));
         if (kind == 1) {
           float u = abs(across);
-          float fill = .145 * (1. - smoothstep(.65, .92, u));
-          float sigma = .066 + .45 * aa;
-          float edge = exp(-pow(abs(u - .8) / sigma, 2.)) * .066 / sigma;
-          float fade = 1. - smoothstep(.04, ${HALF_LENGTH}, along * reach);
-          coverage = (fill + .49 * edge) * fade * smoothstep(0., .022, reach * along)
+          float fill = .25 * (1. - smoothstep(.73 - aa, .85 + aa, u));
+          float sigma = .06 + .56 * aa;
+          float edge = exp(-pow(abs(u - .8) / sigma, 2.)) * .06 / sigma;
+          float fade = 1. - smoothstep(.23, ${HALF_LENGTH}, along * reach);
+          coverage = (fill + .47 * edge) * fade * smoothstep(0., .022, reach * along)
                    * (1. - smoothstep(.86, 1., along));
         } else if (kind == 2) {
           coverage = 1.;
@@ -125,7 +125,7 @@ function sight() {
       // The feather beyond each rail occupies the outer fifth of the quad.
       const inset = Math.min(R, reach.value)
       const from = { x: start.x + direction.x * inset, z: start.z + direction.z * inset }
-      line(from, stop, 2.5 * R, neutral, .92)
+      line(from, stop, 1.78 * R, neutral, .93)
       kind = 0
       const alpha = contactOpacity(distance)
       if (object && alpha) {
@@ -169,15 +169,15 @@ function cameraRig(camera: THREE.PerspectiveCamera) {
     let az = Math.atan2(-d.z, -d.x), tilt = pose.tilt
     let length: number, fov: number, x = 0, y = 0
     if (mode === 'home') {
-      const px = tall ? -3.75 : -3.35, pz = tall ? .97 : 2.15
-      const rise = tall ? 1.6 : 1.22
-      goal.set(0, tall ? .07 : .1, 0)
+      const px = tall ? -3.75 : -3.36, pz = tall ? .97 : 1.59
+      const rise = tall ? 1.6 : 1.032
+      goal.set(0, tall ? .07 : .083, 0)
       az = Math.atan2(pz, px)
       tilt = Math.atan2(rise, Math.hypot(px, pz))
       length = Math.hypot(px, rise, pz)
-      fov = tall ? clamp(64 / (aspect * 1.57), 49, 86) : clamp(42 * (1.68 / aspect) ** .68, 31, 61)
-      x = tall ? -.132 : -.151 - .04 * clamp((1.58 - aspect) * 4, 0, 1)
-      y = tall ? -.132 : -.064
+      fov = tall ? clamp(64 / (aspect * 1.57), 49, 86) : clamp(38 * (1.64 / aspect) ** .65, 29, 58)
+      x = tall ? -.132 : -.178 - .035 * clamp((1.58 - aspect) * 4, 0, 1)
+      y = tall ? -.132 : -.053
     } else if (mode === 'top') {
       az = tall ? Math.PI : Math.PI / 2
       tilt = Math.PI / 2 - .0001
@@ -197,26 +197,31 @@ function cameraRig(camera: THREE.PerspectiveCamera) {
       goal.set(follow.x * .32, R, follow.z * .32)
       fov = tall ? 73 : 51
     } else if (mode === 'cue') {
-      const eye = .47 / zoom
+      const eye = .438 / zoom
       const anchor = pose.anchor ?? cue
-      const rise = Math.max(clamp(.155 - R + .18 * (tilt - .213), .107, .16), eye * Math.tan(tilt + .044))
+      const rise = Math.max(.082, eye * Math.tan(tilt + .092))
       // Keep the ball below centre as the player zooms. Orbit the eye around
       // the white during a peek, leaving the actual shot axis unchanged.
       az += pose.peek ?? 0
       goal.set(anchor.x, R, anchor.z)
       tilt = Math.atan2(rise, eye)
       length = Math.hypot(eye, rise)
-      fov = 49 + 15 * Math.max(0, 1 - aspect)
-      y = -.125 + .097 * clamp((zoom - 1) / 1.8, 0, 1)
+      fov = 45 + 21 * Math.max(0, 1.05 - aspect)
+      y = -.076 + .067 * clamp((zoom - 1) / 1.8, 0, 1)
     } else {
       az += pose.azimuth
       const anchor = pose.anchor ?? cue
       const orbit = clamp(Math.abs(pose.azimuth) / 1.45, 0, 1)
-      const bias = (1 - orbit) * (.18 + .72 * clamp(zoom - 1, 0, 1))
+      const bias = (1 - orbit) * ((pose.anchor ? 0 : .55) + .35 * clamp(zoom - 1, 0, 1))
       goal.set(anchor.x * bias, R, anchor.z * bias)
-      fov = tall ? 68 : 49
+      // At normal magnification the player stands on the centre line of
+      // the table. A white near either long cushion must not crop a pocket.
+      const lateral = (goal.z * d.x - goal.x * d.z) * clamp(2 - zoom, 0, 1)
+      goal.x += lateral * d.z
+      goal.z -= lateral * d.x
+      fov = tall ? 68 : 44
       // Fit all four outside corners, including the near rail. The default
-      // eye is .84 m above the cloth. Vertical orbit can still rise overhead.
+      // eye is below the suspended light. Vertical orbit can rise overhead.
       const cos = Math.cos(az), sin = Math.sin(az)
       // A portrait screen can run out of room behind the player. Widen
       // the lens only as much as needed to stay inside the near wall.
@@ -228,19 +233,19 @@ function cameraRig(camera: THREE.PerspectiveCamera) {
         const dx = sx * (HALF_LENGTH + .134) - goal.x, dz = sz * (HALF_WIDTH + .134) - goal.z
         const across = Math.abs(dz * cos - dx * sin)
         const near = dx * cos + dz * sin
-        depth = Math.max(depth, near + Math.max(tall ? .94 : 1.21, across / halfWidth - .13))
+        depth = Math.max(depth, near + Math.max(tall ? .94 : 1.08, across / halfWidth - (tall ? .16 : .246)))
         required = Math.max(required, across / (limit - near))
       }
       if (depth > limit) {
         depth = limit
         fov = Math.max(fov, 2 * Math.atan(required / (.96 * aspect)) / radians)
       }
-      const base = Math.atan2((pose.crouchInspect ? .26 : .84) - R, depth)
+      const base = Math.atan2((pose.crouchInspect ? .25 : .778) - R, depth)
       tilt = pose.crouchInspect ? base : clamp(base + (tilt - .47) * 1.19, .061, 1.43)
       // At higher angles allow extra room for the projected long rail.
       const high = clamp((tilt - base) / .64, 0, 1)
       length = (depth / Math.cos(base) + .68 * high) / zoom
-      y = pose.crouchInspect ? 0 : (tall ? .035 : -.051) * (1 - clamp((tilt - .28) / .37, 0, 1))
+      y = pose.crouchInspect ? 0 : (tall ? .035 : -.104) * (1 - clamp((tilt - .28) / .37, 0, 1))
     }
     const delta = Math.atan2(Math.sin(az - yaw), Math.cos(az - yaw))
     const error = Math.abs(delta) + Math.abs(tilt - pitch) + Math.abs(length - distance) / length +
