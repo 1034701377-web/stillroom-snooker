@@ -9,7 +9,7 @@ interface Handlers {
   point: (action: Gesture, x: number, y: number, tap: boolean, coarse: boolean) => void
   turn: (delta: number) => void
   orbit: (dx: number, dy: number) => void
-  canLook: () => boolean
+  canLook: (button: number) => boolean
   look: (dx: number, dy: number) => void
   zoom: (factor: number) => void
   wheel: (e: WheelEvent) => void
@@ -20,11 +20,11 @@ interface Handlers {
   releaseCue: (cancel: boolean) => void
 }
 
-// Pixel wheels, three-line notches and page increments occur on different
-// browsers. Keep the signed fraction from high-resolution trackpads.
+// WheelEvent units measured at the practice table. A detent can arrive as
+// 100 or 120 pixels, or three lines. Keep fractional trackpad travel.
 export function wheelPixels(delta: number, mode: number) {
   if (!Number.isFinite(delta)) return 0
-  return mode === 1 ? delta * 40 : mode === 2 ? delta * 120 : delta
+  return mode === 1 ? delta * 40 : mode === 2 ? delta * 79 : delta
 }
 
 // 80 µm at the tip per CSS pixel. Device pixel ratio and the current
@@ -109,7 +109,7 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     lastMove = e.timeStamp
     dragged = pinched = false
     if (e.altKey) active = 'none'
-    else if (e.pointerType === 'mouse' && handlers.canLook()) active = 'inspect'
+    else if (e.pointerType === 'mouse' && handlers.canLook(e.button)) active = 'inspect'
     else if (e.button) active = 'orbit'
     else active = handlers.begin(p.x, p.y, e.pointerType !== 'mouse')
   })

@@ -73,7 +73,8 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
     finalYaw: number, walk: boolean
   } | undefined
   return (pose: Pose, w: number, h: number, now: number) => {
-    const { cue, direction: d, zoom, mode, follow } = pose
+    const { zoom, mode, follow } = pose
+    const { cue, direction: d } = pose.station ?? pose
     const aspect = w / h, tall = aspect < .92
     let az = Math.atan2(-d.z, -d.x), tilt = pose.tilt
     let length: number, fov: number, x = 0, y = 0, aimUp = 0
@@ -118,21 +119,23 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       // On a wide display reserve room for both the departure and the
       // near end of the cue. A portrait player still needs the larger ball.
       const wide = THREE.MathUtils.smoothstep(aspect, .92, 1.4)
-      const eye = (.412 + .022 * wide) / zoom
+      // A closer, wider lens leaves the white at the same angular size
+      // on screen while restoring perspective down the full length.
+      const eye = (.412 - .025 * wide) / zoom
       const anchor = pose.anchor ?? cue
       const rise = Math.max(.082, eye * Math.tan(tilt + .092))
       // Keep the ball below centre as the player zooms. Orbit the eye around
       // the white during a peek, leaving the actual shot axis unchanged.
-      az += pose.peek ?? 0
+      az += (pose.peek ?? 0) + (pose.station ? pose.azimuth : 0)
       goal.set(anchor.x, R, anchor.z)
       tilt = Math.atan2(rise, eye)
       length = Math.hypot(eye, rise)
-      fov = 42 + 3.7 * wide + 26 * Math.max(0, 1.05 - aspect)
+      fov = 42 + 8.6 * wide + 26 * Math.max(0, 1.05 - aspect)
       // Leave the lower margin for the ferrule, power strip and HUD.
       const slope = Math.min(tilt, (pose.elevation ?? 0) + .177)
       const compact = 1 - THREE.MathUtils.smoothstep(h, 335, 600)
       const recenter = Math.max(compact, THREE.MathUtils.smoothstep(slope, .36, .77))
-      y = mix(mix(-.146 + .067 * wide, -.076, recenter), -.01, clamp((zoom - 1) / 1.8, 0, 1))
+      y = mix(mix(-.146 + .060 * wide, -.076, recenter), -.01, clamp((zoom - 1) / 1.8, 0, 1))
       // When bridging over a ball, a fixed field of view can show the
       // shaft but lose the entire far half of the table. Share the extra
       // angle between looking up and widening the lens. Fit the diagonal
@@ -164,7 +167,7 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
     } else {
       az += pose.azimuth
       const anchor = pose.anchor ?? cue
-      const orbit = clamp(Math.abs(pose.azimuth) / 1.45, 0, 1)
+      const orbit = clamp(Math.abs(wrap(pose.azimuth)) / 1.45, 0, 1)
       const bias = pose.crouchInspect ? 1 :
         (1 - orbit) * ((pose.anchor ? 0 : .55) + .35 * clamp(zoom - 1, 0, 1))
       goal.set(anchor.x * bias, R, anchor.z * bias)
@@ -242,7 +245,9 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       // the opposite end while holding A/D must not switch arc mid-walk.
       const shift = wrap(az - from.finalYaw)
       from.finalYaw += shift
-      if (pose.turn && from.walk) from.yaw += shift
+      // A step taken while rising changes the player's bearing immediately.
+      // Only the vertical movement should still be easing at this point.
+      if (pose.turn && (from.walk || pose.station)) from.yaw += shift
       yaw = mix(from.yaw, from.finalYaw, k)
       pitch = mix(from.pitch, tilt, k)
       framePitch = mix(from.framePitch, aimUp, k)

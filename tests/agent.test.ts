@@ -155,7 +155,7 @@ test('custom shots can bypass the shortlist with valid setup and detached table 
   shot.power = .8
   assert.equal(result?.decision.shot?.power, .53)
   for (const invalid of [{ power: NaN }, { direction: { x: 0, z: 0 } }, { side: 2 },
-    { elevation: -1 }, { vertical: '0' }, { power: 0 }]) {
+    { elevation: -1 }, { vertical: '0' }, { power: -.01 }]) {
     const reject = await chooseWithAgent(frame, local, () =>
       ({ shot: { ...shot, ...invalid }, nomination: 21 } as PlayerReply), signal())
     assert.equal(reject?.source, 'local')

@@ -6,7 +6,7 @@ test('a wheel notch is signed, fractional, and independent of delta mode', () =>
   for (const sign of [-1, 1]) {
     assert.equal(wheelPixels(120 * sign, 0), 120 * sign)
     assert.equal(wheelPixels(3 * sign, 1), 120 * sign)
-    assert.equal(wheelPixels(sign, 2), 120 * sign)
+    assert.equal(wheelPixels(sign, 2), 79 * sign)
     assert.equal(wheelPixels(.25 * sign, 0), .25 * sign)
   }
   assert.equal(wheelPixels(NaN, 0), 0)

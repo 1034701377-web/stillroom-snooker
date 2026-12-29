@@ -135,7 +135,7 @@ test('opening state, D placement and the public stroke gate preserve the caller 
   assert.equal(placeCue(safe, valid), safe)
   assert.deepEqual(f, start)
   assert.equal(concede(f), f)
-  for (const bad of [{ power: 0 }, { side: Infinity }, { vertical: -1.1 }, { elevation: -1 },
+  for (const bad of [{ power: -.001 }, { power: NaN }, { side: Infinity }, { vertical: -1.1 }, { elevation: -1 },
     { direction: { x: 0, z: 0 } }]) assert.ok(validateShot(f, { ...shot, ...bad }))
 })
 

@@ -14,6 +14,39 @@ function pose(angle = 0): Pose {
 const sizes = [[1280, 800], [1280, 720], [1680, 720], [1024, 768], [834, 1112],
   [390, 844], [844, 390], [360, 780], [320, 568], [1440, 900]]
 
+test('a low desktop eye preserves the white and separates near and far ball sizes', () => {
+  const camera = new PerspectiveCamera()
+  const balls = rack()
+  const view: Pose = { ...pose(), mode: 'cue', tilt: normalPitch, elevation: .035 }
+  cameraRig(camera)(view, 1280, 800, 1)
+  const diameter = (index: number) => {
+    const b = balls[index]
+    const x = (offset: number) => new Vector3(b.x, b.y, b.z + offset).project(camera).x
+    return Math.abs(x(b.r) - x(-b.r)) * 640
+  }
+  assert.ok(Math.abs(diameter(0) - 108) < 2)
+  assert.ok(Math.abs(diameter(19) - 32) < 1.5)
+  assert.ok(diameter(1) < 21)
+})
+
+test('an observer can keep circling during the rise without moving the line of the next shot', () => {
+  const camera = new PerspectiveCamera()
+  const update = cameraRig(camera)
+  const view = pose()
+  view.station = { cue: view.cue, direction: view.direction }
+  update({ ...view, mode: 'cue', tilt: normalPitch }, 1280, 800, 0)
+  const steps: number[] = []
+  for (let i = 0; i <= 8; ++i) {
+    update({ ...view, turn: 'sweep', azimuth: i * .06, stanceMs: 85 * i }, 1280, 800, 500 + i * 85)
+    const d = camera.getWorldDirection(new Vector3())
+    steps.push(Math.atan2(d.z, d.x))
+  }
+  for (let i = 1; i < steps.length; ++i) assert.ok(Math.abs(steps[i] - steps[i - 1] - .06) < 1e-6)
+  const eye = camera.position.clone()
+  update({ ...view, azimuth: .48, cue: rack()[19], direction: heading(-2.8) }, 1280, 800, 1300)
+  assert.ok(eye.distanceTo(camera.position) < 1e-8)
+})
+
 test('the home composition leaves the rail clear of the menu and tools', () => {
   for (const [w, h] of [...sizes, [630, 600], [768, 1024], [2560, 1080]]) {
     const camera = new PerspectiveCamera(42, 1, .012, 52)

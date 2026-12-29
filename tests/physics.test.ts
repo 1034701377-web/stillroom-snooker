@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, RADIUS as R, rack } from '../src/game/table.ts'
 import type { Ball, Shot } from '../src/game/types.ts'
-import { cushion, type Body } from '../src/physics/contact.ts'
+import { ballTransfer, collide, cushion, type Body } from '../src/physics/contact.ts'
 import { bed } from '../src/physics/bed.ts'
 import { Replay } from '../src/game/replay.ts'
 import { newFrame } from '../src/rules/index.ts'
@@ -36,6 +36,33 @@ test('cue and natural-roll inverse functions agree over pocket and break speeds'
   assert.equal(powerForSpeed(-1), 0)
 })
 
+test('the wheel endpoints and the default stroke reproduce the measured centre-ball travel', () => {
+  // Distances in metres. Sample at a fixed time before the cushion rather
+  // than a frame index, which varies with speed and the replay sample rate.
+  const elevation = Math.asin(.0350163914)
+  for (const [power, early, stop] of [
+    [0, .01857, .04713], [.02, .02892, .10001], [.08, .06521, .39077],
+    [.14, .11035, .89563], [.2, .16539, 1.62689], [.26, .23171, 2.59190],
+    [.44, .50282], [.5, .61174], [.56, .72928], [1, 1.85418]
+  ]) {
+    const start = ball(0, -1.04, -.145)
+    const sim = simulate([start], stroke(power, 1, 0, { elevation }))
+    const travel = (t: number) => {
+      const i = sim.frames.findIndex(f => f.t >= t)
+      assert.ok(i > 0)
+      const a = sim.frames[i - 1], b = sim.frames[i]
+      return a.xyz[0] + (b.xyz[0] - a.xyz[0]) * (t - a.t) / (b.t - a.t) - start.x
+    }
+    assert.ok(Math.abs(travel(.2004) - early) < .0015, `initial travel at ${power}`)
+    if (stop !== undefined) {
+      assert.equal(sim.events.length, 0)
+      assert.ok(Math.abs(sim.balls[0].x - start.x - stop) < .004, `stop at ${power}`)
+    }
+    if (power === .5) assert.ok(Math.abs(travel(1.002) - 2.39688) < .005)
+    assert.ok(sim.frames.every(f => Math.abs(f.xyz[1] - R) < 1e-6), 'no artificial hop at a flat bridge')
+  }
+})
+
 test('level centre strikes slide, then roll to a stop without drift or reversal', () => {
   for (const power of [.02, .05, .1, .2]) {
     const s = simulate([ball(0)], stroke(power))
@@ -47,6 +74,22 @@ test('level centre strikes slide, then roll to a stop without drift or reversal'
     assert.equal(s.balls[0].y, R)
     assert.equal(s.events.length, 0)
     assert.ok(s.frames.every(({ xyz }, i) => !i || xyz[0] >= s.frames[i - 1].xyz[0]))
+  }
+})
+
+test('soft straight reds and the following white both stop at pocket weight', () => {
+  // Centre spacing, stroke, red travel and white run-on after contact (m).
+  // Vary the approach independently of power, keeping both balls off the rails.
+  for (const [spacing, power, red, white] of [
+    [.18, .08, .146, .024], [.18, .14, .436, .076], [.18, .2, .871, .162],
+    [.52, .14, .238, .040], [.52, .2, .667, .121], [1.06, .2, .349, .060]
+  ]) {
+    const target = -1.04 + spacing
+    const s = simulate([ball(0, -1.04, -.145), ball(1, target, -.145)],
+      stroke(power, 1, 0, { elevation: .035 }))
+    assert.deepEqual(s.events.map(e => e.kind), ['ball'])
+    assert.ok(Math.abs(s.balls[1].x - target - red) < .007, `red at ${spacing} / ${power}`)
+    assert.ok(Math.abs(s.balls[0].x - target + 2 * R - white) < .004, `white at ${spacing} / ${power}`)
   }
 })
 
@@ -272,6 +315,25 @@ function body(): Body {
   return { ...ball(0), vx: 0, vy: 0, vz: 0, sx: 0, sy: 0, sz: 0,
     pocket: -1, awake: true, restedAt: 0 }
 }
+
+test('ball contacts conserve planar momentum and never add kinetic energy', () => {
+  const energy = (b: Body) => b.vx ** 2 + b.vy ** 2 + b.vz ** 2 + .4 * (b.sx ** 2 + b.sy ** 2 + b.sz ** 2)
+  let last = 1
+  for (const speed of [.02, .15, .5, 1, 2, 4, 8, 10]) {
+    const transfer = ballTransfer(speed)
+    assert.ok(transfer < last && transfer >= .986)
+    last = transfer
+    for (const vz of [-1, 0, 1]) for (const sy of [-2, 0, 2]) for (const sz of [-speed, 0, speed]) {
+      const a = { ...body(), vx: speed, vz, sy, sz }
+      const b = { ...body(), i: 1, n: 1, x: 2 * R }
+      const before = energy(a) + energy(b)
+      collide(a, b, 0)
+      assert.ok(Math.abs(b.vx - speed * transfer) < 1e-10)
+      assert.ok(Math.abs(a.vx + b.vx - speed) + Math.abs(a.vz + b.vz - vz) < 1e-10)
+      assert.ok(energy(a) + energy(b) <= before + 1e-12)
+    }
+  }
+})
 
 test('normal restitution softens with impact and a spinning contact widens or checks the rebound', () => {
   const ratios = [.1, 1, 3, 8].map(speed => {

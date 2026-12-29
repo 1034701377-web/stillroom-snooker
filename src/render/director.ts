@@ -5,7 +5,7 @@ import { rotationsFor } from '../physics/index.ts'
 import { clamp } from '../game/aim.ts'
 import type { CameraMode, Picture, Pose, View } from './view.ts'
 import { createPlan } from './plan.ts'
-import { contactMs, cueMotion, deliveryMs, lowerMs, normalPitch, readyGap, riseMs, sightPitch, smooth, standMs, watchContact } from './stroke.ts'
+import { contactMs, cueMotion, deliveryMs, lowerMs, normalPitch, readyGap, riseMs, sightPitch, smooth, standMs } from './stroke.ts'
 
 export async function openTable(canvas: HTMLCanvasElement): Promise<View> {
   const context = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' })
@@ -28,7 +28,7 @@ export class Director {
   private lifting?: Shot
   private cueMotion?: (t: number) => number
   private fromCue = false
-  private standAt = riseMs
+  private station?: Pose['station']
   private pausedMs = 0
   private centering?: { start: number, side: number, vertical: number }
   private lookYaw = 0
@@ -56,6 +56,7 @@ export class Director {
   }
 
   get moving() { return !!this.replay }
+  get canWatch() { return this.view.threeD && this.moving && !this.pausedAt }
   get canSkip() { return this.moving && this.skippable && !this.pausedAt }
   get cueView() { return this.mode === 'cue' }
 
@@ -71,31 +72,69 @@ export class Director {
     this.lookYaw = this.lookPitch = 0
     this.aimOffsetYaw = this.aimOffsetPitch = 0
     if (reset) {
+      this.station = undefined
       this.azimuth = 0
       this.tilt = .47
     }
     this.invalidate()
   }
 
+  // Keep a player-selected line of sight when the next turn is prepared.
+  // The cue, prediction, AI and network still use the recorded shot.
+  private keepStation() {
+    if (!this.canWatch || this.station) return
+    const { cue, direction } = this.picture.pose
+    this.station = { cue, direction }
+  }
+
+  watch(mode: 'table' | 'top' | 'low' | 'reset') {
+    if (!this.canWatch) return
+    this.keepStation()
+    const next = mode === 'top' ? 'top' : 'table'
+    if (next !== this.mode || this.crouchInspect !== (mode === 'low')) this.stanceAt = performance.now()
+    this.mode = next
+    this.crouchInspect = mode === 'low'
+    if (mode === 'reset' || mode === 'top') {
+      this.lookYaw = this.lookPitch = 0
+      this.zoom = 1
+    }
+    if (mode === 'reset') {
+      this.azimuth = 0
+      this.tilt = .47
+    }
+    this.changed()
+    this.invalidate()
+  }
+
   crouch(down: boolean) {
-    if (this.mode !== 'table' || this.moving || down === this.crouchInspect) return
+    if (this.canWatch && down) return this.watch('low')
+    if (this.mode !== 'table' || down === this.crouchInspect) return
     this.crouchInspect = down
     this.stanceAt = performance.now()
     this.invalidate()
   }
 
   look(dx: number, dy: number) {
-    if (!this.view.threeD || this.moving || this.mode === 'top') return
+    if (!this.view.threeD || this.mode === 'top' || this.pausedAt) return
+    this.keepStation()
     this.lookYaw = clamp(this.lookYaw + dx * .001225, -1.35, 1.35)
     this.lookPitch = clamp(this.lookPitch + dy * .00072, -.68, .47)
     this.invalidate()
   }
 
-  align() {
-    const angle = this.azimuth
+  align(delta = 0) {
+    // A nudge after watching moves both bearings by the same increment.
+    // W or a table pick explicitly returns to the new shot's sight line.
+    if (this.station && delta) {
+      this.azimuth += delta
+      this.invalidate()
+      return delta
+    }
+    const angle = this.station ? 0 : this.azimuth
+    this.station = undefined
     this.azimuth = 0
     this.invalidate()
-    return angle
+    return angle + delta
   }
 
   hover(p: Point | null, legal?: boolean) {
@@ -111,10 +150,18 @@ export class Director {
     this.invalidate()
   }
 
+  walk(radians: number) {
+    if (!this.canWatch) return
+    this.keepStation()
+    if (this.mode === 'top') this.watch('table')
+    this.azimuth += radians
+    this.invalidate()
+  }
+
   orbit(dx: number, dy: number) {
-    if (!this.view.threeD) return
-    if (this.cueView) {
-      if (this.moving) return
+    if (!this.view.threeD || this.pausedAt) return
+    this.keepStation()
+    if (this.cueView && !this.moving) {
       this.returning = 0
       this.aimOffsetYaw = clamp(this.aimOffsetYaw + dx * .001, -.18, .18)
       this.aimOffsetPitch = clamp(this.aimOffsetPitch + dy * .001, -.06, .19)
@@ -130,7 +177,9 @@ export class Director {
   }
 
   magnify(factor: number) {
-    this.zoom = clamp(this.zoom * factor, this.cueView ? .62 : .82, this.cueView ? 2.8 : 2.3)
+    this.keepStation()
+    const close = this.cueView && !this.moving
+    this.zoom = clamp(this.zoom * factor, close ? .62 : .82, close ? 2.8 : 2.3)
     this.invalidate()
   }
 
@@ -160,7 +209,6 @@ export class Director {
     this.lowering = false
     this.lifting = undefined
     this.fromCue = this.cueView
-    this.standAt = this.fromCue ? watchContact(stroke) : riseMs
     this.cueMotion = cueMotion(stroke.before.balls, stroke.shot)
     this.show(stroke.before.balls, stroke.shot, readyGap(stroke.shot.power), this.fromCue || !this.view.threeD, false)
     this.replay = new Replay(stroke)
@@ -198,13 +246,22 @@ export class Director {
 
   skip(naturalEnd = false) {
     const done = this.finish
-    if (this.cueView && this.moving) this.camera('table', true)
+    if (this.cueView && this.moving) this.rise(performance.now())
     this.stop(naturalEnd)
     done?.()
   }
 
   invalidate() {
     if (!this.frameId) this.frameId = requestAnimationFrame(this.draw)
+  }
+
+  private rise(at: number) {
+    // Standing up must never cancel an orbit, mouse drag or zoom.
+    this.mode = 'table'
+    this.stanceAt = at
+    this.aimOffsetYaw = this.aimOffsetPitch = this.returning = 0
+    this.changed()
+    this.invalidate()
   }
 
   private pan(ball: Ball) {
@@ -228,9 +285,8 @@ export class Director {
       const { shot, before, sim } = replay.stroke
       const ms = now - this.started - contactMs
       const t = ms / 1000
-      const sinceRise = ms - this.standAt
-      const fixedCue = this.fromCue && sinceRise < 0 && this.standAt > riseMs
-      scene.rolling = (fixedCue || sinceRise >= standMs) && !this.pausedAt
+      const sinceRise = ms - riseMs
+      scene.rolling = ms >= 0 && !this.pausedAt
       if (scene.shot) scene.pullback = this.cueMotion!(t)
       if (t >= 0) {
         if (!this.struck && t < .24) this.sound.strike(shot, this.pan(before.balls[0]))
@@ -241,16 +297,10 @@ export class Director {
         })
         scene.balls = replay.balls
         scene.rotations = replay.rotations
-        if (sinceRise >= 0 && this.cueView) {
-          // Keep the shot line and fixed anchor. The rig glides up without
-          // chasing the white or switching to its distant follow camera.
-          this.camera('table', true)
-          this.stanceAt = this.started + contactMs + this.standAt
-          this.changed()
-        }
-        if (this.fromCue) scene.carry = smooth(sinceRise / (standMs * .86))
-        if (this.fromCue ? sinceRise >= standMs * .86 : ms >= 150) scene.shot = null
-        if (t >= sim.duration && (!this.fromCue || sinceRise >= standMs)) return this.skip(true)
+        if (sinceRise >= 0 && this.cueView) this.rise(this.started + contactMs + riseMs)
+        if (this.fromCue) scene.carry = smooth(sinceRise / 350)
+        if (this.fromCue ? sinceRise >= 350 : ms >= 150) scene.shot = null
+        if (t >= sim.duration) return this.skip(true)
         if (t >= .8 && !this.skippable) {
           this.skippable = true
           this.changed()
@@ -271,6 +321,7 @@ export class Director {
       }
     }
     pose.mode = this.mode
+    pose.station = this.station
     pose.stanceMs = Math.max(0, now - this.stanceAt)
     pose.zoom = this.zoom
     pose.azimuth = this.azimuth

@@ -48,7 +48,9 @@ export function baulkOptions(frame: Frame, on: Ball[], attacks: Lane[]) {
       const shot = { direction, power: pace, side: 0, vertical: height, elevation: .035 }
       const plan: Plan = { target, shot, kind: 'safety', pocket: null }
       plans.push(plan)
-      pairs.push({ ...plan, shot: { ...shot, power: pace + .054 } })
+      // The white can cross the baulk colours or rebound off the end rail
+      // within a small pace window. Sample nearby speeds before interpolating.
+      pairs.push({ ...plan, shot: { ...shot, power: pace + .04 } })
     }
   }
   // A thick cut can use draw. A thin cut can run the white around the

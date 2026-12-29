@@ -142,6 +142,7 @@ export function controls(threeD: boolean) {
   const desk = `<section><h3>At the table</h3><dl>
     ${threeD ? row('<kbd>W</kbd> / <kbd>S</kbd>', 'Aim or stand. ↑ and ↓ work too.') +
       row(mouse('drag'), 'Look around without turning the cue.') +
+      row('Balls in motion', 'A / D to walk, drag to look, right-drag to move. Scroll to zoom.') +
       row('<kbd>X</kbd> / <kbd>R</kbd>', 'Hold X to crouch. R resets your view.') +
       row('<kbd>T</kbd> / <kbd>V</kbd>', 'Overhead or cycle views') +
       row(mouse('click'), 'Click a target in overhead view to line up.') :
@@ -155,7 +156,7 @@ export function controls(threeD: boolean) {
     ${row('<kbd>A</kbd> / <kbd>D</kbd>', 'Move left or right around the white. Tap for a nudge, hold to turn.')}
     ${row(mouse('wheel'), 'Scroll up for less power, down for more.')}
     ${row('Arrow keys', threeD ? '← and → work like A and D.' : '← and → aim. ↑ and ↓ adjust power.')}
-    ${row('<kbd>Shift</kbd>', 'Fine aim or power adjustment')}
+    ${row('<kbd>Shift</kbd>', threeD ? 'Fine aim with A / D or the arrow keys' : 'Fine aim or power with the arrow keys')}
     ${row('<kbd>Alt</kbd> + ' + mouse('spin'), 'Drag to move the tip for spin.')}
     ${row('<kbd>C</kbd>', 'Centre the tip')}
     ${row('<kbd>Alt</kbd> + ' + mouse('wheel'), 'Raise or lower the cue')}

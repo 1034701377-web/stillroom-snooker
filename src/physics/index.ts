@@ -5,7 +5,7 @@ import { collide, cushion, kick, splitHit, strike, type Body } from './contact.t
 import { observe } from './stroke.ts'
 import { nextHit } from './sweep.ts'
 
-export { cueSpeed, initialDirection, powerForSpeed, rollingDistance, speedForDistance, SLIDE_DECEL, SIDE_SPIN_GAIN, VERTICAL_SPIN_GAIN } from './contact.ts'
+export { ballTransfer, cueSpeed, initialDirection, powerForSpeed, rollingDistance, speedForDistance, SLIDE_DECEL, SIDE_SPIN_GAIN, VERTICAL_SPIN_GAIN } from './contact.ts'
 
 export function rotationsFor(balls: readonly Ball[]) {
   const q = new Float32Array(4 * balls.length)
@@ -80,7 +80,7 @@ function run(balls: readonly Ball[], shot: Shot, options?: TrialOptions, trace?:
   }
 
   sample(0)
-  if (cue && shot.power > 0 && (shot.direction.x || shot.direction.z)) {
+  if (cue && shot.power >= 0 && (shot.direction.x || shot.direction.z)) {
     const tip = strike(cue, shot)
     sim.cueStrikes = 1
     const stroke = observe(cue, live, tip, sim)

@@ -122,8 +122,10 @@ function evaluate(frame: Frame, plan: Plan, after: Frame, sim: Simulation, skill
     // search. Without a colour for cover, combinations and containing
     // replies are available even when there is no clear pocket line.
     const close = covered || next.hidden ? 0 : clamp((.82 - nearest) / .7)
+    // A genuine snooker is valuable even when no direct pot was available
+    // anyway: the opponent must first find a legal route to a red.
     const contain = reds
-      ? .31 * rail + .42 * separation + .11 * baulk + safe * (1.16 * deep * separation + (covered ? .36 : 0)) - .68 * close
+      ? .31 * rail + .42 * separation + .11 * baulk + safe * (1.16 * deep * separation + (covered ? 1 : 0)) - .68 * close
       : .6 * rail + .55 * clamp(nearest / 2) + .25 * baulk
     const opening = plan.kind === 'break' ? 4 * (baulk - .6) : 0
     const leak = potential * (margin > 0 ? 1.2 : 1)

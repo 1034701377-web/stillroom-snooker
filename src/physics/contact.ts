@@ -24,12 +24,20 @@ export const SIDE_SPIN_GAIN = 1.18
 const roll = .105
 const drag = .172
 
-// The soft-stroke and break ranges meet with the same value and slope.
-// Taper the offset below pocket weight so a feather touch tends to zero.
-const knee = .16, offset = .12
-const drive = 3.47, acceleration = 5.99
-const softDrive = drive + 2 * offset / knee
-const softAcceleration = acceleration - offset / (knee * knee)
+// The control is a backswing position, including a playable feather touch
+// at the lower stop. For soft strokes fit the stopping point on an empty
+// bed. At break speeds the useful observation is the first 200 ms of travel.
+// Blend across the range where the first cushion starts to intervene.
+const feather = .144, drive = 3.426, rise = 5.71
+const softEnd = .25, firmStart = .36
+function centreSpeed(p: number) {
+  const soft = feather + p * (drive + rise * p)
+  if (p <= softEnd) return soft
+  const firm = .12 + p * (3.47 + 5.99 * p)
+  if (p >= firmStart) return firm
+  const x = (p - softEnd) / (firmStart - softEnd)
+  return soft + (firm - soft) * x * x * (3 - 2 * x)
+}
 
 // Off-centre strikes divert some of the impulse into rotation. Share the
 // same transfer with the inverse used for position play.
@@ -39,18 +47,26 @@ function transfer(vertical: number, side: number) {
 
 export function cueSpeed(power: number, vertical = 0, side = 0) {
   const p = Math.min(1, Math.max(0, power))
-  const speed = p < knee ? p * (softDrive + softAcceleration * p) : offset + p * (drive + acceleration * p)
-  return speed * transfer(vertical, side)
+  return centreSpeed(p) * transfer(vertical, side)
 }
 
 export function powerForSpeed(speed: number, vertical = 0, side = 0) {
   speed /= transfer(vertical, side)
-  if (speed >= cueSpeed(1)) return 1
-  const soft = speed < cueSpeed(knee)
-  const v = Math.max(0, soft ? speed : speed - offset)
-  const a = soft ? softAcceleration : acceleration
-  const b = soft ? softDrive : drive
-  return 2 * v / (b + Math.sqrt(b * b + 4 * a * v))
+  if (speed <= feather) return 0
+  if (speed >= centreSpeed(1)) return 1
+  if (speed >= centreSpeed(firmStart)) {
+    const v = speed - .12
+    return 2 * v / (3.47 + Math.sqrt(3.47 ** 2 + 4 * 5.99 * v))
+  }
+  const v = speed - feather
+  let p = 2 * v / (drive + Math.sqrt(drive ** 2 + 4 * rise * v))
+  if (p <= softEnd) return p
+  // Only this narrow blend needs an iterative inverse.
+  for (let i = 0; i < 4; i++) {
+    const slope = (centreSpeed(p + 1e-5) - centreSpeed(p - 1e-5)) * 5e4
+    p += (speed - centreSpeed(p)) / slope
+  }
+  return p
 }
 
 /** Travel in natural roll under dv/dt = -roll - drag*v. */
@@ -88,6 +104,20 @@ export function kick(b: Body, dt: number) {
   if (!b.active || b.y !== b.r || b.vy !== 0 || b.pocket >= 0) {
     b.vy -= G * dt
     return
+  }
+  // At high rates of spin the cloth resists the developing roll. Apply
+  // the resisting torque only while sliding builds forward spin, capped
+  // by available friction. Rolling and screw use their own losses.
+  const spin2 = b.sx * b.sx + b.sz * b.sz
+  const forward = b.sx * b.vz - b.sz * b.vx
+  if (spin2 > .82 * .82 && forward - spin2 > 1e-9) {
+    const ux = b.vx + b.sz, uz = b.vz - b.sx
+    const skid = Math.min(dt, Math.sqrt(ux * ux + uz * uz) / (3.5 * SLIDE_DECEL))
+    const u = Math.sqrt(spin2)
+    const brake = Math.min(1.5, 2.3 * (u - .82))
+    const keep = 1 - skid * brake / u
+    b.sx *= keep
+    b.sz *= keep
   }
   const sliding = slip(b, SLIDE_DECEL * dt)
   if (sliding >= SLIDE_DECEL * dt) return
@@ -138,7 +168,8 @@ function launch(b: Motion, shot: Shot) {
   b.sx = forwardSpin * z + sideSpin * x * s
   b.sy = sideSpin * c
   b.sz = -forwardSpin * x + sideSpin * z * s
-  bounce(b, speed * s)
+  if (speed * s <= .35) slip(b, .115 * speed * s)
+  else bounce(b, speed * s)
   return { x, z, c, s, side, follow, speed }
 }
 
@@ -163,6 +194,13 @@ export function strike(b: Body, shot: Shot) {
   }
 }
 
+/** Fraction of the normal closing speed passed to a like ball at rest.
+ * A soft impact deforms the resin less than a firm one. Use the same
+ * law for a single contact, either face of a split and the AI estimate. */
+export function ballTransfer(speed: number) {
+  return .986 + .012 / (1 + speed * speed / 2.25)
+}
+
 /** The normal impulse transfers momentum. Tangential friction couples the
  * two spins; its effective inverse mass is 1 + 1 + 5/2 + 5/2. */
 export function collide(a: Body, b: Body, at: number, impulse?: number) {
@@ -181,9 +219,11 @@ export function collide(a: Body, b: Body, at: number, impulse?: number) {
   // Its vertical restitution approaches that of the ball/cloth pair.
   const backed = ny < 0 ? b.y === b.r && b.vy === 0 : a.y === a.r && a.vy === 0
   const support = backed ? ny * ny : 0
-  const normal = impulse ?? (1.972 - .537 * support) * speed / (2 - support)
-  const friction = .021 + .037 / (1 + 2 * slip)
-  const scale = slip > 0 ? Math.min(1 / 7, normal * friction / slip) : 0
+  const response = 2 * ballTransfer(speed)
+  const normal = impulse ?? (response + (1 + clothRestitution - response) * support) * speed / (2 - support)
+  // Coulomb limit for polished resin. At small slip the no-slip impulse
+  // already sets the cap. Extra grip there made soft reds fall short.
+  const scale = slip > 0 ? Math.min(1 / 7, normal * .028 / slip) : 0
   const jx = nx * normal + tx * scale
   const jy = ny * normal + ty * scale
   const jz = nz * normal + tz * scale
@@ -223,8 +263,9 @@ export function splitHit(a: Body, b: Body, all: Body[], at: number) {
     const v = (a.vx * x + a.vz * z) / r
     if (v <= 0) continue
     const dot = (nx * x + nz * z) / r
-    const scale = 1.972 / (4 - dot * dot)
-    const j1 = (2 * u - dot * v) * scale, j2 = (2 * v - dot * u) * scale
+    const scale = 2 / (4 - dot * dot)
+    const first = u * ballTransfer(u), second = v * ballTransfer(v)
+    const j1 = (2 * first - dot * second) * scale, j2 = (2 * second - dot * first) * scale
     if (j1 <= 0 || j2 <= 0) continue
     const left = { ...a }, right = { ...a }
     const speed = collide(left, b, at, j1)
@@ -252,7 +293,11 @@ export function cushion(b: Body, nx: number, nz: number) {
   // restitution. Use dimensionless local ratios on curved jaws as well.
   const draw = Math.min(1, Math.max(0, -spinAlong / speed))
   const glance = travel * travel / (travel * travel + 4 * speed * speed)
-  const restitution = .959 - .04 * speed / (2 + speed) - .05 * draw - .055 * glance
+  const rolling = Math.min(1, Math.max(0, spinAlong / speed))
+  // A rolling ball loads the rubber above its equator. The added return
+  // fades on a light brush, and is absent on a stun or screw shot.
+  const support = .024 * rolling * speed * speed / (speed * speed + 1.5)
+  const restitution = .959 + support - .04 * speed / (2 + speed) - .05 * draw - .055 * glance
   const normal = speed * (1 + restitution)
   // Couple the two friction impulses with an elliptical limit. The rubber
   // grips a little more strongly when the ball is still drawing back.

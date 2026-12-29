@@ -4,11 +4,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { interior } from './room/interior.ts'
 import { height, lampY, glassHeight, paintCeiling, paintFloor, type Wall } from './room/paint.ts'
 
-const plans: Wall[] = [
-  { name: 'bar', half: 4.2, lamp: 2.04 },
-  { name: 'window', half: 5.2, lamp: 2.76 },
-  { name: 'end', half: 4.2, lamp: 1.94 },
-  { name: 'bench', half: 5.2, lamp: 2.76 },
+const plans: (Wall & { radiance: number })[] = [
+  { name: 'bar', half: 4.2, lamp: 2.04, radiance: .68 },
+  { name: 'window', half: 5.2, lamp: 2.76, radiance: .84 },
+  { name: 'end', half: 4.2, lamp: 1.94, radiance: 1.34 },
+  { name: 'bench', half: 5.2, lamp: 2.76, radiance: .5 },
 ]
 
 export function createRoom(): THREE.Group {
@@ -128,17 +128,38 @@ export function environment(renderer: THREE.WebGLRenderer, room: THREE.Group) {
   card(emitter(.012, .16, .043), 3.57, 1.78, -.19).rotation.x = -Math.PI / 2
   card(emitter(1.8, 1.73, 1.59), 2.85, .77, glassHeight).rotation.x = Math.PI / 2
   card(emitter(12.3, 11.87, 10.95), 2.85, .55, glassHeight - .001).rotation.x = Math.PI / 2
-  const amber = emitter(1.55, .68, .22)
   plans.forEach((wall, i) => {
-    for (const s of [-1, 1]) {
-      const light = card(amber, .216, .30, lampY - .84)
+    // The slats and wood panels change the apparent brightness of the
+    // same lamp. Preserve the little twin reflections on the nearest wall.
+    const level = wall.radiance
+    const amber = emitter(4.4 * level, 2.2 * level, .71 * level)
+    for (const s of [-1, 1]) for (const end of [-1, 1]) {
+      const light = card(amber, .188, .054, lampY - .84 + end * .142)
       light.rotation.y = (i - 1) * Math.PI / 2
       light.translateZ(wall.half === 4.2 ? -4.99 : -3.99)
       light.translateX(s * wall.lamp)
     }
   })
+  // The narrow view of the night sky under the blinds. A broad return
+  // would light the whole table, while the slit just catches the resin.
+  const sky = emitter(1.42, 1.49, 1.93)
+  for (let i = -1; i <= 1; i++) {
+    const slit = card(sky, 1.125, .044, .958 - .84 + .015)
+    slit.position.setX(i * 1.193).setZ(-4.04)
+  }
+  // A reflected brass clip above each set of cues and the picture light
+  // break up the dark band between the sconces. These are probe-only.
+  const brass = emitter(4.72, 2.93, .73)
+  for (const sign of [-1, 1]) {
+    const clip = card(brass, .458, .071, 1.84 - .84)
+    clip.rotation.y = Math.PI / 2
+    clip.position.setX(-4.975).setZ(sign * .87)
+  }
+  const picture = card(emitter(3.65, 2.38, 1.58), .88, .047, 2.405 - .84)
+  picture.rotation.y = -Math.PI / 2
+  picture.position.x = 5.01
   const pmrem = new THREE.PMREMGenerator(renderer)
-  const result = pmrem.fromScene(envScene, .03, .05, 20, { size: 128 })
+  const result = pmrem.fromScene(envScene, .018, .05, 20, { size: 256 })
   pmrem.dispose()
   panel.dispose()
   surfaces.forEach(m => m.dispose())

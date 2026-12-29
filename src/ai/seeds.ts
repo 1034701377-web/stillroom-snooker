@@ -3,7 +3,7 @@
 import type { Frame } from '../game/frame.ts'
 import { BAULK, POCKETS } from '../game/table.ts'
 import type { Ball, Point, Shot } from '../game/types.ts'
-import { cueSpeed, initialDirection, powerForSpeed, rollingDistance, SIDE_SPIN_GAIN, SLIDE_DECEL, speedForDistance, VERTICAL_SPIN_GAIN } from '../physics/index.ts'
+import { ballTransfer, cueSpeed, initialDirection, powerForSpeed, rollingDistance, SIDE_SPIN_GAIN, SLIDE_DECEL, speedForDistance, VERTICAL_SPIN_GAIN } from '../physics/index.ts'
 import { canPlaceCue, COLOURS, inspect, nominate, placeCue, RED } from '../rules/index.ts'
 import { banks, doubles } from './cushions.ts'
 import { baulkOptions } from './safety.ts'
@@ -133,7 +133,8 @@ type Route = Lane & Setup
 
 export function attack(route: Route, extra = .5, vertical = 0): Plan {
   const { target, pocket, cut, cueLength, direction, length, kind } = route
-  const impact = initialSpeed(length + extra) / (.986 * cut)
+  const delivery = initialSpeed(length + extra)
+  const impact = delivery / (ballTransfer(delivery) * cut)
   const power = powerForSpeed(initialSpeed(cueLength, impact, vertical), vertical)
   const { placement, freeBall, nomination } = route
   return { placement, freeBall, nomination, target: target.i, pocket, kind, shot: stroke(direction, power, vertical) }

@@ -1,6 +1,5 @@
 import { clamp, guide } from '../game/aim.ts'
 import type { Ball, Point, Shot } from '../game/types.ts'
-import type { Stroke } from '../game/replay.ts'
 import { TIP_OFFSET } from '../game/table.ts'
 import { cueSpeed } from '../physics/contact.ts'
 
@@ -8,35 +7,9 @@ export const readyGap = (power: number) => .016 + .016 * power
 export const drawGap = (power: number) => .022 + .201 * power
 export const drawMs = 185, holdMs = 30, deliveryMs = 90
 export const contactMs = drawMs + holdMs + deliveryMs
-export const riseMs = 202
+// Recovery depends only on the delivery. The player can move throughout.
+export const riseMs = 410
 export const lowerMs = 475, standMs = 570
-
-/** Keep a close object in sight through its first rebound or rattle. Never
- * follow a return across the table, a break, or a ball outside the shot line.
- * This changes only the camera clock, not the speed of the replay. */
-export function watchContact({ before, shot, sim }: Stroke) {
-  const id = sim.firstHits[0], cue = before.balls[0], object = before.balls[id]
-  if (!object || sim.firstHits.length !== 1 || Math.hypot(object.x - cue.x, object.z - cue.z) > 1.25) return riseMs
-  let wait = riseMs, struck = false, sample = 0
-  for (const e of sim.events) {
-    if (e.t > .96) break
-    if (e.kind === 'ball' && (e.i === id || e.j === id)) {
-      if (struck) break
-      struck = true
-      continue
-    }
-    if (!struck || e.i !== id || (e.kind !== 'cushion' && e.kind !== 'leather' && e.kind !== 'pot')) continue
-    while (sample < sim.frames.length && sim.frames[sample].t < e.t) sample++
-    const at = sim.frames[sample]?.xyz
-    if (!at) break
-    const x = at[3 * id] - cue.x, z = at[3 * id + 2] - cue.z
-    const d = shot.direction, ahead = x * d.x + z * d.z
-    if (ahead < .05 || Math.abs(x * d.z - z * d.x) > .52 * ahead + .12) break
-    wait = Math.max(wait, e.t * 1000 + 160)
-    if (e.pocket === undefined || e.kind === 'pot') break
-  }
-  return wait
-}
 
 export function smooth(t: number) {
   const f = clamp(t, 0, 1)
@@ -74,7 +47,9 @@ export function cueMotion(balls: Ball[], shot: Shot) {
   const path = Math.hypot(end.x - cue.x, end.z - cue.z)
   const cloth = cue.r + (cue.y + vertical * cue.r * TIP_OFFSET * Math.cos(elevation) - .005) /
     Math.max(.001, Math.sin(elevation))
-  const follow = Math.max(0, Math.min(.104, speed * .024, path * .72, cloth))
+  // Even a feather touch has a finite tip velocity. Shorten the delivery
+  // at the very bottom of the scale so the shaft does not push through it.
+  const follow = Math.max(0, Math.min(.104, speed * .024 * Math.min(1, .18 + 6 * power), path * .72, cloth))
   const duration = 3 * follow / Math.max(speed, .001)
   return (seconds: number) => {
     const ms = 1000 * seconds

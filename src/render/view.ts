@@ -7,6 +7,8 @@ export interface Pose {
   /** A stationary reference used while the balls are moving. */
   cue: Ball
   direction: Point
+  /** A chosen viewing position can outlive the stroke, independent of aim. */
+  station?: { cue: Ball, direction: Point }
   azimuth: number
   tilt: number
   zoom: number

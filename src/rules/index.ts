@@ -99,7 +99,7 @@ export function validateShot(frame: Frame, shot: Shot): string | null {
     return 'Place the cue ball inside the D'
   const d = Math.hypot(shot.direction.x, shot.direction.z)
   if (!Number.isFinite(d) || d < 1e-9) return 'Choose a direction'
-  if (!(shot.power > 0 && shot.power <= 1)) return 'Set shot power'
+  if (!(Number.isFinite(shot.power) && shot.power >= 0 && shot.power <= 1)) return 'Set shot power'
   if (!(Math.abs(shot.side) <= 1 && Math.abs(shot.vertical) <= 1 &&
         shot.elevation >= 0 && shot.elevation < Math.PI / 2)) return 'Check spin and elevation'
   if (frame.freeBall && !frame.freeBallDeclined && frame.freeBallNominee === null)

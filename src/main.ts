@@ -496,7 +496,12 @@ function play(stroke: Stroke, finish: () => void, drawn = false) {
   el('spin-panel').hidden = true
   stopClock()
   for (const id of ['foul', 'turn', 'readout', 'more']) el(id).hidden = true
-  director.start(stroke, finish, drawn)
+  director.start(stroke, () => {
+    // A held spectator key or captured pointer must not steer the next shot,
+    // even when returning from a replay without going through enterTurn.
+    releaseControls()
+    finish()
+  }, drawn)
   refresh()
 }
 
@@ -753,7 +758,13 @@ function copyInvite() {
 }
 
 function camera(next?: CameraMode) {
-  if (!mode || director.moving) return
+  if (!mode || next === 'home') return
+  if (director.moving) {
+    if (!director.canWatch) return
+    if (next === 'cue') return director.watch('low')
+    if (next === 'table') return director.watch('table')
+    return director.watch(next ?? (director.mode === 'top' ? 'table' : 'top'))
+  }
   if (editing && next === 'cue') return finishEditing(true, 'cue')
   if (placing && next === 'cue') return finishPlacement(true, 'cue')
   if (!director.view.threeD) return
@@ -786,14 +797,15 @@ function adjust(direction: Point) {
   }
 }
 function turn(delta: number) {
+  if (director.moving) return director.walk(delta)
   if (editing) return director.orbit(-delta / .006, 0)
-  if (director.mode === 'table' && mayShoot()) delta += director.align()
+  if (director.mode === 'table' && mayShoot()) delta = director.align(delta)
   const d = aim.direction
   adjust(heading(Math.atan2(d.z, d.x) + delta))
 }
 function updatePower(percent: number) {
   // Quantize only below the precision of a trackpad's subpixel delta.
-  aim = { ...aim, power: clamp(Math.round(percent * 1e7), 1e7, 1e9) / 1e9 }
+  aim = { ...aim, power: clamp(Math.round(percent * 1e7), 0, 1e9) / 1e9 }
   aimUI()
   if (!director.view.threeD) flash('readout', 'Power · ' + power.value + '%')
 }
@@ -979,7 +991,7 @@ function stopTurning() {
 
 function animateTurning(now: number) {
   if (!aimingKeys.active) return
-  if (!mayShoot() && !editing) stopTurning()
+  if (modal || (!mayShoot() && !editing && !director.canWatch)) stopTurning()
   const delta = aimingKeys.advance(now)
   if (delta) turn(delta)
   return aimingKeys.motion
@@ -990,7 +1002,7 @@ function changeTurning(e: KeyboardEvent) {
   if (e.repeat || (!turnSide(key) && key !== 'shift')) return
   const now = performance.now()
   const at = e.timeStamp > 0 && e.timeStamp <= now ? e.timeStamp : now
-  const delta = aimingKeys.change(key, e.type === 'keydown', e.shiftKey, director.cueView, at)
+  const delta = aimingKeys.change(key, e.type === 'keydown', e.shiftKey, director.cueView && !director.moving, at)
   if (delta) turn(delta)
   if (aimingKeys.active) director.invalidate()
 }
@@ -1039,7 +1051,7 @@ function keyboard(e: KeyboardEvent) {
       else show('menu')
       break
     case 'v': camera(); break
-    case 't': camera(director.mode === 'top' ? previousStance : 'top'); break
+    case 't': camera(director.mode === 'top' ? (director.moving ? 'table' : previousStance) : 'top'); break
     case 'c': if (mayShoot()) setSpin(0, 0); break
     case 'w': camera('cue'); break
     case 'x':
@@ -1047,7 +1059,7 @@ function keyboard(e: KeyboardEvent) {
       break
     case 's': camera('table'); break
     case 'a': case 'd':
-      if (mayShoot() || editing) changeTurning(e)
+      if (mayShoot() || editing || director.canWatch) changeTurning(e)
       break
     case 'p':
       if (frame.inHand && mayShoot()) {
@@ -1060,6 +1072,7 @@ function keyboard(e: KeyboardEvent) {
     case 'm': action('audio'); break
     case 'r':
       if (e.shiftKey && retryEnabled()) retry()
+      else if (director.canWatch) { stopTurning(); director.watch('reset') }
       else camera(director.cueView ? 'cue' : 'table')
       break
     case 'delete': case 'backspace':
@@ -1077,10 +1090,10 @@ function keyboard(e: KeyboardEvent) {
       else if (director.cueView || !director.view.threeD) strike()
       break
     case 'arrowup': case 'arrowdown': case 'arrowleft': case 'arrowright': {
-      if (!mayShoot()) return
+      if (!mayShoot() && !director.canWatch) return
       const sign = (key === 'arrowup' || key === 'arrowright') ? 1 : -1
       const horizontal = key === 'arrowleft' || key === 'arrowright'
-      if (document.activeElement === el('tip')) {
+      if (!director.moving && document.activeElement === el('tip')) {
         setSpin(aim.side + (horizontal ? sign * .04 : 0), aim.vertical + (horizontal ? 0 : sign * .04))
       } else if (horizontal) changeTurning(e)
       else if (director.view.threeD) camera(sign > 0 ? 'cue' : 'table')
@@ -1221,8 +1234,8 @@ function bind(canvas: HTMLCanvasElement) {
       if (placing) return placeAt(cursor, false)
       director.hover(null)
     },
-    canLook: () => !!mode && !modal && !editing && !placing && !jump && !director.moving &&
-      view.threeD && (director.mode === 'table' || director.cueView),
+    canLook: button => !!mode && !modal && view.threeD && (director.mode === 'table' || director.cueView) &&
+      (director.moving ? button === 0 : !editing && !placing && !jump),
     look(dx, dy) { director.look(dx, dy) },
     releasePeek: () => director.releasePeek(),
     begin(x, y, coarse) {
@@ -1278,21 +1291,21 @@ function bind(canvas: HTMLCanvasElement) {
       }
     },
     wheel(e) {
-      const delta = e.deltaY || (e.shiftKey ? e.deltaX : 0)
+      const delta = e.deltaY
       if (!mode || modal || !delta) return
       el('turn').hidden = true
-      const pixels = wheelPixels(delta, e.deltaMode) * (e.shiftKey ? .1 : 1)
+      const pixels = wheelPixels(delta, e.deltaMode)
       if (mayShoot() && e.altKey && (director.cueView || !view.threeD)) {
         // The requested angle can reach zero. The shaft still clears the rail
         // and any intervening balls, as on the touch elevation slider.
-        manualLift = clamp((pixels < 0 ? aim.elevation : manualLift) - pixels * .0002, 0, Math.PI / 4)
+        manualLift = clamp((pixels < 0 ? aim.elevation : manualLift) - pixels * (e.shiftKey ? .00002 : .0002), 0, Math.PI / 4)
         aimUI()
         flash('readout', el('lift-value').textContent!, 850)
       } else if (mayShoot() && (director.cueView || !view.threeD)) {
         updatePower(aim.power * 100 + pixels * .05)
         if (e.shiftKey && view.threeD && mode !== 'free') flash('readout', power.value + '%', 850)
       } else if (editing || director.mode === 'top' || director.moving) {
-        director.magnify(Math.exp(-pixels * .001))
+        director.magnify(Math.exp(-pixels * (e.shiftKey ? .0001 : .001)))
       }
     },
     spin(dx, dy) {

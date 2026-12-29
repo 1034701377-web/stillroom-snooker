@@ -196,7 +196,7 @@ export class Foley {
   }
 
   strike(shot: Shot, pan: number): void {
-    if (shot.power <= 0) return
+    if (shot.power < 0) return
     this.burstStart = -1
     const force = Math.sqrt(shot.power)
     this.play('cue', .055 + .48 * force, .89 + .16 * force, pan)

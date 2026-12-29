@@ -225,20 +225,21 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     draw(picture, now) {
       const moving = setCamera(picture.pose, w, h, now)
       const next = picture.refresh === 'next' || (moving && picture.refresh !== 'paused')
-      const rolling = !!picture.rolling && !moving
+      frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+      const rolling = background.sameView(vp) && !!picture.rolling && !moving
       const precise = picture.pose.turn === 'fine' && !moving
-      const load = !this.adaptive || !next || precise ? 'still' : rolling && background.ready ? 'cached' : 'moving'
+      const cached = rolling && background.ready && budget.limited
+      const load = !this.adaptive || !next || precise ? 'still' : cached ? 'cached' : 'moving'
       const scale = budget.scale(now, w * h * ratio ** 2, load)
       if (ratio * scale !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio * scale)
       table.setEye(camera.position)
       const { mode } = picture.pose
-      frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
       for (const { mesh, bounds } of walls) mesh.visible = frustum.intersectsBox(bounds)
       equipment.updateBalls(picture)
       equipment.updateCue(picture.pose.cue, picture.shot, picture.pullback, picture.showPower3D,
         mode === 'cue' ? vp : undefined, picture.carry)
       guides.draw(picture, Math.max(w, h))
-      background.draw(vp, rolling, budget.limited)
+      background.draw(rolling, budget.limited)
       return moving
     },
     project(p, height = R) {

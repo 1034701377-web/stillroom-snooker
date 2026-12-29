@@ -71,7 +71,16 @@ export function stillTable(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
     }
   }
 
-  function draw(vp: THREE.Matrix4, rolling: boolean, slow: boolean) {
+  // A held key can update the projection without needing an eased camera
+  // frame. Check the actual matrix before choosing a cached frame budget.
+  function sameView(vp: THREE.Matrix4) {
+    if (matrix.elements.every((v, i) => Math.abs(v - vp.elements[i]) < 1e-9)) return true
+    valid = false
+    matrix.copy(vp)
+    return false
+  }
+
+  function draw(rolling: boolean, slow: boolean) {
     renderer.getDrawingBufferSize(size)
     if (target && (target.width !== size.x || target.height !== size.y)) dispose()
     if (slow && preparation === 'cold' && !rolling) {
@@ -81,12 +90,7 @@ export function stillTable(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
         else window.setTimeout(prepare, 100)
       } else preparation = 'unavailable'
     }
-    const same = matrix.elements.every((v, i) => Math.abs(v - vp.elements[i]) < 1e-9)
-    if (!same) {
-      valid = false
-      matrix.copy(vp)
-    }
-    if (!slow || !rolling || !same || preparation !== 'ready' || size.x * size.y > cachePixels) {
+    if (!slow || !rolling || preparation !== 'ready' || size.x * size.y > cachePixels) {
       if (target && !release) release = window.setTimeout(dispose, 4500)
       renderer.render(scene, camera)
       return
@@ -114,5 +118,5 @@ export function stillTable(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
     for (const part of fixed) part.visible = true
     mesh.visible = false
   }
-  return { draw, get ready() { return preparation === 'ready' } }
+  return { sameView, draw, get ready() { return preparation === 'ready' } }
 }

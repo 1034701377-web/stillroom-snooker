@@ -5,8 +5,8 @@ import { ballMaterial } from './equipment/phenolic.ts'
 import { ballShadows } from './equipment/shadows.ts'
 
 const pigments = [
-  [.837, .797, .688], [.267, .0018, .004], [.642, .313, .0034], [.002, .092, .026],
-  [.169, .047, .014], [.008, .074, .299], [.585, .111, .165], [.00145, .0015, .0019]
+  [.94, .824, .602], [.317, .0042, .008], [.584, .282, .0048], [.015, .109, .045],
+  [.172, .062, .024], [.037, .139, .51], [.816, .209, .275], [.00145, .0015, .0019]
 ].map(([r, g, b]) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace))
 const capacity = 22
 
