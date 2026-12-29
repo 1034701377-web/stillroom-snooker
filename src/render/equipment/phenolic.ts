@@ -49,12 +49,12 @@ const room = /* glsl */ `
     float slot = abs(fract((panel.x - .80) / .126 + .5) - .5) * pitch;
     float fins = strip(slot, .009 * k, min(.5 * pitch + .0001, blur.x))
                 * smoothstep(.71, .81, panel.x) * (1. - smoothstep(.08, .20, blur.x));
-    float opal = glass * (.45 + 3.7 * falloff) + 124. * core;
+    float opal = glass * (.52 + 4.1 * falloff) + 106. * core;
     opal *= (1. - .57 * fins) * (1. - .36 * smoothstep(.38, 1.35, panel.x));
     float polar = smoothstep(.019, .60, abs(ray.z));
     float seam = 1. - smoothstep(.12, .43, panel.y);
     float glint = strip(abs(q.y) - .326 * k, .016 * k, blur.y) * strip(slot, .023 * k, blur.x);
-    float frame = 19. * edge * (.033 + polar * (.37 + .63 * smoothstep(.28, .94, panel.x)))
+    float frame = 15. * edge * (.033 + polar * (.37 + .63 * smoothstep(.28, .94, panel.x)))
                 + 1.55 * ends * seam + 13. * glint * smoothstep(.72, .82, panel.x)
                   * (1. - smoothstep(1.3, 1.48, panel.x));
     // A broader, weaker lobe in the resin softens the shoulder beyond
@@ -65,7 +65,26 @@ const room = /* glsl */ `
     // produces a row of equally white blocks on a distant pack.
     float resolved = 1. / (1. + 126. * fp.pixel * fp.pixel);
     return vec3(1., .979, .968) * smoothstep(.0, .19, k)
-           * (resolved * (opal + frame) + 1.38 * halo);
+           * (resolved * (opal + frame) + 1.60 * halo);
+  }
+
+  // Second reflection, evaluated only at the first sphere along the ray.
+  // Its much smaller image can resolve the diffuser, but not its individual
+  // louvres. Propagate the cone through both curved surfaces analytically.
+  vec3 reflectedBall(vec3 p, vec3 ray, float distanceInRadii, float spread,
+                     vec4 other, vec3 pigment) {
+    vec3 hit = p + ray * (distanceInRadii * other.w);
+    vec3 normal = normalize(hit - other.xyz);
+    vec3 bounce = reflect(ray, normal);
+    float h = ${glassHeight - .027} - hit.y;
+    vec2 q = hit.xz * bounce.y + bounce.xz * h;
+    float cone = spread * (1. + 2. * distanceInRadii) / max(.38, -dot(ray, normal));
+    float blur = .048 + cone * h;
+    float k = max(0., bounce.y);
+    float lamp = strip(q.x, 1.27 * k, blur + .11) * strip(q.y, .208 * k, blur);
+    vec3 light = normalize(vec3(-.46 * hit.x, h, -hit.z));
+    float diffuse = max(0., dot(normal, light));
+    return pigment * (.056 + .84 * diffuse) + vec3(3.18, 3.08, 3.) * lamp;
   }
 
   vec3 roomReflection(vec3 p, vec3 ray, Footprint fp) {
@@ -118,6 +137,7 @@ const gloss = /* glsl */ `
   float nearest = 1e4;
   float coverage = 0.0;
   vec3 neighbour = vec3(0.0);
+  int neighbourIndex = -1;
   for (int i = 0; i < ballCount; ++i) {
     if (i == ballIndex) continue;
     vec4 other = ballCentres[i];
@@ -137,11 +157,10 @@ const gloss = /* glsl */ `
     nearest = hit;
     float size = min(1., 1. / (blur * blur));
     coverage = size * (1. - smoothstep(max(0., 1. - blur), 1. + blur, sqrt(miss2)));
-    // Reconstruct a normal even for a grazing, partly covered pixel.
-    vec3 tangent = (along * ray - delta) * inversesqrt(max(1., miss2));
-    vec3 normal = tangent - ray * sqrt(max(0., 1. - dot(tangent, tangent)));
-    float glint = smoothstep(.91, .995, reflect(ray, normal).y);
-    neighbour = ballColours[i] * max(.007, .27 + .61 * normal.y) + 2.7 * glint;
+    neighbourIndex = i;
+  }
+  if (neighbourIndex >= 0) {
+    neighbour = reflectedBall(p, ray, nearest, fp.spread, ballCentres[neighbourIndex], ballColours[neighbourIndex]);
   }
 
   float height = p.y / ball.w;
@@ -163,7 +182,11 @@ const gloss = /* glsl */ `
   float backlit = smoothstep(.08, 1.16, dot(n.xz, p.xz));
   // The unlit side sees the baize, not the ceiling. Preserve the cool,
   // dim underside even as the warm direct light moves around the sphere.
-  vec3 fill = mix(vec3(.043,.061,.026), vec3(.136,.11,.084), sky);
+  // The lower hemisphere sees the cloth, then the warm wooden perimeter.
+  // Let that transition follow the surface normal even in deep shadow.
+  float horizon = smoothstep(-.86, .37, n.y);
+  vec3 fill = mix(vec3(.029,.044,.021), vec3(.106,.084,.052), horizon);
+  fill = mix(fill, vec3(.136,.11,.084), sky);
   float facing = (1. - .755 * backlit * (1. - sky)) * (1.25 - .184 * backlit);
   vec3 body = diffuseColor.rgb * (vec3(1.,.951,.882) * (1.96 * facing * direct) + fill);
   body += mix(vec3(.0068,.0087,.0045), vec3(.0055,.0046,.0031), sky);
