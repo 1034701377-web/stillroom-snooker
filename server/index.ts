@@ -2,7 +2,8 @@ import { DurableObject } from 'cloudflare:workers'
 import type { Frame, Seat } from '../src/game/frame.ts'
 import { finishFrame, newMatch, validBestOf, type Match } from '../src/game/match.ts'
 import { newFrame } from '../src/rules/index.ts'
-import { AIM_INTERVAL_MS, MAX_MESSAGE, ROOM_ID, type Action, type Aim, type NextFrame, type Hello, type ServerMessage } from '../src/net/protocol.ts'
+import { AIM_INTERVAL_MS, aimPreview, MAX_MESSAGE, ROOM_ID, type Action, type Aim,
+  type Hello, type NextFrame, type ServerMessage } from '../src/net/protocol.ts'
 import { token, validAction, validAim, validFrame } from './validate.ts'
 
 interface Env {
@@ -135,11 +136,10 @@ export class SnookerRoom extends DurableObject<Env> {
     }
     if (msg.type === 'leave') return this.end('Your opponent left the table.')
     if (msg.type === 'aim') {
-      if (!room.guest || room.frame.winner !== null || room.frame.actions.length || room.frame.player !== seat ||
-          msg.seq !== room.seq || !validAim(msg) || now - (this.lastAim.get(ws) ?? -Infinity) < AIM_INTERVAL_MS) return
+      if (!room.guest || room.frame.player !== seat || msg.seq !== room.seq ||
+          now - (this.lastAim.get(ws) ?? -Infinity) < AIM_INTERVAL_MS || !validAim(msg, room.frame)) return
       this.lastAim.set(ws, now)
-      const { seq, direction: { x, z }, power, vertical, side, elevation } = msg
-      return send(this.socket(1 - seat), { type: 'aim', seq, direction: { x, z }, power, vertical, side, elevation })
+      return send(this.socket(1 - seat), { type: 'aim', seq: msg.seq, ...aimPreview(msg) })
     }
     if (msg.type === 'next-frame') {
       // Either seat may continue. Only one competing request can consume this revision.

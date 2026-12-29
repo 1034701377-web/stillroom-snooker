@@ -512,22 +512,26 @@ async function checkFrame(p) {
   console.log('Practice, spin, recovery, replacement sequence and final-shot retry passed.')
 }
 
-async function checkNomination(p) {
-  // Start with a real match rack, not a fabricated colour-on state. This
-  // straight full-power break pots one outside red and leaves blue visible.
-  await press(p, 'practice')
-  await press(p, 'start-practice')
+// On a new rack, eight 120-pixel detents leave blue visible after one red.
+async function openWithRed(p) {
   await p.keyboard.press('w')
   await p.locator('#table').evaluate(table => {
-    for (let i = 0; i < 10; ++i) table.dispatchEvent(new WheelEvent('wheel', { deltaY: 120 }))
+    for (let i = 0; i < 8; ++i) table.dispatchEvent(new WheelEvent('wheel', { deltaY: 120 }))
   })
   await settleView(p)
   const opening = (await picture(p)).shot
-  assert.equal(opening.power, 1)
+  assert.equal(opening.power, .98)
   assert.deepEqual(opening.direction, { x: 1, z: 0 })
   await shoot(p)
   await visible(p, 'nominate')
   await settleView(p)
+  return opening
+}
+
+async function checkNomination(p) {
+  await press(p, 'practice')
+  await press(p, 'start-practice')
+  const opening = await openWithRed(p)
   const target = () => p.locator('#ball-on > span').getAttribute('aria-label')
   assert.equal(await p.locator('#scores .score').textContent(), '1')
   assert.equal(await target(), 'Colour')
@@ -608,8 +612,9 @@ async function checkPaceLink() {
     if (!offline) {
       await settleView(p)
       const white = (await picture(p)).balls[0]
-      near(white.x, -1.39, .015)
-      near(white.z, -.702, .015)
+      // Measured stop after the second rail, including the return leg.
+      near(white.x, -1.416, .015)
+      near(white.z, -.71494, .015)
     }
     await p.keyboard.press('Backspace')
     await p.keyboard.press('w')
@@ -1090,10 +1095,29 @@ async function checkRoom(host) {
     assert.ok(!guest.url().includes('#join='))
     await visibleText(host, '(3)')
     await visibleText(guest, '(3)')
+    await settleView(host)
+    const accepted = (await picture(host)).balls[0]
+    const point = await project(host, { x: -1.16, z: .146 }, 0)
+    await host.mouse.move(point.x, point.y)
+    await guest.waitForFunction(() => Math.abs(window.picture.placement?.x + 1.16) < .003)
+    assert.deepEqual((await picture(guest)).balls[0], accepted)
+    await host.mouse.click(point.x, point.y)
+    await settleView(host)
+    const spot = (await picture(host)).balls[0]
+    await guest.waitForFunction(x => !window.picture.placement && window.picture.balls[0].x === x, spot.x)
+    assert.equal((await picture(guest)).shot, null)
+    await host.keyboard.press('p')
+    await guest.waitForFunction(() => !!window.picture.placement)
+    await host.keyboard.press('Escape')
+    await guest.waitForFunction(x => !window.picture.placement && window.picture.balls[0].x === x, spot.x)
     await host.keyboard.press('w')
     await host.keyboard.press('Shift+d')
     await guest.locator('#game[data-preview]').waitFor({ state: 'attached' })
     await guest.waitForFunction(() => window.picture.pose.mode === 'table' && window.picture.shot && !window.picture.guides)
+    assert.deepEqual((await picture(guest)).balls[0], spot)
+    await host.keyboard.press('s')
+    await guest.waitForFunction(() => window.picture.shot === null)
+    await host.keyboard.press('w')
     await action(guest, 'cue').tap()
     await guest.waitForFunction(() => !!window.picture.shot)
     await host.keyboard.press('d')
@@ -1139,12 +1163,35 @@ async function checkRoom(host) {
     await visible(guest, 'strike')
     await host.locator('#scores .right.active').waitFor()
     assert.match(await host.locator('.middle').textContent(), /1\s*\(3\)\s*0/)
+    await openWithRed(guest)
+    await host.waitForFunction(() => {
+      const skip = document.querySelector('#skip')
+      if (!skip.hidden) skip.click()
+      return document.querySelector('.right .score')?.textContent === '1'
+    })
+    const hostOn = name => host.locator(`#ball-on [aria-label="${name}"]`).waitFor()
+    await hostOn('Colour')
+    await press(guest, 'nominate')
+    await press(guest, 'nominate-21')
+    await hostOn('Black')
+    await press(guest, 'nominate')
+    await press(guest, 'nominate-clear')
+    await hostOn('Colour')
+    await guest.keyboard.press('t')
+    await settleView(guest)
+    const blue = await project(guest, 19)
+    await guest.mouse.click(blue.x, blue.y)
+    await guest.keyboard.press('w')
+    await hostOn('Blue')
+    await guest.keyboard.press('s')
+    await hostOn('Colour')
+    assert.deepEqual(await host.locator('.score').allTextContents(), await guest.locator('.score').allTextContents())
     await end(host)
     await visible(guest, 'single')
   } finally {
     await guest.close()
   }
-  console.log('Private table, two seats, refresh, foul, replacement, scores and leave passed.')
+  console.log('Two seats, D preview, stance, refresh, replacement, scores and guest colour declarations passed.')
 }
 
 async function checkScorecards(host) {

@@ -1,6 +1,6 @@
 import type { Frame, Response, Statistics } from '../src/game/frame.ts'
 import { RADIUS } from '../src/game/table.ts'
-import { validateShot } from '../src/rules/index.ts'
+import { canPlaceCue, nominate, validateShot } from '../src/rules/index.ts'
 import { TOKEN, type Action, type Aim } from '../src/net/protocol.ts'
 
 const responses: Response[] = [
@@ -45,8 +45,16 @@ export function validFrame(f: Frame, nested = false): boolean {
     && (f.previous === undefined || (!nested && validFrame(f.previous, true)))
 }
 
-export function validAim(a: Aim): boolean {
-  const { direction: d, power, side, vertical, elevation } = a
+export function validAim(a: Aim, current?: Frame): boolean {
+  if (current && (current.winner !== null || !current.ballOn || current.actions.length)) return false
+  const { direction: d, power, side, vertical, elevation, stance, cuePosition, nomination } = a
+  if (stance !== undefined && stance !== 'table' && stance !== 'cue' && stance !== 'placing') return false
+  if (stance === 'placing' && !cuePosition) return false
+  if (cuePosition !== undefined && (!current || !cuePosition || !Number.isFinite(cuePosition.x)
+    || !Number.isFinite(cuePosition.z) || !canPlaceCue(current, cuePosition))) return false
+  // The rules return the original frame for a rejected choice, including an inapplicable clear.
+  if (nomination !== undefined && (!current || (nomination !== null && !count(nomination))
+    || nominate(current, nomination) === current)) return false
   return count(a.seq) && !!d && bounded(d.x, 10) && bounded(d.z, 10) && Math.hypot(d.x, d.z) > 1e-9
     && bounded(power, 1) && power >= 0 && bounded(side, 1) && bounded(vertical, 1)
     && bounded(elevation, Math.PI / 2) && elevation >= 0 && elevation < Math.PI / 2

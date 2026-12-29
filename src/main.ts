@@ -9,13 +9,14 @@ import { finishFrame, newMatch } from './game/match.ts'
 import { opponentPanel } from './app/opponentPanel.ts'
 import { reviewStroke } from './app/reviewer.ts'
 import { bindTableInput } from './app/tableInput.ts'
+import { spectatorFrame, tablePreview } from './app/tablePreview.ts'
 import { cancelTurn, prepare, resetOpponent, think } from './app/player.ts'
 import { LayoutEditor, layouts, type Layout, type PracticeSetup } from './game/practice.ts'
 import type { Stroke } from './game/replay.ts'
 import { isPractice, localFormat, openingShot, playShot, receiveShot, retryAllowed, ruleOnJump,
   type Mode, type PlayedStroke } from './game/session.ts'
 import type { Point, Shot } from './game/types.ts'
-import { AIM_INTERVAL_MS } from './net/protocol.ts'
+import { AIM_INTERVAL_MS, type AimPreview } from './net/protocol.ts'
 import { RoomClient, type RoomEvent } from './net/room.ts'
 import { initialDirection } from './physics/index.ts'
 import { Director, openTable } from './render/director.ts'
@@ -40,7 +41,7 @@ const { prefs } = settings
 let modal: Sheet | null = null
 let nominating = false
 let rackOpen = true
-let remoteAim: Shot | null = null
+let remoteAim: AimPreview | null = null
 let previewTimer = 0
 let clockTimer = 0
 const clock = new DecisionClock()
@@ -71,7 +72,7 @@ room.onAim = shot => {
   remoteAim = shot
   if (mode === 'online' && !mine() && !director.moving) {
     updatePosition()
-    if (frame.ballOn === COLOURS) liveLabels()
+    if (frame.ballOn === COLOURS || frame.freeBall) liveLabels()
   }
 }
 
@@ -218,34 +219,47 @@ function tickClock() {
   return false
 }
 
+function watching() {
+  return mode === 'online' && room.peerOnline && !mine() && !director.moving ? remoteAim : null
+}
+
+function sendPreview() {
+  if (mode !== 'online' || !readyToPlay() || frame.actions.length) return
+  room.sendAim(tablePreview(frame, aim, director.cueView || !director.view.threeD, placing))
+}
+
 function updatePosition() {
   if (director.moving || !mode) return
   aim.elevation = Math.max(manualLift, cueLift(frame.balls, aim))
   const degrees = Math.round(aim.elevation * 180 / Math.PI) + '°'
   if (el('lift-value').textContent !== degrees) el('lift-value').textContent = degrees
   const ready = readyToPlay()
-  const preview = mode === 'online' && room.peerOnline && !mine() ? remoteAim : null
+  const preview = watching()
+  const shown = spectatorFrame(frame, preview)
+  const marker = preview?.stance === 'placing' ? preview.cuePosition : ready ? placing ?? undefined : undefined
   const pullback = input.pulling ? drawGap(aim.power) : readyGap(preview?.power ?? aim.power)
   el('game').toggleAttribute('data-preview', !!preview)
-  const showCue = !placing && (!!preview || (ready && (director.cueView || !director.view.threeD)))
-  director.show(editing?.balls ?? frame.balls, preview ?? aim, pullback, showCue, showCue && ready && prefs.guides, {
+  const showCue = preview ? (preview.stance ?? 'cue') === 'cue' :
+    !placing && ready && (director.cueView || !director.view.threeD)
+  director.show(editing?.balls ?? shown.balls, preview ?? aim, pullback, showCue, showCue && ready && prefs.guides, {
     observing: !!preview,
     editing: !!editing,
-    placement: ready && placing ? placing : undefined,
-    selected: editing ? editing.selected : frame.freeBallNominee,
+    placement: marker,
+    selected: editing ? editing.selected : shown.freeBallNominee,
     showPower3D: director.cueView && mayShoot() && !placing
   })
-  if (mode === 'online' && ready && !placing && !frame.actions.length) {
+  if (mode === 'online' && ready && !frame.actions.length) {
     clearTimeout(previewTimer)
-    if (!room.sendAim(aim)) previewTimer = window.setTimeout(() => {
-      if (mode === 'online' && mayShoot() && !placing) room.sendAim(aim)
-    }, AIM_INTERVAL_MS + 1)
+    sendPreview()
+    // The two throttles have independent clocks. After the last event,
+    // send one quiet update in case jitter suppressed the final position.
+    previewTimer = window.setTimeout(sendPreview, 2 * AIM_INTERVAL_MS)
   }
 }
 
-function sightedInfo() {
+function sightedInfo(shown = frame) {
   const shot = director.sightedShot
-  return inspect(frame, shot && frame.ballOn === COLOURS ? initialDirection(shot) : undefined)
+  return inspect(shown, shot && shown.ballOn === COLOURS ? initialDirection(shot) : undefined)
 }
 
 function liveLabels() {
@@ -253,8 +267,8 @@ function liveLabels() {
     el('rule-banner').hidden = true
     return
   }
-  const info = sightedInfo()
-  const { ball, flags } = labels(frame, info, director.moving)
+  const shown = spectatorFrame(frame, watching())
+  const { ball, flags } = labels(shown, sightedInfo(shown), director.moving)
   replaceHtml(el('ball-on'), ball)
   const banner = el('rule-banner')
   replaceHtml(banner, flags)
@@ -402,6 +416,7 @@ function perform(decision: TurnDecision, speech?: string) {
 }
 
 function play(stroke: Stroke, finish: () => void, drawn = false) {
+  clearTimeout(previewTimer)
   input.release()
   el('spin-panel').hidden = true
   stopClock()

@@ -131,14 +131,14 @@ export function basicControls() {
 export function controls(threeD: boolean) {
   const row = (label: string, action: string) => `<div><dt>${label}</dt><dd>${action}</dd></div>`
   const desk = `<section><h3>At the table</h3><dl>
-    ${threeD ? row('<kbd>W</kbd> / <kbd>S</kbd>', 'Aim or stand. ↑ and ↓ work too.') +
+    ${threeD ? row('<kbd>W</kbd> / <kbd>S</kbd>', 'Aim along your chosen line or stand. ↑ and ↓ work too.') +
       row(mouse('drag'), 'Look around without turning the cue.') +
       row('Balls in motion', 'A / D to walk, drag to look, right-drag to move. Scroll to zoom.') +
       row('<kbd>X</kbd> / <kbd>R</kbd>', 'Hold X to crouch. R resets your view.') +
       row('<kbd>T</kbd> / <kbd>V</kbd>', 'Overhead or cycle views') +
       row(mouse('click'), 'Click a target in overhead view to line up.') :
       row(mouse('click'), 'Click or drag on the cloth to line up.')}
-    ${row('<kbd>P</kbd>', 'Move the white in the D. Click to place, Esc to cancel.')}
+    ${row('<kbd>P</kbd>', 'Move the ring inside the D. Click to place the white, Esc to cancel.')}
     ${row('<kbd>G</kbd> / <kbd>M</kbd>', 'Guide / sound')}
     ${row('Edit', 'Arrow keys move the selected ball 1 mm. Hold Shift for 0.25 mm.')}
     ${row('<kbd>Backspace</kbd>', 'Retry a shot where allowed. Shift + R also works.')}
@@ -146,6 +146,7 @@ export function controls(threeD: boolean) {
   <section><h3>While aiming</h3><dl>
     ${row('<kbd>A</kbd> / <kbd>D</kbd>', 'Move left or right around the white. Tap for a nudge, hold to turn.')}
     ${row(mouse('wheel'), 'Scroll up for less power, down for more.')}
+    ${row('Nominate', 'After a red, aim at a colour or name one without moving the cue. Auto follows your aim.')}
     ${row('Arrow keys', threeD ? '← and → work like A and D.' : '← and → aim. ↑ and ↓ adjust power.')}
     ${row('<kbd>Shift</kbd>', threeD ? 'Fine aim with A / D or the arrow keys' : 'Fine aim or power with the arrow keys')}
     ${row('<kbd>Alt</kbd> + ' + mouse('spin'), 'Drag to move the tip for spin.')}
