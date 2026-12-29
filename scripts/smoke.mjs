@@ -48,7 +48,7 @@ async function open(address = url, mobile = false, plan = false) {
           window.picture = picture
           window.history3D.push({
             now, mode: picture.pose.mode, cue: !!picture.shot, pull: picture.pullback, carry: picture.carry,
-            follow: !!picture.pose.follow, skip: !document.querySelector('#skip').hidden,
+            skip: !document.querySelector('#skip').hidden,
             y: view.project(picture.pose.cue).y, moving
           })
           return moving
@@ -107,6 +107,12 @@ async function drag(p, x, y, dx, dy, button = 'left') {
   await p.mouse.down({ button })
   await p.mouse.move(x + dx, y + dy, { steps: 4 })
   await p.mouse.up({ button })
+}
+
+async function pickLine(p, point) {
+  await p.keyboard.down('Shift')
+  await p.mouse.click(point.x, point.y)
+  await p.keyboard.up('Shift')
 }
 
 function angle(picture) {
@@ -191,16 +197,18 @@ async function checkFrame(p) {
   const firstSpot = (await picture(p)).balls[0]
   await p.keyboard.press('w')
   await p.keyboard.press('t')
+  assert.equal(await p.locator('#game').getAttribute('data-stance'), 'cue')
+  assert.equal(await p.locator('[data-do="top"]').count(), 0)
   await p.keyboard.press('p')
   await settleView(p)
   const trial = await project(p, { x: -1.19, z: -.085 }, 0)
   await p.mouse.move(trial.x, trial.y)
   await settleView(p)
   near((await picture(p)).placement.x, -1.19, .003)
-  await p.keyboard.press('t')
+  await p.keyboard.press('v')
   await settleView(p)
   assert.equal((await picture(p)).pose.mode, 'table')
-  assert.equal(await p.locator('#placement').isVisible(), true, 'returning from overhead cannot place the white')
+  assert.equal(await p.locator('#placement').isVisible(), true, 'a view toggle cannot place the white')
   await p.keyboard.press('Escape')
   await settleView(p)
   assert.deepEqual((await picture(p)).balls[0], firstSpot)
@@ -299,10 +307,9 @@ async function checkFrame(p) {
   assert.equal(await p.locator('#sheet-title').textContent(), 'Basic Controls')
   await visibleText(p, 'Look around without turning the cue.')
   await press(p, 'close')
-  await p.keyboard.press('t')
   await settleView(p)
   const blue = await project(p, 19)
-  await p.mouse.click(blue.x, blue.y)
+  await pickLine(p, blue)
   await settleView(p)
   const aligned = await picture(p)
   near(angle(aligned), Math.atan2(-aligned.balls[0].z, -aligned.balls[0].x))
@@ -391,8 +398,19 @@ async function checkFrame(p) {
   near(adjusted.pose.lookPitch, 0)
   near(angle(adjusted), swept)
   assert.equal(await p.locator('#reticle, #spin-panel').filter({ visible: true }).count(), 0)
+  const reference = await project(p, {
+    x: adjusted.pose.cue.x + adjusted.shot.direction.x * .44, z: adjusted.pose.cue.z + adjusted.shot.direction.z * .44
+  })
+  const crown = await project(p, 0)
   await p.mouse.wheel(0, -100)
   await p.waitForFunction(before => window.picture.shot.elevation > before, spun.elevation)
+  const lifted = await picture(p)
+  near(lifted.pose.lift, .02)
+  const further = await project(p, {
+    x: lifted.pose.cue.x + lifted.shot.direction.x * .44, z: lifted.pose.cue.z + lifted.shot.direction.z * .44
+  })
+  assert.ok(further.y < reference.y - 4, 'the first lift detent raises the view')
+  near((await project(p, 0)).y, crown.y, .05)
   await p.keyboard.up('Alt')
   for (const [deltaY, limit] of [[-100, '45'], [100, '0']]) {
     await p.locator('#table').evaluate((table, deltaY) => {
@@ -443,7 +461,6 @@ async function checkFrame(p) {
   const frames = await p.evaluate(() => window.history3D)
   const raised = frames.find(f => f.mode === 'table')
   assert.ok(raised && raised.moving, 'camera glides to standing after delivery')
-  assert.ok(frames.every(f => !f.follow))
   assert.ok(frames.some(f => f.mode === 'table' && f.cue && f.carry > 0 && f.carry < 1), 'shaft moves off the line')
   assert.ok(frames.some(f => f.mode === 'table' && !f.cue && f.skip))
   assert.ok(frames.some(f => f.cue && f.pull > .03), 'backswing')
@@ -467,10 +484,10 @@ async function checkFrame(p) {
   await p.waitForFunction(a => window.picture.rolling && window.picture.pose.azimuth > a + .45, startOrbit)
   await p.mouse.wheel(0, -120)
   await p.waitForFunction(() => window.picture.rolling && window.picture.pose.zoom > 1.1)
-  await p.keyboard.press('t')
-  await p.waitForFunction(() => window.picture.rolling && window.picture.pose.mode === 'top')
+  await p.keyboard.press('w')
+  await p.waitForFunction(() => window.picture.rolling && window.picture.pose.crouchInspect)
   await p.keyboard.press('s')
-  await p.waitForFunction(() => window.picture.rolling && window.picture.pose.mode === 'table')
+  await p.waitForFunction(() => window.picture.rolling && !window.picture.pose.crouchInspect)
   await visible(p, 'skip')
   await press(p, 'menu')
   assert.equal(await p.locator('#instant-replay').isVisible(), false)
@@ -491,8 +508,8 @@ async function checkFrame(p) {
   const walked = (await picture(p)).pose
   const line = walked.station.direction
   const bearing = Math.atan2(line.z, line.x) + walked.azimuth
-  await p.keyboard.press('t')
-  await p.keyboard.press('t')
+  await p.keyboard.down('x')
+  await p.keyboard.up('x')
   await settleView(p)
   near((await picture(p)).pose.azimuth, walked.azimuth, 1e-7)
   await p.keyboard.press('w')
@@ -589,13 +606,13 @@ async function checkNomination(p) {
   await visible(p, 'nominate-19')
   await press(p, 'nominate-clear')
   assert.ok(!(await picture(p)).rolling)
-  await p.keyboard.press('t')
+  await p.keyboard.press('s')
   await settleView(p)
   const layout = (await picture(p)).balls
   const dx = layout[19].x - layout[0].x, dz = layout[19].z - layout[0].z
   const scale = .04 / Math.hypot(dx, dz)
   const thin = await project(p, { x: layout[19].x - dz * scale, z: layout[19].z + dx * scale })
-  await p.mouse.click(thin.x, thin.y)
+  await pickLine(p, thin)
   await settleView(p)
   const aim = (await picture(p)).pose.direction
   assert.equal(await target(), 'Colour', 'standing over an intended ball does not yet declare it')
@@ -607,13 +624,14 @@ async function checkNomination(p) {
   const [white, blue] = [aimed.balls[0], aimed.balls[19]]
   const miss = Math.abs((blue.x - white.x) * aim.z - (blue.z - white.z) * aim.x)
   assert.ok(miss > blue.r && miss < 2 * blue.r, 'a thin cut must stay thin')
+  near(miss, .04 / Math.hypot(1, scale), .0001)
   for (const skip of [true, false]) {
     await p.locator('#instant-replay').click()
     await p.waitForFunction(() => window.picture.rolling)
-    await p.keyboard.press('t')
-    await p.waitForFunction(() => window.picture.rolling && window.picture.pose.mode === 'top')
-    await p.keyboard.press('t')
-    await p.waitForFunction(() => window.picture.rolling && window.picture.pose.mode === 'table')
+    await p.keyboard.press('w')
+    await p.waitForFunction(() => window.picture.rolling && window.picture.pose.crouchInspect)
+    await p.keyboard.press('s')
+    await p.waitForFunction(() => window.picture.rolling && !window.picture.pose.crouchInspect)
     if (skip) {
       await visible(p, 'skip')
       await p.keyboard.press('Space')
@@ -724,7 +742,6 @@ async function checkBridge(p) {
   await press(p, 'start-free')
   await press(p, 'layouts')
   await press(p, 'layout-empty')
-  await p.keyboard.press('t')
   await settleView(p)
   const { balls: [white], pose: { direction } } = await picture(p)
   const point = await project(p, { x: white.x - direction.x * .64, z: white.z - direction.z * .64 })
@@ -758,10 +775,10 @@ async function checkBridge(p) {
   await settleView(p)
   assert.deepEqual((await picture(p)).shot, saved)
   // A retry must remember the chosen centre, not the automatic follow.
-  await p.keyboard.press('t')
+  await p.keyboard.press('s')
   await settleView(p)
   const free = await project(p, { x: .6, z: .78 })
-  await p.mouse.click(free.x, free.y)
+  await pickLine(p, free)
   await settleView(p)
   await p.keyboard.press('w')
   await settleView(p)
@@ -838,7 +855,6 @@ async function checkFree(p) {
   await press(p, 'rack')
   assert.equal(await action(p, 'ball-7').isVisible(), false)
   await press(p, 'rack')
-  await p.keyboard.press('t')
   await settleView(p)
   await press(p, 'ball-7')
   await p.locator('#table').click({ position: { x: 427, y: 298 } })
@@ -902,12 +918,11 @@ async function checkFree(p) {
   assert.deepEqual((await picture(p)).balls, custom, 'restart restores the saved layout')
   await shoot(p)
   await p.keyboard.press('w')
-  await p.keyboard.press('t')
   await press(p, 'edit')
   await press(p, 'layouts')
   await press(p, 'layout-empty')
-  await p.keyboard.press('t')
-  assert.equal(await action(p, 'cancel-edit').isVisible(), true, 'returning from overhead leaves the editor open')
+  await p.keyboard.press('v')
+  assert.equal(await action(p, 'cancel-edit').isVisible(), true, 'a view toggle leaves the editor open')
   await press(p, 'cancel-edit')
   await press(p, 'retry')
   await settleView(p)
@@ -1014,9 +1029,9 @@ async function checkControls(p) {
   await visibleText(p, 'Banks')
   await visibleText(p, '(35)')
   await p.keyboard.press('w')
-  await p.keyboard.press('t')
-  await p.locator('#game[data-stance="top"]').waitFor({ state: 'attached' })
-  await p.keyboard.press('t')
+  await p.keyboard.press('v')
+  await p.locator('#game[data-stance="table"]').waitFor({ state: 'attached' })
+  await p.keyboard.press('v')
   await p.locator('#game[data-stance="cue"]').waitFor({ state: 'attached' })
   await settleView(p)
   assert.equal((await picture(p)).pose.mode, 'cue')
@@ -1055,9 +1070,8 @@ async function checkControls(p) {
   await press(p, 'restart')
   await press(p, 'restart-now')
   await p.keyboard.press('Escape')
-  await p.keyboard.press('t')
   await settleView(p)
-  await p.mouse.click(640, 360)
+  await pickLine(p, await project(p, 19))
   await p.keyboard.press('w')
   await p.locator('#table').evaluate(table => {
     for (let i = 0; i < 7; i++) table.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }))
@@ -1183,7 +1197,7 @@ async function checkPlan() {
     await press(p, 'practice')
     await press(p, 'start-practice')
     await p.keyboard.press('Escape')
-    await p.locator('#game[data-stance="top"] #scores .player').waitFor()
+    await p.locator('#game[data-stance="table"] #scores .player').waitFor()
     assert.ok(await p.locator('#table').evaluate(c => !!c.getContext('2d')))
     await minimum(p)
     await shoot(p)
@@ -1322,10 +1336,10 @@ async function checkRoom(host) {
     await press(guest, 'nominate')
     await press(guest, 'nominate-clear')
     await hostOn('Colour')
-    await guest.keyboard.press('t')
+    await guest.keyboard.press('s')
     await settleView(guest)
     const blue = await project(guest, 19)
-    await guest.mouse.click(blue.x, blue.y)
+    await pickLine(guest, blue)
     await guest.keyboard.press('w')
     await hostOn('Blue')
     await guest.keyboard.press('s')

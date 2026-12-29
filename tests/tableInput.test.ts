@@ -3,10 +3,13 @@ import test, { type TestContext } from 'node:test'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { bindTableInput } from '../src/app/tableInput.ts'
 import { Foley } from '../src/audio/foley.ts'
+import { addressShot } from '../src/game/bridge.ts'
+import { heading } from '../src/game/aim.ts'
 import { newMatch } from '../src/game/match.ts'
 import { openingShot, playShot } from '../src/game/session.ts'
 import type { Shot } from '../src/game/types.ts'
 import { cameraRig } from '../src/render/camera.ts'
+import { lowerMs, normalPitch, standMs } from '../src/render/stroke.ts'
 import { Director } from '../src/render/director.ts'
 import type { Picture, View } from '../src/render/view.ts'
 import { newFrame } from '../src/rules/index.ts'
@@ -93,16 +96,17 @@ function table(t: TestContext, placing = false) {
     draw(at)
     return picture.pose
   }
-  function pointer(type: string, x: number, y: number, pointerType: string, button = 0) {
+  function pointer(type: string, x: number, y: number, pointerType: string, button = 0, shiftKey = false) {
     canvas.dispatchEvent(Object.assign(new Event(type), {
-      pointerType, pointerId: 1, clientX: x, clientY: y, button, buttons: type === 'pointerup' ? 0 : button === 2 ? 2 : 1
+      pointerType, pointerId: 1, shiftKey, clientX: x, clientY: y, button, buttons: type === 'pointerup' ? 0 : button === 2 ? 2 : 1
     }))
   }
   const mouse = (type: string, x: number, y: number, button = 0) => pointer(type, x, y, 'mouse', button)
   function wheel(deltaY: number) {
     canvas.dispatchEvent(Object.assign(new Event('wheel'), { deltaY, deltaMode: 0 }))
   }
-  return { key, paint, mouse, pointer, wheel, doc, director, shots, input, get aim() { return aim } }
+  return { key, paint, mouse, pointer, wheel, doc, director, shots, input, frame,
+    get picture() { return picture }, get aim() { return aim } }
 }
 
 test('camera and strike buttons share the event clock with held keyboard turns', t => {
@@ -130,18 +134,74 @@ test('a queued W splits standing and cue travel at the key event, even without a
   near(bearing(game.aim), expected)
 })
 
-test('T returns without accepting a reposition started overhead from cue view', t => {
+test('T is inert and V cannot accept a placement or enter an overhead stance', t => {
   const game = table(t, true)
-  game.key('w', 1000)
   game.key('t', 1100)
-  game.key('p', 1200)
-  game.key('t', 1300)
+  assert.equal(game.paint(1200).mode, 'table')
+  game.key('v', 1300)
   assert.equal(game.paint(1400).mode, 'table')
-  // V cycles from standing to overhead while the ring is still active.
-  game.key('v', 1500)
-  assert.equal(game.paint(1600).mode, 'top')
-  game.key('w', 1700)
-  assert.equal(game.paint(1800).mode, 'cue')
+  game.key('w', 1500)
+  game.key('t', 1600)
+  assert.equal(game.paint(1700).mode, 'cue')
+  game.key('v', 1800)
+  assert.equal(game.paint(1900).mode, 'table')
+  game.key('v', 2000)
+  assert.equal(game.paint(2100).mode, 'cue')
+})
+
+test('sweeping past the brown and an obstructing ball keeps the seated eye and the lens level', t => {
+  const game = table(t), eye = new PerspectiveCamera(), rig = cameraRig(eye)
+  const { balls } = game.frame, white = balls[0]
+  const [red] = balls.slice(1)
+  Object.assign(red, { x: white.x - .069, z: white.z })
+  game.key('w', 1000)
+  const heights: number[] = [], lenses: number[] = [], angles: number[] = []
+  for (let i = 0; i <= 360; i++) {
+    const direction = heading(i * Math.PI / 180)
+    const shot = addressShot(balls, { ...game.aim, direction })
+    game.director.show(balls, shot, .015, true, true, { lift: 0 })
+    const ms = 1000 + lowerMs + i * 20, pose = game.paint(ms)
+    rig({ ...pose, turn: 'sweep' }, 1920, 936, ms)
+    assert.equal(pose.tilt, normalPitch)
+    heights.push(eye.position.y)
+    angles.push(shot.elevation)
+    lenses.push(eye.fov)
+    assert.ok(Math.abs(new Vector3().copy(white).project(eye).y + .152) < 1e-9)
+  }
+  assert.ok(Math.max(...angles) - Math.min(...angles) > .15, 'the shaft really did clear an obstruction')
+  assert.equal(new Set(heights).size, 1)
+  assert.equal(new Set(lenses).size, 1)
+})
+
+test('a mid-lean reversal carries the cue continuously and finishes a short return promptly', t => {
+  const game = table(t), eye = new PerspectiveCamera(), rig = cameraRig(eye)
+  const paint = (at: number) => {
+    const state = game.paint(at)
+    rig(state, 1280, 720, at)
+    return { carry: game.picture.carry, y: eye.position.y, duration: state.stanceDuration }
+  }
+  const start = paint(1000)
+  game.key('w', 1100)
+  paint(1100)
+  const before = paint(1100 + lowerMs / 3)
+  assert.ok(before.carry! > .6 && before.carry! < .9)
+  game.key('s', 1500)
+  const back = paint(1500)
+  near(before.carry!, back.carry!)
+  near(before.y, back.y)
+  assert.ok(back.duration! < .65 * standMs)
+  const half = paint(1650)
+  assert.ok(half.y > back.y && half.carry! > back.carry!)
+  game.key('w', 1650)
+  const again = paint(1650)
+  near(half.carry!, again.carry!)
+  near(half.y, again.y)
+  assert.ok(paint(1650 + lowerMs).y < before.y)
+  assert.ok(game.picture.shot && !game.picture.carry)
+  game.key('s', 2900)
+  paint(2900)
+  near(paint(2900 + standMs).y, start.y)
+  assert.equal(game.picture.shot, null)
 })
 
 for (const key of ['w', 'Enter']) {
@@ -284,25 +344,28 @@ test('asking for the same stance again leaves a held turn and mouse look intact'
   assert.equal(game.paint(1450).lookYaw, 0)
 })
 
-test('an overhead request stops a previous walk, including its release tail, until a fresh keydown', t => {
+test('T cannot interrupt a held walk or a release tail, V alternates standing and low during play', t => {
   const game = table(t)
   game.key('w', 1000)
   game.key(' ', 1010)
   game.key('a', 1100)
-  game.paint(1180)
+  const at = game.paint(1180).azimuth
   game.key('a', 1200, false)
   game.key('t', 1210)
-  assert.equal(game.paint(1230).mode, 'top')
-  game.key('d', 1300)
-  assert.equal(game.paint(1330).mode, 'table')
-  game.key('t', 1360)
-  assert.equal(game.paint(1420).mode, 'top')
-  game.key('d', 1430, false)
-  assert.equal(game.paint(1550).mode, 'top')
+  const after = game.paint(1230)
+  assert.equal(after.mode, 'cue')
+  assert.ok(after.azimuth > at)
+  game.key('s', 1250)
+  game.key('v', 1300)
+  assert.equal(game.paint(1330).crouchInspect, true)
+  game.key('t', 1340)
+  assert.equal(game.paint(1360).crouchInspect, true)
+  game.key('v', 1390)
+  assert.equal(game.paint(1420).crouchInspect, false)
   near(bearing(game.aim), 0)
 })
 
-test('overhead inspection keeps head rotation and zoom separate from the cue and the walking camera', t => {
+test('a look and observer zoom persist through changes of watching height until W adopts the line', t => {
   const game = table(t)
   game.key('w', 1000)
   game.mouse('pointerdown', 240, 150)
@@ -310,24 +373,16 @@ test('overhead inspection keeps head rotation and zoom separate from the cue and
   const cue = game.paint(1100)
   near(cue.lookYaw!, .1225)
   game.key('t', 1200)
-  game.wheel(-120)
-  assert.equal(game.paint(1300).lookYaw, 0)
-  game.key('t', 1400)
-  const back = game.paint(1500)
-  near(back.lookYaw!, .1225)
-  near(back.lookPitch!, .0216)
-  assert.equal(back.zoom, 1)
+  near(game.paint(1300).lookPitch!, .0216)
+  near(game.paint(1500).lookYaw!, .1225)
   game.key(' ', 1600)
   game.key('s', 1700)
   game.wheel(-100)
-  game.key('t', 1800)
-  game.wheel(120)
-  near(game.paint(1900).zoom, Math.exp(-.12))
-  game.key('t', 2000)
+  game.key('v', 1800)
+  near(game.paint(1900).zoom, Math.exp(.1))
+  game.key('v', 2000)
   near(game.paint(2100).zoom, Math.exp(.1))
   game.director.skip()
-  game.key('t', 2200)
-  game.key('t', 2300)
   const standing = game.paint(2400)
   near(standing.lookYaw!, .1225)
   near(standing.zoom, Math.exp(.1))
@@ -349,12 +404,7 @@ test('a temporary X release never stands up a player who chose W while watching'
   game.key('x', 1500)
   game.key('x', 1600, false)
   assert.equal(game.paint(1700).crouchInspect, true)
-  game.key('t', 1710)
-  game.key('t', 1720)
-  assert.equal(game.paint(1730).crouchInspect, true)
-  game.key('t', 1740)
   game.director.skip()
-  game.key('t', 1750)
   assert.equal(game.paint(1760).crouchInspect, true)
   game.key('s', 1800)
   assert.equal(game.paint(1900).crouchInspect, false)
@@ -399,8 +449,8 @@ test('replay inspection preserves the prepared cue line while a deliberate orbit
       game.director.resumeAim(stroke.after.balls[0], prepared.direction)
       game.director.show(stroke.after.balls, prepared, 0, false, false)
     })
-    game.key('t', at)
-    game.key('t', at + 200)
+    game.key('w', at)
+    game.key('s', at + 200)
     if (orbit) {
       game.mouse('pointerdown', 400, 400, 2)
       game.mouse('pointerup', 325, 400, 2)
@@ -411,7 +461,7 @@ test('replay inspection preserves the prepared cue line while a deliberate orbit
   }
 })
 
-test('an overhead nudge after walking starts on the chosen bearing, an absolute pick stops coast', t => {
+test('a standing nudge starts on the walked line and only a deliberate Shift-click picks a new one', t => {
   const game = table(t)
   game.key('w', 1000)
   game.key(' ', 1010)
@@ -420,16 +470,27 @@ test('an overhead nudge after walking starts on the chosen bearing, an absolute 
   near(bearing(game.aim), 0)
   game.director.skip()
   game.key('s', 1100)
-  game.key('t', 1200)
   game.key('a', 1220, true, true)
   game.key('a', 1230, false, true)
   game.key('w', 1300)
   near(bearing(game.aim), .45 + .000075)
-  game.key('t', 1400)
-  game.key('d', 1410)
-  game.key('d', 1510, false)
+  const original = bearing(game.aim)
+  const pick = () => {
+    game.pointer('pointerdown', 440, 450, 'mouse', 0, true)
+    game.pointer('pointerup', 440, 450, 'mouse', 0, true)
+  }
+  pick()
+  near(bearing(game.aim), original)
+  game.key('s', 1400)
   game.mouse('pointerdown', 440, 450)
   game.mouse('pointerup', 440, 450)
+  near(bearing(game.aim), original)
+  game.pointer('pointerdown', 440, 450, 'mouse', 0, true)
+  game.pointer('pointerup', 452, 460, 'mouse', 0, true)
+  near(bearing(game.aim), original)
+  game.key('d', 1410)
+  game.key('d', 1510, false)
+  pick()
   const white = newFrame().balls[0], target = game.director.view.point(440, 450)!
   const picked = Math.atan2(target.z - white.z, target.x - white.x)
   near(bearing(game.aim), picked)
@@ -444,11 +505,11 @@ test('an interrupted pull restores exact power and a late pointerup cannot strik
   game.key('w', 1000)
   const white = game.director.view.project(newFrame().balls[0])
   const touch = (type: string, distance: number) => game.pointer(type, white.x - 47 - distance, white.y, 'touch')
-  for (const end of ['pointercancel', 'lostpointercapture', 'blur', 'top']) {
+  for (const end of ['pointercancel', 'lostpointercapture', 'blur', 'stand']) {
     touch('pointerdown', 0)
     touch('pointermove', 50)
     assert.ok(game.aim.power < .3)
-    if (end === 'top') game.key('t', 1100)
+    if (end === 'stand') game.key('s', 1100)
     else if (end === 'blur') window.dispatchEvent(new Event('blur'))
     else touch(end, 50)
     touch('pointerup', 120)

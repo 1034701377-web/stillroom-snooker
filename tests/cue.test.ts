@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { PerspectiveCamera, Raycaster, Vector2, Vector3 } from 'three'
-import { normalLift } from '../src/game/bridge.ts'
+import { Matrix4, PerspectiveCamera, Raycaster, Vector2, Vector3 } from 'three'
+import { heading } from '../src/game/aim.ts'
+import { addressShot, normalLift } from '../src/game/bridge.ts'
 import { rack } from '../src/game/table.ts'
 import { cameraRig } from '../src/render/camera.ts'
 import { createCue } from '../src/render/equipment/cue.ts'
-import { contactMs, cueMotion, deliveryMs, drawGap, normalPitch, readyGap, riseMs } from '../src/render/stroke.ts'
+import { contactMs, cueMotion, deliveryMs, drawGap, lowerMs, normalPitch, readyGap, riseMs, smooth } from '../src/render/stroke.ts'
 
 const shot = { direction: { x: 1, z: 0 }, power: .5, side: 0, vertical: 0, elevation: normalLift }
 
@@ -32,6 +33,51 @@ test('the settled eye sees the same tip and ferrule at every power, and keeps th
   }
   updateCue(white, { ...shot, power: 1 }, drawGap(1))
   assert.ok(cue.position.clone().project(camera).y > -.9)
+})
+
+test('the hand travels with the player, then withdraws close to the stroke even while the observer walks', () => {
+  const { cue, updateCue } = createCue()
+  const [white] = rack()
+  for (const angle of [0, .27, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    const camera = new PerspectiveCamera(), rig = cameraRig(camera)
+    const line = { ...shot, direction: heading(angle) }
+    const stance = { ...line, cue: white, zoom: 1, azimuth: 0 }
+    rig({ ...stance, mode: 'table', tilt: .47 }, 1280, 720, 0)
+    let last: Vector3 | undefined
+    for (let i = 0; i <= 120; ++i) {
+      const carry = 1 - smooth(i / 120)
+      rig({ ...stance, mode: 'cue', tilt: normalPitch }, 1280, 720, 100 + lowerMs * i / 120)
+      updateCue(white, line, .015 + .095 * carry, false, undefined, carry, camera.position)
+      if (last) assert.ok(cue.position.distanceTo(last) < .085, 'no metre-long sweep between frames')
+      else {
+        assert.ok(cue.position.distanceTo(camera.position) < .5)
+        assert.ok(cue.position.clone().project(camera).y < -1)
+      }
+      last = cue.position.clone()
+    }
+    const aim = cue.position.clone()
+    updateCue(white, line, .015, false, undefined, 1)
+    assert.ok(cue.position.distanceTo(aim) < .5 && cue.position.y > aim.y)
+  }
+})
+
+test('a steep automatic bridge keeps the power indicator in front of the eye', () => {
+  const { cue, updateCue } = createCue()
+  const [white, red] = rack()
+  const camera = new PerspectiveCamera()
+  cameraRig(camera)({ ...shot, mode: 'cue', cue: white, zoom: 1, tilt: normalPitch, azimuth: 0 }, 1280, 720, 0)
+  const vp = new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+  for (let mm = 54; mm <= 130; mm++) {
+    Object.assign(red, { x: white.x - mm / 1000, z: white.z })
+    const blocked = addressShot([white, red], shot)
+    updateCue(white, blocked, readyGap(shot.power), true, vp)
+    cue.updateMatrixWorld()
+    const strip = cue.children.at(-1)!
+    for (const edge of [-.5, .5]) {
+      const end = new Vector3(0, edge, 0).applyMatrix4(strip.matrixWorld).project(camera)
+      assert.ok(Math.abs(end.x) < .45 && Math.abs(end.y) < 1 && Math.abs(end.z) < 1)
+    }
+  }
 })
 
 test('delivery never reverses and recovery stays within the length of each backswing', () => {

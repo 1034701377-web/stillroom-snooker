@@ -8,8 +8,9 @@ import { diffuserY } from './light.ts'
 const length = 1.455
 const tipCurve = 0.0095
 
-function timber() {
-  const material = new THREE.MeshPhysicalMaterial({ roughness: .16, clearcoat: .96, clearcoatRoughness: .12 })
+function timber(nearEye: { value: number }) {
+  const material = new THREE.MeshPhysicalMaterial({ roughness: .16, clearcoat: .96, clearcoatRoughness: .12,
+    transparent: true })
   material.onBeforeCompile = shader => {
     const varyings = 'varying vec3 wood, lampPlane, lightNormal;\n'
     shader.vertexShader = varyings + shader.vertexShader.replace('#include <begin_vertex>', `
@@ -21,7 +22,8 @@ function timber() {
       lampPlane = span / max(.2, length(span));
       lightNormal = cross(lampPlane, axis);
     `)
-    shader.fragmentShader = varyings + shader.fragmentShader
+    shader.uniforms.nearEye = nearEye
+    shader.fragmentShader = 'uniform float nearEye;\n' + varyings + shader.fragmentShader
       .replace('#include <color_fragment>', /* glsl */ `
         float t = wood.y;
         vec2 radial = normalize(wood.xz);
@@ -57,6 +59,13 @@ function timber() {
         float sheen = smoothstep(.02, .32, height) * (.07 * streak + .26 * streak * streak);
         outgoingLight += vec3(1., .94, .87) * sheen;
         #include <opaque_fragment>
+        // A forced bridge over a touching ball can run through the eye.
+        // Let the out-of-focus wood fall away, keeping the tip in place.
+        if (nearEye > 0.) {
+          float alpha = smoothstep(.42 * nearEye, nearEye, vViewPosition.z);
+          if (alpha <= 0.) discard;
+          gl_FragColor.a *= alpha;
+        }
       `)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.23, smoothstep(0.0, 0.04, seam));')
   }
@@ -92,7 +101,8 @@ export function createCue() {
   turn('Ivory ferrule', new THREE.MeshStandardMaterial({ color: 0xf3e5c5, roughness: .24 }), [
     [4.65, 4.4], [4.72, 4.55], [4.74, 23.3], [4.7, 23.5]
   ])
-  turn('Rosewood and ebony', timber(), taper)
+  const nearEye = { value: 0 }
+  turn('Rosewood and ebony', timber(nearEye), taper)
   turn('Joint', brass, [[11.90, 1078], [12.06, 1078.4], [12.1, 1081.6], [11.94, 1082]])
   turn('Butt inlay', brass, [[14.43, 1427], [14.55, 1427.3], [14.56, 1429], [14.45, 1429.3]])
   turn('Rubber bumper', new THREE.MeshStandardMaterial({ color: 0x181617, roughness: 0.65 }), [
@@ -143,7 +153,9 @@ export function createCue() {
   const right = new THREE.Vector3(), back = new THREE.Vector3(), down = new THREE.Vector3()
   const basis = new THREE.Matrix4()
   const base = new THREE.Vector3(), origin = new THREE.Vector4(), axis = new THREE.Vector4()
-  function updateCue(ball: Ball, shot: Shot | null, pullback: number, showPower = false, vp?: THREE.Matrix4, carry = 0) {
+  const hand = new THREE.Vector3()
+  function updateCue(ball: Ball, shot: Shot | null, pullback: number, showPower = false, vp?: THREE.Matrix4,
+    carry = 0, eye?: THREE.Vector3) {
     cue.visible = shadow.visible = !!shot && ball.active
     if (!shot || !ball.active) return
     const { direction, elevation, side, vertical } = shot
@@ -164,13 +176,29 @@ export function createCue() {
     const axial = Math.sqrt((ball.r + tipCurve) ** 2 - lateral ** 2 - lift ** 2) - tipCurve
     cue.position.set(ball.x, ball.y, ball.z)
       .addScaledVector(right, lateral).addScaledVector(down, -lift).addScaledVector(back, axial + pullback)
-    if (carry) {
-      const step = carry ** 8
-      const slide = .03 * carry + 3.5 * step
-      const sweep = .031 * carry + .76 * step
-      cue.position.x -= direction.x * slide + direction.z * sweep
-      cue.position.z += direction.x * sweep - direction.z * slide
-      cue.position.y += .22 * carry
+    if (carry && eye) {
+      // Carry the tip ahead of the right hand while walking in. Set the
+      // bridge down on the shot line only after the shoulder is in place.
+      hand.copy(eye).addScaledVector(right, .115)
+      hand.x += .235 * direction.x
+      hand.z += .235 * direction.z
+      hand.y = Math.max(ball.y + .056, eye.y - .36)
+      cue.position.addScaledVector(right, .031 * carry).addScaledVector(back, .03 * carry)
+      cue.position.y += .185 * carry
+      cue.position.lerp(hand, THREE.MathUtils.smoothstep(carry, .16, .89))
+    } else if (carry) {
+      // After a strike the camera is free to walk. Withdraw along the
+      // original line below the gaze rather than crossing the lens.
+      cue.position.addScaledVector(right, .043 * carry).addScaledVector(back, .43 * carry)
+      cue.position.y += .047 * carry * (2 - carry)
+    }
+    nearEye.value = 0
+    if (vp) {
+      // Clip-space w is forward distance in metres. Only fade wood that
+      // points almost straight at the eye, never an ordinary address.
+      axis.set(back.x, back.y, back.z, 0).applyMatrix4(vp)
+      origin.set(cue.position.x, cue.position.y, cue.position.z, 1).applyMatrix4(vp)
+      nearEye.value = Math.min(.32, .88 * origin.w) * THREE.MathUtils.smoothstep(-axis.w, .98, .998)
     }
     strip.visible = showPower
     if (showPower) {
@@ -187,9 +215,10 @@ export function createCue() {
         // Keep the scale steady when pulling back or applying screw.
         base.copy(cue.position).addScaledVector(right, offset).addScaledVector(back, -pullback)
         origin.set(base.x, base.y, base.z, 1).applyMatrix4(vp)
-        axis.set(back.x, back.y, back.z, 0).applyMatrix4(vp)
         const visible = (origin.y + .91 * origin.w) / Math.max(.01, -axis.y - .91 * axis.w)
-        span = Math.max(.024, Math.min(span, visible - (gap - axial)))
+        // Stop the power scale before it can cross the camera plane.
+        const clear = (origin.w - Math.max(.04, nearEye.value * .76)) / Math.max(.01, -axis.w)
+        span = Math.max(.024, Math.min(span, Math.min(visible, clear) - (gap - axial)))
       }
       strip.position.set(offset, start + span / 2, -.001)
       strip.scale.set(.010, span, 1)

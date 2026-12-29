@@ -55,7 +55,6 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
   let unpaintedStep = false
   let activeGesture: number | null = null
   let pulling: ReturnType<typeof grabCue> = null
-  let previousStance: CameraMode | 'low' = 'table'
 
   function releaseControls(keepTurn = false) {
     if (!keepTurn) aimingKeys.cancel()
@@ -71,45 +70,35 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
     finishPlacement(true, stance)
   }
 
-  function camera(next?: CameraMode | 'low', at = performance.now(), reset = false) {
+  function camera(next?: CameraMode, at = performance.now(), reset = false) {
     const { mode, editing, placing, aim } = read()
     if (!mode || next === 'home') return
     if (director.moving) {
       if (!director.canWatch) return
-      const watch = next === 'cue' ? 'low' : next ?? (director.mode === 'top' ? 'table' : 'top')
-      if (watch === 'top' || director.mode === 'top') {
-        // An old step (even its release tail) would immediately walk us
-        // back out of overhead. Only a fresh turn should do that.
-        if (watch === 'top') previousStance = director.stance === 'low' ? 'low' : 'table'
-        animateTurning(at)
-        releaseControls()
-      }
-      return director.watch(watch)
+      const low = next ? next === 'cue' : director.stance === 'table'
+      return director.watch(low ? 'low' : 'table')
     }
+    // Changing the view must never silently confirm a pending edit.
+    if (!next && (editing || placing)) return
     if (editing && next === 'cue') return finishEditing(true, 'cue')
     if (placing && next === 'cue') return acceptPlacement(at, 'cue')
     if (!director.view.threeD) return
-    const stance = next ?? (director.mode === 'table' ? (editing || placing ? 'top' : 'cue') : director.mode === 'cue' ? 'top' : 'table')
+    const stance = next ?? (director.cueView ? 'table' : 'cue')
     if (stance === director.mode && !reset && !editing && !placing) {
       if (stance === 'table') director.stand()
       return
     }
     if (pulling) changeCue({ ...aim, power: pulling.power })
-    if (director.mode !== 'top') previousStance = director.stance
-    const keepTurn = mayShoot() && !placing && stance !== 'top' && stance !== director.mode && !reset
+    const keepTurn = mayShoot() && !placing && stance !== director.mode && !reset
     if (keepTurn && aimingKeys.active) turn(aimingKeys.stance(stance === 'cue', at))
-    else if (stance === 'top' || reset) animateTurning(at)
+    else if (reset) animateTurning(at)
     releaseControls(keepTurn)
     if (director.mode !== 'cue' && stance === 'cue' && mayShoot()) {
       const line = read().aim.direction
       const standing = director.standingLine(line)
       if (standing !== line) adjust(standing)
     }
-    // A trip to the overhead view is observational until the player
-    // deliberately picks a line or turns. Keep any walk around the table.
-    const returning = stance === previousStance || (stance === 'table' && previousStance === 'low')
-    const inspectFromAbove = stance === 'top' || (director.mode === 'top' && returning)
-    director.camera(stance, reset || !inspectFromAbove)
+    director.camera(stance, true)
     icons()
     aimUI()
   }
@@ -123,11 +112,7 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
     if (director.moving) return director.walk(delta)
     const { aim, editing } = read()
     if (editing) return director.orbit(-delta / .006, 0)
-    let d = aim.direction
-    if (director.mode === 'top' && mayShoot()) {
-      d = director.standingLine(d)
-      director.align()
-    }
+    const d = aim.direction
     if (director.mode === 'table' && mayShoot()) {
       delta = director.align(delta)
       if (!delta) return
@@ -217,13 +202,6 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
         else action('menu')
         break
       case 'v': camera(undefined, at); break
-      case 't': {
-        // Placement or editing can begin overhead. Returning to an old
-        // cue view would silently accept the pending position like W.
-        const back = previousStance === 'cue' && (placing || editing) ? 'table' : previousStance
-        camera(director.mode === 'top' ? back : 'top', at)
-        break
-      }
       case 'c': if (mayShoot()) setSpin(0, 0); break
       case 'w': camera('cue', at); break
       case 'x':
@@ -332,7 +310,7 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
       }
       if (!mayShoot()) return 'orbit'
       if (placing) return 'place'
-      if (director.mode === 'table') return 'look'
+      if (view.threeD && director.mode === 'table') return 'look'
       if (!b && director.cueView) {
         pulling = grabCue(view, frame.balls[0], director.sightedShot ?? aim, x, y, coarse)
         if (pulling) return 'pull'
@@ -342,14 +320,15 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
       return director.cueView ? 'fine' : 'aim'
     },
     point(kind, x, y, tap, coarse) {
-      const { modal, frame, editing } = read()
+      const { modal, frame, editing, placing, jump } = read()
+      if (kind === 'target' && (!tap || director.mode !== 'table' || placing || editing || jump)) return
       if (kind === 'pull' && pulling && mayShoot()) {
         const distance = (x - pulling.x) * pulling.ux + (y - pulling.y) * pulling.uy
         pulling.distance = distance
         updatePower(distance / pulling.travel * 100)
         return
       }
-      const p = view.point(x, y, kind === 'look' ? 0 : undefined)
+      const p = view.point(x, y)
       if (director.moving || modal || !p) return
       if (kind === 'edit' && editing) {
         if (activeGesture === null) {
@@ -361,11 +340,14 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
         const changed = editing.position(activeGesture, p)
         if (!changed && tap) notify('Choose a clear spot')
         if (changed) refresh()
-      } else if ((kind === 'look' || kind === 'aim' || kind === 'fine') && mayShoot()) {
+      } else if ((kind === 'target' || kind === 'look' || kind === 'aim' || kind === 'fine') && mayShoot()) {
         const white = frame.balls[0]
-        const b = tap ? pick(view, frame.balls, x, y, coarse ? 7 : .6) : null
+        // Shift-click picks the exact point on the plane of the centres.
+        // From cushion height a thin cut can be only two pixels from the
+        // centre of the target. The touch hit area would turn it full.
+        const b = tap && kind !== 'target' ? pick(view, frame.balls, x, y, coarse ? 7 : .6) : null
         if (b?.i === 0 || (!b && (Math.abs(p.x) > HALF_LENGTH || Math.abs(p.z) > HALF_WIDTH))) return
-        if (Math.hypot(p.x - white.x, p.z - white.z) > .018) {
+        if (Math.hypot(p.x - white.x, p.z - white.z) > (kind === 'target' ? white.r : .018)) {
           aimingKeys.cancel()
           director.align()
           adjust(towards(white, b ?? p))
@@ -376,7 +358,7 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
       const { mode, modal, editing, placing, aim, manualLift } = read()
       if (!mode || modal) return
       const cue = !placing && mayShoot() && (director.cueView || !view.threeD)
-      const zoom = editing || director.mode === 'top' || director.moving
+      const zoom = editing || director.moving
       const change = wheelEffect(e, cue ? 'cue' : zoom ? 'camera' : 'ignore')
       if (!change) return
       el('turn').hidden = true
@@ -409,9 +391,7 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
     orbit(dx, dy) {
       const { mode, modal } = read()
       if (!mode || modal || !view.threeD) return
-      const old = director.mode
       director.orbit(dx, dy)
-      if (old !== director.mode) icons()
     },
     zoom(factor) {
       const { mode, modal } = read()
@@ -427,7 +407,6 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
     reset() {
       releaseControls()
       unpaintedStep = false
-      previousStance = 'table'
     }
   }
 }

@@ -2,10 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { cameraRig } from '../src/render/camera.ts'
-import { normalPitch, sightPitch, standMs } from '../src/render/stroke.ts'
+import { lowerMs, normalPitch, sightPitch, standMs } from '../src/render/stroke.ts'
 import type { Pose } from '../src/render/view.ts'
 import { HALF_LENGTH as A, HALF_WIDTH as B, rack } from '../src/game/table.ts'
-import { guide, heading, normalLift, towards } from '../src/game/aim.ts'
+import { guide, heading, towards } from '../src/game/aim.ts'
 
 function pose(angle = 0): Pose {
   return { mode: 'table', cue: rack()[0], zoom: 1, tilt: .47, direction: heading(angle), azimuth: 0 }
@@ -17,7 +17,7 @@ const sizes = [[1280, 800], [1280, 720], [1680, 720], [1024, 768], [834, 1112],
 test('a low desktop eye preserves the white and separates near and far ball sizes', () => {
   const camera = new PerspectiveCamera()
   const balls = rack()
-  const view: Pose = { ...pose(), mode: 'cue', tilt: normalPitch, elevation: normalLift }
+  const view: Pose = { ...pose(), mode: 'cue', tilt: normalPitch, lift: 0 }
   cameraRig(camera)(view, 1280, 800, 1)
   const diameter = (index: number, width = 1280) => {
     const b = balls[index]
@@ -39,19 +39,17 @@ test('a low desktop eye preserves the white and separates near and far ball size
   }
 })
 
-test('lifting the eye over a nearby red keeps a clear long shot visible without zooming out', () => {
+test('a nearby red does not change the lens or hide a clear long shot', () => {
   const [cue, red, target] = rack()
   Object.assign(cue, { x: -1.75, z: -.85 })
   Object.assign(red, { x: -1.70, z: -.767 })
   Object.assign(target, { x: 1.75, z: .85 })
   const balls = [cue, red, target], direction = towards(cue, target)
   assert.equal(guide(balls, direction).object, target)
-  const tilt = sightPitch(balls, direction)
-  assert.ok(tilt > normalPitch)
-  const view: Pose = { ...pose(), mode: 'cue', cue, direction, tilt, elevation: normalLift }
+  const view: Pose = { ...pose(), mode: 'cue', cue, direction, tilt: sightPitch(0) }
   for (const [w, h] of [...sizes, [800, 800], [840, 800], [360, 360], [320, 350]]) {
     const camera = new PerspectiveCamera(), update = cameraRig(camera)
-    update({ ...view, tilt: normalPitch }, w, h, 0)
+    update({ ...view, direction: heading(0) }, w, h, 0)
     const lens = camera.fov
     update({ ...view, turn: 'fine' }, w, h, 1)
     assert.equal(camera.fov, lens)
@@ -77,8 +75,9 @@ test('an observer can keep circling during the rise without moving the line of t
     steps.push(Math.atan2(d.z, d.x))
   }
   for (let i = 1; i < steps.length; ++i) assert.ok(Math.abs(steps[i] - steps[i - 1] - .06) < 1e-6)
+  update({ ...view, azimuth: .48 }, 1280, 800, 500 + standMs)
   const eye = camera.position.clone()
-  update({ ...view, azimuth: .48, cue: rack()[19], direction: heading(-2.8) }, 1280, 800, 1300)
+  update({ ...view, azimuth: .48, cue: rack()[19], direction: heading(-2.8) }, 1280, 800, 600 + standMs)
   assert.ok(eye.distanceTo(camera.position) < 1e-8)
 })
 
@@ -112,55 +111,63 @@ test('a change of stance can reverse from the current eye and then settle with z
     assert.equal(rig(table, w, h, 220 + standMs - 1), true)
     assert.equal(rig(table, w, h, 220 + standMs), false)
     assert.ok(standing.distanceTo(eye.position) < 1e-6)
-    rig(low, w, h, 800)
-    assert.equal(rig(low, w, h, 1400), false)
+    const next = 300 + standMs
+    rig(low, w, h, next)
+    assert.equal(rig(low, w, h, next + lowerMs), false)
     const start = eye.position.clone()
-    assert.equal(rig({ ...low, direction: heading(-Math.PI + .001) }, w, h, 1420), false)
+    assert.equal(rig({ ...low, direction: heading(-Math.PI + .001) }, w, h, next + lowerMs + 20), false)
     assert.ok(eye.position.distanceTo(start) > .0005 && eye.position.distanceTo(start) < .0015)
   }
 })
 
-test('a short pot separates the ball silhouettes without changing eye height at a thin edge', () => {
-  const balls = rack()
-  assert.equal(sightPitch(balls, heading(0)), normalPitch)
-  const [white, red] = balls
-  for (const b of balls.slice(2)) b.active = false
-  for (const range of [.14, .17, .25, .32, .42, .8]) {
-    red.x = white.x + range
-    red.z = white.z
-    const tilt = sightPitch(balls, heading(0))
-    const edge = Math.asin(2 * red.r / range)
-    for (const a of [-edge - .02, -edge, .01, edge, edge + .02]) {
-      assert.equal(sightPitch(balls, heading(a)), tilt)
-    }
-    if (range >= .42) assert.equal(tilt, normalPitch)
-    const eye = new PerspectiveCamera(42, 1, .012, 52)
-    cameraRig(eye)({ ...pose(), mode: 'cue', cue: white, tilt }, 1280, 720, 1)
-    const project = (b: typeof red, offset: number) =>
-      new Vector3(b.x, b.y + offset, b.z).project(eye).y
-    assert.ok(project(red, -red.r) > project(white, white.r), String(range))
-    assert.equal(sightPitch(balls, heading(Math.PI)), normalPitch)
-  }
-  red.x = white.x + .18
-  red.active = false
-  assert.equal(sightPitch(balls, heading(0)), normalPitch)
-})
-
-test('bridging above a ball keeps the white and the far end of the diagonal in frame', () => {
+test('the first and every subsequent lift moves the eye without zoom, lag, or drift on return', () => {
   const start = pose()
   const cue = { ...start.cue, x: -A + start.cue.r, z: -B + start.cue.r }
   const direction = heading(Math.atan2(-cue.z, -cue.x))
   for (const [w, h] of sizes) {
-    const eye = new PerspectiveCamera(42, 1, .012, 52)
-    for (let i = 0; i <= 120; i++) {
-      const elevation = i * Math.PI / 360
-      const tilt = Math.max(normalPitch, elevation + .085)
-      cameraRig(eye)({ ...start, mode: 'cue', direction, cue, tilt, elevation }, w, h, 1)
-      const near = new Vector3(cue.x, cue.y, cue.z).project(eye)
-      const far = new Vector3(-cue.x, 2 * cue.r, -cue.z).project(eye)
-      assert.ok(Math.abs(near.x) < 1e-6 && Math.abs(far.x) < 1e-6)
-      assert.ok(near.y > -.5 && near.y < -.1)
-      assert.ok(far.y < .85 && far.y > near.y)
+    const eye = new PerspectiveCamera(), rig = cameraRig(eye)
+    const white = new Vector3(cue.x, cue.y, cue.z)
+    const raise = (lift: number, now: number) => {
+      const tilt = sightPitch(lift)
+      assert.equal(rig({ ...start, mode: 'cue', direction, cue, tilt, lift }, w, h, now), false)
+    }
+    raise(0, 0)
+    const first = eye.position.clone(), lens = eye.fov
+    const row = white.clone().project(eye).y, radius = white.distanceTo(eye.position)
+    let height = first.y
+    for (let i = 1; i <= 66; i++) {
+      raise(Math.min(i, 66 - i) * Math.PI / 132, i * 20)
+      assert.equal(eye.fov, lens)
+      assert.ok(Math.abs(white.distanceTo(eye.position) - radius) < 1e-10)
+      assert.ok(Math.abs(white.clone().project(eye).y - row) < 1e-10)
+      const step = (eye.position.y - height) * (i <= 33 ? 1 : -1)
+      assert.ok(step > .003 && step < .01, 'no dead step or jump at ' + i)
+      height = eye.position.y
+    }
+    assert.ok(first.distanceTo(eye.position) < 1e-10)
+  }
+})
+
+test('W and S cover the same path both ways with a smooth start and finish', () => {
+  for (const angle of [0, .27, Math.PI / 2, Math.PI, -2.7]) {
+    const standing = pose(angle), down: Pose = { ...standing, mode: 'cue', tilt: normalPitch }
+    const eye = new PerspectiveCamera(), rig = cameraRig(eye)
+    const ball = new Vector3().copy(standing.cue)
+    const sample = (p: Pose, time: number) => {
+      rig(p, 1920, 936, time)
+      return { eye: eye.position.clone(), ball: ball.clone().project(eye) }
+    }
+    const start = sample(standing, 1)
+    const forward = Array.from({ length: 101 }, (_, i) => sample(down, 100 + i * lowerMs / 100))
+    const reverse = Array.from({ length: 101 }, (_, i) => sample(standing, 200 + lowerMs + i * standMs / 100))
+    assert.ok(start.eye.distanceTo(forward[0].eye) < 1e-9)
+    assert.ok(lowerMs >= 1100 && lowerMs <= 1250 && standMs >= 1150 && standMs <= 1300)
+    for (let i = 1; i <= 100; i++) {
+      const a = forward[i - 1], b = forward[i]
+      assert.ok(a.eye.y > b.eye.y, 'lean in one continuous descent')
+      assert.ok(Math.abs(a.ball.x) >= Math.abs(b.ball.x) - 1e-8, 'no lateral overshoot')
+      assert.ok(b.eye.distanceTo(reverse[100 - i].eye) < 1e-8)
+      if (i === 1 || i === 100) assert.ok(a.eye.distanceTo(b.eye) < .004)
     }
   }
 })
@@ -180,7 +187,7 @@ test('the eye keeps up with a held key on both sides of the angle wrap, even at 
   }
 })
 
-test('a change of ends eases in and out, keeps pockets in frame and never flips across 180°', () => {
+test('a change of ends eases in and out, keeps a steady horizon and never flips across 180°', () => {
   const direction = new Vector3()
   for (const [w, h] of sizes) {
     const eye = new PerspectiveCamera(42, 1, .012, 52)
@@ -201,10 +208,9 @@ test('a change of ends eases in and out, keeps pockets in frame and never flips 
       const step = Math.atan2(Math.sin(delta), Math.cos(delta))
       assert.ok(step >= -1e-6 && step < .14, String(step))
       angles.push(angles.at(-1)! + step)
-      for (const x of [-A - .05, 0, A + .05]) for (const z of [-B - .05, B + .05]) {
-        const p = new Vector3(x, .041, z).project(eye)
-        assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y)) < 1)
-      }
+      const centre = new Vector3(0, start.cue.r, 0).project(eye)
+      assert.ok(Math.abs(centre.x) < 1e-8 && Math.abs(centre.y) < .25)
+      if (w / h >= .92) assert.ok(Math.abs(eye.position.y - before.y) < 1e-8)
       if (frame === 52) assert.equal(moving, false)
     }
     assert.ok(angles[1] < .01)
@@ -256,17 +262,45 @@ test('X centres the line from the white, including from a cushion or a corner', 
   }
 })
 
-test('all six pockets fit at normal zoom through a full revolution on wide, square and portrait displays', () => {
+test('a walking player keeps a constant eye height and lens without backing away to frame pockets', () => {
+  for (const [w, h] of sizes.filter(([w, h]) => w / h >= .92)) {
+    const camera = new PerspectiveCamera(), update = cameraRig(camera)
+    const blue = new Vector3(0, rack()[0].r, 0)
+    let last = 0, speed = 0
+    const lens: number[] = []
+    for (let degree = 0; degree <= 360; degree++) {
+      const angle = degree * Math.PI / 180
+      const state = pose(angle)
+      state.cue = { ...state.cue, x: -A + .07, z: B - .08 }
+      update({ ...state, turn: 'sweep' }, w, h, degree * 45)
+      const centre = blue.clone().project(camera)
+      assert.ok(Math.abs(centre.x) < 1e-8 && Math.abs(centre.y + .022) < 1e-8)
+      assert.ok(Math.abs(camera.position.y - .78) < 1e-8)
+      const radius = Math.hypot(camera.position.x, camera.position.z)
+      if (degree % 180 === 0) assert.ok(radius > 2.95 && radius < 3.3)
+      if (degree % 180 === 90) assert.ok(radius > 2 && radius < 2.25)
+      if (degree) assert.ok(Math.abs(radius - last) < .02)
+      if (degree > 1) assert.ok(Math.abs(radius - last - speed) < .001)
+      speed = radius - last
+      last = radius
+      lens.push(camera.fov)
+    }
+    assert.equal(new Set(lens).size, 1)
+  }
+})
+
+test('editor, low inspection and portrait routes keep all pockets usable without a vertical view', () => {
   const camera = new PerspectiveCamera(42, 1, .012, 52)
   const point = new Vector3()
   for (const [width, height] of sizes) {
     for (let deg = 0; deg < 360; deg += 5) {
       const radians = deg * Math.PI / 180
       const standing = pose(radians)
-      for (const state of [standing, { ...standing, tilt: .24 }, { ...standing, tilt: .78 },
-        { ...standing, crouchInspect: true }, { ...standing, editing: true, azimuth: radians },
-        { ...standing, mode: 'top' as const }]) {
+      const states: Pose[] = [{ ...standing, crouchInspect: true }, { ...standing, editing: true, azimuth: radians }]
+      if (width < height * .92) states.push(standing, { ...standing, tilt: .24 }, { ...standing, tilt: .78 })
+      for (const state of states) {
         cameraRig(camera)(state, width, height, 0)
+        assert.ok(camera.getWorldDirection(new Vector3()).y > -.94)
         for (const x of [-A - .05, 0, A + .05]) for (const z of [-B - .05, B + .05]) {
           point.set(x, .041, z).project(camera)
           assert.ok(Math.abs(point.x) < 1 && Math.abs(point.y) < 1 && Math.abs(point.z) < 1,

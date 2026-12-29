@@ -251,6 +251,7 @@ function updatePosition() {
     !placing && ready && (director.cueView || !director.view.threeD)
   director.show(editing?.balls ?? shown.balls, preview ?? cue, pullback, showCue, showCue && ready && prefs.guides, {
     observing: !!preview,
+    lift: preview ? undefined : manualLift,
     editing: !!editing,
     placement: marker,
     selected: editing ? editing.selected : shown.freeBallNominee,
@@ -791,11 +792,11 @@ function action(id: string, event?: Event) {
       if (document.fullscreenElement) void document.exitFullscreen()
       else if (document.fullscreenEnabled) void document.documentElement.requestFullscreen().catch(() => notify('Full screen unavailable'))
       return
-    case 'cue': case 'table': case 'top': return input.camera(id, event)
+    case 'cue': case 'table': return input.camera(id, event)
     case 'reposition':
       if (frame.inHand && mayShoot()) {
         placing ??= frame.balls[0]
-        if (director.mode !== 'top') input.camera('table')
+        input.camera('table')
         refresh()
       }
       return

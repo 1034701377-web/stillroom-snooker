@@ -227,7 +227,7 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
       const { mode } = picture.pose
       equipment.updateBalls(picture)
       equipment.updateCue(picture.pose.cue, picture.shot, picture.pullback, picture.showPower3D,
-        mode === 'cue' ? vp : undefined, picture.carry)
+        mode === 'cue' ? vp : undefined, picture.carry, picture.carryWithPlayer ? camera.position : undefined)
       guides.draw(picture, Math.max(w, h))
       background.draw(rolling, budget.limited)
       return moving

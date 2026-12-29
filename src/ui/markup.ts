@@ -45,9 +45,8 @@ export function shortcuts(stance: string, placing: boolean) {
     ? [[key('A') + key('D'), 'Aim'], [key('S'), 'Stand'], [key('Space'), 'Strike'], [mouse('wheel'), 'Power'],
       [key('Alt') + mouse('spin'), 'Spin'], [key('C'), 'Centre'], [key('Alt') + mouse('wheel'), 'Lift']]
     : placing ? [[key('W'), 'Aim'], [key('Esc'), 'Cancel']]
-    : stance === 'top' ? [[key('W'), 'Aim'], [key('S'), 'Stand'], [key('T'), 'Return'], [mouse('click'), 'Target']]
     : [[key('A') + key('D'), 'Move'], [key('W'), 'Aim'], [key('X'), 'Hold low'],
-      [mouse('drag'), 'Look'], [key('R'), 'Reset'], [key('T'), 'Top']]
+      [mouse('drag'), 'Look'], [key('Shift') + mouse('click'), 'Line up'], [key('R'), 'Reset']]
   const keys = hints.map(([input, label]) => `<span>${input} ${label}</span>`)
   if (stance === 'cue') return `<div>${keys.slice(0, 3).join('')}</div><div>${keys.slice(3).join('')}</div>`
   return keys.join('')
@@ -135,8 +134,8 @@ export function controls(threeD: boolean) {
       row(mouse('drag'), 'Look around without turning the cue.') +
       row('Balls in motion', 'A / D to walk, drag to look, right-drag to move. Scroll to zoom.') +
       row('<kbd>X</kbd> / <kbd>R</kbd>', 'Hold X to crouch. R resets your view.') +
-      row('<kbd>T</kbd> / <kbd>V</kbd>', 'Overhead or cycle views') +
-      row(mouse('click'), 'Click a target in overhead view to line up.') :
+      row('<kbd>V</kbd>', 'Switch between standing and aiming.') +
+      row('<kbd>Shift</kbd>' + mouse('click'), 'While standing, click a ball or a spot on the cloth to line up.') :
       row(mouse('click'), 'Click or drag on the cloth to line up.')}
     ${row('<kbd>P</kbd>', 'Move the ring inside the D. Click to place the white, Esc to cancel.')}
     ${row('<kbd>G</kbd> / <kbd>M</kbd>', 'Guide / sound')}

@@ -1,5 +1,5 @@
 import { clamp, guide } from '../game/aim.ts'
-import type { Ball, Point, Shot } from '../game/types.ts'
+import type { Ball, Shot } from '../game/types.ts'
 import { TIP_OFFSET } from '../game/table.ts'
 import { cueSpeed } from '../physics/delivery.ts'
 
@@ -14,7 +14,8 @@ export const drawMs = 185, holdMs = 30, deliveryMs = 90
 export const contactMs = drawMs + holdMs + deliveryMs
 // Recovery depends only on the delivery. The player can move throughout.
 export const riseMs = 410
-export const lowerMs = 475, standMs = 570
+// W/S share the same phase for the player's eye and the hand carrying the cue.
+export const lowerMs = 1180, standMs = 1220
 
 export function smooth(t: number) {
   const f = clamp(t, 0, 1)
@@ -23,24 +24,9 @@ export function smooth(t: number) {
 
 export const normalPitch = .236
 
-/** Stand a little higher over a very short shot. Use a broad cone with
- * a flat centre, independent of the guide's current first hit. The eye
- * stays still while the player feathers across either edge of a red. */
-export function sightPitch(balls: readonly Ball[], direction: Point) {
-  const white = balls[0]
-  let close = 0
-  for (const ball of balls) {
-    if (!ball.active || !ball.i) continue
-    const x = ball.x - white.x, z = ball.z - white.z
-    const forward = x * direction.x + z * direction.z
-    if (forward <= 0) continue
-    const distance = Math.hypot(x, z)
-    if (distance >= .42) continue
-    const alignment = smooth((forward / distance - .35) / .51)
-    close = Math.max(close, alignment * smooth((.42 - distance) / .36))
-  }
-  return normalPitch + .35 * close
-}
+// The player controls the height of the head. Nearby balls and automatic
+// bridge clearance can change the shaft angle without moving the horizon.
+export const sightPitch = (lift: number) => normalPitch + .86 * lift
 
 /** A single displacement function on both sides of contact. The tip's
  * terminal velocity matches the one used to adjudicate double hits. */

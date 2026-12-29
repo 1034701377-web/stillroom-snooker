@@ -4,7 +4,7 @@ import { RADIUS, TIP_OFFSET } from '../game/table.ts'
 import type { Ball, Shot } from '../game/types.ts'
 import type { View } from '../render/view.ts'
 
-export type Gesture = 'place' | 'edit' | 'aim' | 'fine' | 'inspect' | 'orbit' | 'look' | 'pull' | 'none'
+export type Gesture = 'place' | 'edit' | 'aim' | 'fine' | 'inspect' | 'target' | 'orbit' | 'look' | 'pull' | 'none'
 type Screen = { x: number; y: number }
 interface Handlers {
   begin: (x: number, y: number, coarse: boolean) => Gesture
@@ -132,7 +132,9 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     lastMove = e.timeStamp
     dragged = pinched = false
     if (e.altKey) active = 'none'
-    else if (e.pointerType === 'mouse' && handlers.canLook(e.button)) active = 'inspect'
+    else if (e.pointerType === 'mouse' && handlers.canLook(e.button)) {
+      active = !e.button && e.shiftKey ? 'target' : 'inspect'
+    }
     else if (e.button) active = 'orbit'
     else active = handlers.begin(p.x, p.y, e.pointerType !== 'mouse')
   })
@@ -160,6 +162,9 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
       return
     }
     if (!dx && !dy) return
+    // Shift-click is an explicit line pick. Even a short drag is a look
+    // and cannot turn the player's cue when the button is released.
+    if (active === 'target') active = 'inspect'
     if (!pinched && !dragged && distance(start, p) < (e.pointerType === 'touch' ? 5 : active === 'fine' || active === 'inspect' ? .5 : 2)) return
     points.set(e.pointerId, p)
     const dt = Math.max(1, e.timeStamp - lastMove)
