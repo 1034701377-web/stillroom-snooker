@@ -95,7 +95,10 @@ function baize(nap: ReturnType<typeof wool>) {
         // cloth space so the table stays still when the camera pans.
         vec3 v = normalize(toEye);
         float fuzz = pow(1. - max(v.y, 0.), 3.);
-        float nap = clamp(1. + 1.20 * tuft, .38, 1.67);
+        // At the bottom of a low view the near pile projects beyond a
+        // pixel. Let adjacent fibres soften one another in front of the tip.
+        float textureContrast = mix(1.20, .75, smoothstep(2.1, 3.3, gl_FragCoord.w));
+        float nap = clamp(1. + textureContrast * tuft, .38, 1.67);
         float sheen = fuzz * (.101 + .034 * abs(v.x)) + .035 * (flock - .735);
         vec3 lit = dye * nap * vec3(1.76, 2.255, 1.88) * (.975 + sheen);
         // Reflected room light softens the dye at the dim ends of the bed.

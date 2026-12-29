@@ -52,7 +52,7 @@ const room = /* glsl */ `
     vec2 variance = mu2 * oblique + (1. + 1. / mu2) * g * g;
     vec2 blur = (h / ray.y) * sqrt(1.69 * pixel * pixel * variance + .00018 * oblique);
     vec2 soft = sqrt(blur * blur + vec2(.0784, .0100));
-    float width = .296 - .082 * smoothstep(.35, 1.2, panel.x);
+    float width = .371 - .103 * smoothstep(.24, 1.06, panel.x);
     float core = strip(glass.y, width, soft.y) * strip(glass.x, 1.142, soft.x);
 
     // Five 12 mm fins start at 800 mm on a 126 mm pitch at each end.
@@ -62,14 +62,14 @@ const room = /* glsl */ `
     vec2 t = clamp((x - .737 + vec2(-blur.x, blur.x)) / .126, 0., 5.);
     vec2 integral = 2. * fin * floor(t) + clamp(fract(t) - .5 + fin, 0., 2. * fin);
     float covered = (integral.y - integral.x) * .063 / blur.x;
-    float rolloff = 1. - .40 * smoothstep(.54, 1.26, panel.x);
-    float opal = core * mix(.14, 1., core) * 155. * rolloff * (1. - .94 * covered);
+    float rolloff = 1. - .986 * smoothstep(.07, .845, panel.x);
+    float opal = core * mix(.10, 1., core) * 188. * rolloff * (1. - .94 * covered);
 
     // The rounded edge catches a streak on the side facing the glass.
     float side = strip(abs(edge.y) - .481, .007, sqrt(blur.y * blur.y + .00042))
                * strip(edge.x, 1.404, soft.x);
     float bevel = smoothstep(-.08, .61, ray.z * sign(edge.y));
-    float lip = side * (.72 + 12.2 * bevel) * (.39 + 1.1 * smoothstep(.45, 1.25, x) + 1.24 * covered);
+    float lip = side * (1.21 + 14.7 * bevel) * (.39 + 1.1 * smoothstep(.45, 1.25, x) + 1.24 * covered);
     // The second, wide lobe integrates an angular neighbourhood of the
     // diffuser. It cannot resolve the grille or the sharp cut of the lip.
     vec2 d = max(panel - vec2(.86, .116), 0.) * ray.y / h;
@@ -78,7 +78,7 @@ const room = /* glsl */ `
     float haze = 1. / (1. + 8. * dot(d, d));
     float resolved = 1. / (1. + 64. * pixel * pixel);
     return smoothstep(.24, .4, ray.y) * (vec3(1., .982, .967) * ((opal + lip) * resolved)
-           + vec3(1., .959, .942) * (4.5 * shoulder * shoulder + 1.10 * haze * haze));
+           + vec3(1., .959, .942) * (3.85 * shoulder * shoulder + 1.26 * haze * haze));
   }
 
   // Filter the unresolved image in ball radii. Adding the pixel variance
@@ -148,7 +148,7 @@ const room = /* glsl */ `
       // was captured at the origin and has the wrong parallax elsewhere.
       float walls = 1. - smoothstep(.398, .59, abs(lookup.y));
       if (walls > 0.) {
-        float roughness = min(.39, sqrt(.0024 + .275 * fp.cone.x));
+        float roughness = min(.39, sqrt(.0016 + .205 * fp.cone.x));
         vec3 club = textureCubeUV(envMap, envMapRotation * lookup, roughness).rgb;
         ambience += club * (2.7 * walls);
       }
@@ -242,13 +242,13 @@ const gloss = /* glsl */ `
   // strength follows the same light as the pigment, even at the rails.
   float sky = smoothstep(-.49, .83, n.y);
   float returnLight = (.52 + .75 * pool) * (.77 + .38 * smoothstep(.03, 1., height));
-  vec3 bounce = vec3(.054, .084, .043) * returnLight;
+  vec3 bounce = vec3(.053, .073, .042) * returnLight;
   vec3 fill = mix(bounce, vec3(.093, .074, .054), sky);
   vec3 pigment = diffuseColor.rgb;
   // Shorter paths through the resin carry a lighter tint.
   vec3 tint = mix(pigment, sqrt(pigment), .23 * (1. - sky));
   vec3 body = pigment * vec3(1., .927, .798) * (2.43 * irradiance(n)) + tint * fill;
-  body += mix(vec3(.0107, .0138, .0076), vec3(.0043, .0037, .0032), sky);
+  body += mix(vec3(.0085, .0107, .0063), vec3(.0043, .0037, .0032), sky);
   float peak = max3(body);
   if (peak > 1.) body *= (2.64 - 1.64 * exp((1. - peak) / 1.64)) / peak;
   vec3 surface = body * (1. - fresnel) * ao
@@ -317,12 +317,12 @@ export function ballMaterial(centres: THREE.Vector4[], colours: THREE.Color[], c
         vec2 left = normalize(lampDirections[0] - n) * basis;
         vec2 mid = normalize(lampDirections[1] - n) * basis;
         vec2 right = normalize(lampDirections[2] - n) * basis;
-        vec3 across = vec3(0., 0., .296);
+        vec3 across = vec3(0., 0., .36);
         vec2 back = normalize(normalize(toLamp - across) - n) * basis;
         vec2 front = normalize(normalize(toLamp + across) - n) * basis;
         // Include the shoulder around the opal core. lampImage stores
         // covariance xx, yy, xy and the projected area factor for the filter.
-        vec2 a = .63 * (right - left), b = .526 * (front - back);
+        vec2 a = .47 * (right - left), b = .535 * (front - back);
         vec2 disk = position.xy * 1.09;
         lampOffset = disk - mix(mid, .5 * (left + right), .44);
         lampImage = vec4((a * a + b * b) / 3., (a.x * a.y + b.x * b.y) / 3.,

@@ -6,7 +6,7 @@ import { ballShadows } from './equipment/shadows.ts'
 
 const pigments = [
   [.94, .824, .602], [.317, .0042, .008], [.632, .326, .0048], [.013, .111, .051],
-  [.198, .065, .018], [.022, .158, .833], [.816, .209, .275], [.00145, .0015, .0019]
+  [.203, .075, .026], [.03, .166, .834], [.816, .209, .275], [.00145, .0015, .0019]
 ].map(([r, g, b]) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace))
 const capacity = 22
 

@@ -133,7 +133,7 @@ export function environment(renderer: THREE.WebGLRenderer, room: THREE.Group) {
     // The slats and wood panels change the apparent brightness of the
     // same lamp. Preserve the little twin reflections on the nearest wall.
     const level = wall.radiance
-    const amber = emitter(3.62 * level, 1.84 * level, .74 * level)
+    const amber = emitter(8.5 * level, 4.1 * level, 1.28 * level)
     for (const s of [-1, 1]) for (const end of [-1, 1]) {
       const light = card(amber, .123, .048, lampY - .84 + end * .142)
       light.rotation.y = (i - 1) * Math.PI / 2
@@ -143,7 +143,7 @@ export function environment(renderer: THREE.WebGLRenderer, room: THREE.Group) {
   })
   // The narrow view of the night sky under the blinds. A broad return
   // would light the whole table, while the slit just catches the resin.
-  const sky = emitter(1.42, 1.49, 1.93)
+  const sky = emitter(2.26, 2.51, 3.07)
   for (let i = -1; i <= 1; i++) {
     const slit = card(sky, 1.125, .044, .958 - .84 + .015)
     slit.position.setX(i * 1.193).setZ(-4.04)
@@ -151,7 +151,7 @@ export function environment(renderer: THREE.WebGLRenderer, room: THREE.Group) {
   // A narrow, cool return from the window side of the cue rack. The
   // opposite clip only sees the dark bench. Neither is a pair of lamps.
   for (const z of [-.87, .87]) {
-    const edge = z < 0 ? emitter(5.7, 4.35, 2.03) : emitter(.73, .41, .16)
+    const edge = z < 0 ? emitter(11.9, 7.24, 2.97) : emitter(1.48, .81, .29)
     const clip = card(edge, .463, .04, 1.84 - .84)
     clip.rotation.y = Math.PI / 2
     clip.position.setX(-4.975).setZ(z)
@@ -160,7 +160,7 @@ export function environment(renderer: THREE.WebGLRenderer, room: THREE.Group) {
   picture.rotation.y = -Math.PI / 2
   picture.position.x = 5.01
   const pmrem = new THREE.PMREMGenerator(renderer)
-  const result = pmrem.fromScene(envScene, .018, .05, 20, { size: 256 })
+  const result = pmrem.fromScene(envScene, .008, .05, 20, { size: 256 })
   pmrem.dispose()
   panel.dispose()
   surfaces.forEach(m => m.dispose())
