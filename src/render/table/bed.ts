@@ -74,7 +74,7 @@ function baize(nap: ReturnType<typeof wool>) {
         // A second, skewed sample at a different scale breaks up the repeating
         // pattern of warp and weft. Both fields are filtered in cloth space.
         float flock = texture2D(map, mat2(.46, -.87, 1.74, .46) * vMapUv * .42).r;
-        float tuft = 1.37 * (pile - .502) + .37 * (flock - .735);
+        float tuft = 1.66 * (pile - .502) + .43 * (flock - .735);
         float width = .00117 + .00035 * tuft;
         px = sqrt(px * px + vec2(.00000484));
         vec2 lines = clamp((vec2(width) - d) / px + .5, vec2(0.), min(vec2(1.), 2. * width / px));
@@ -95,11 +95,11 @@ function baize(nap: ReturnType<typeof wool>) {
         // cloth space so the table stays still when the camera pans.
         vec3 v = normalize(toEye);
         float fuzz = pow(1. - max(v.y, 0.), 3.);
-        float nap = clamp(1. + 1.18 * tuft, .45, 1.53);
+        float nap = clamp(1. + 1.20 * tuft, .38, 1.67);
         float sheen = fuzz * (.101 + .034 * abs(v.x)) + .035 * (flock - .735);
         vec3 lit = dye * nap * vec3(1.76, 2.255, 1.88) * (.975 + sheen);
         // Reflected room light softens the dye at the dim ends of the bed.
-        vec3 colour = lit * pool.rgb + vec3(.009, .0075, .0062) * pool.a;
+        vec3 colour = lit * pool.rgb + vec3(.0115, .0075, .0078) * pool.a;
         gl_FragColor = vec4(colour, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

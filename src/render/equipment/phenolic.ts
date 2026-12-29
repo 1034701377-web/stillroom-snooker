@@ -1,9 +1,7 @@
 import * as THREE from 'three'
 import { HALF_LENGTH, HALF_WIDTH } from '../../game/table.ts'
-import { glassHeight, height } from '../room/paint.ts'
-
-// Keep the glass and the bottom of the louvres aligned with room.ts.
-const diffuserY = glassHeight - .027
+import { height } from '../room/paint.ts'
+import { diffuserY, sampleLamp } from './light.ts'
 
 // The PMREM is captured at the bed origin. Project walls back to that
 // probe and resolve the nearer lamp, cloth and balls in world space.
@@ -54,7 +52,7 @@ const room = /* glsl */ `
     vec2 variance = mu2 * oblique + (1. + 1. / mu2) * g * g;
     vec2 blur = (h / ray.y) * sqrt(1.69 * pixel * pixel * variance + .00018 * oblique);
     vec2 soft = sqrt(blur * blur + vec2(.0784, .0100));
-    float width = .254 - .054 * smoothstep(.35, 1.2, panel.x);
+    float width = .296 - .082 * smoothstep(.35, 1.2, panel.x);
     float core = strip(glass.y, width, soft.y) * strip(glass.x, 1.142, soft.x);
 
     // Five 12 mm fins start at 800 mm on a 126 mm pitch at each end.
@@ -65,13 +63,13 @@ const room = /* glsl */ `
     vec2 integral = 2. * fin * floor(t) + clamp(fract(t) - .5 + fin, 0., 2. * fin);
     float covered = (integral.y - integral.x) * .063 / blur.x;
     float rolloff = 1. - .40 * smoothstep(.54, 1.26, panel.x);
-    float opal = core * mix(.14, 1., core) * 151. * rolloff * (1. - .94 * covered);
+    float opal = core * mix(.14, 1., core) * 155. * rolloff * (1. - .94 * covered);
 
     // The rounded edge catches a streak on the side facing the glass.
-    float side = strip(abs(edge.y) - .472, .009, sqrt(blur.y * blur.y + .00065))
+    float side = strip(abs(edge.y) - .481, .007, sqrt(blur.y * blur.y + .00042))
                * strip(edge.x, 1.404, soft.x);
     float bevel = smoothstep(-.08, .61, ray.z * sign(edge.y));
-    float lip = side * (.68 + 9.4 * bevel) * (.48 + .82 * smoothstep(.45, 1.25, x) + 1.05 * covered);
+    float lip = side * (.72 + 12.2 * bevel) * (.39 + 1.1 * smoothstep(.45, 1.25, x) + 1.24 * covered);
     // The second, wide lobe integrates an angular neighbourhood of the
     // diffuser. It cannot resolve the grille or the sharp cut of the lip.
     vec2 d = max(panel - vec2(.86, .116), 0.) * ray.y / h;
@@ -107,7 +105,7 @@ const room = /* glsl */ `
     // loss to each part of the emitter before adding their returns.
     vec3 projected = max(c, 0.) + t * t / 1.08;
     vec3 grazing = 1. - projected;
-    return dot(lampWeights, projected * (1. - .85 * grazing * grazing));
+    return dot(lampWeights, projected * (1. - .79 * grazing * grazing));
   }
 
   // Only the first visible neighbour resolves a second reflection. A
@@ -150,7 +148,7 @@ const room = /* glsl */ `
       // was captured at the origin and has the wrong parallax elsewhere.
       float walls = 1. - smoothstep(.398, .59, abs(lookup.y));
       if (walls > 0.) {
-        float roughness = min(.39, sqrt(.0065 + .35 * fp.cone.x));
+        float roughness = min(.39, sqrt(.0024 + .275 * fp.cone.x));
         vec3 club = textureCubeUV(envMap, envMapRotation * lookup, roughness).rgb;
         ambience += club * (2.7 * walls);
       }
@@ -244,7 +242,7 @@ const gloss = /* glsl */ `
   // strength follows the same light as the pigment, even at the rails.
   float sky = smoothstep(-.49, .83, n.y);
   float returnLight = (.52 + .75 * pool) * (.77 + .38 * smoothstep(.03, 1., height));
-  vec3 bounce = vec3(.056, .085, .037) * returnLight;
+  vec3 bounce = vec3(.054, .084, .043) * returnLight;
   vec3 fill = mix(bounce, vec3(.093, .074, .054), sky);
   vec3 pigment = diffuseColor.rgb;
   // Shorter paths through the resin carry a lighter tint.
@@ -284,6 +282,7 @@ export function ballMaterial(centres: THREE.Vector4[], colours: THREE.Color[], c
       flat out float pool, reachY;
       flat out vec4 lampImage;
       varying vec2 lampOffset;
+      ${sampleLamp}
       varying vec3 eyeRay;
       void main() {
         ballIndex = gl_InstanceID;
@@ -306,13 +305,7 @@ export function ballMaterial(centres: THREE.Vector4[], colours: THREE.Color[], c
         // The lamp is much farther away than one radius. Share its
         // directions and projected solid angles across the entire sphere.
         vec3 toLamp = vec3(-centre.x, ${diffuserY} - centre.y, -centre.z);
-        for (int j = 0; j < 3; j++) {
-          vec3 L = toLamp + vec3(float(j - 1) * .965, 0., 0.);
-          float inv = inversesqrt(dot(L, L));
-          lampDirections[j] = L * inv;
-          lampWeights[j] = L.y * inv * inv * inv;
-        }
-        lampWeights *= vec3(.75, 1.08, .75);
+        sampleLamp(toLamp, lampDirections, lampWeights);
         pool = dot(lampWeights, vec3(lampDirections[0].y, lampDirections[1].y, lampDirections[2].y));
         vec3 offset = centre - cameraPosition;
         vec3 n = normalize(offset);
@@ -324,7 +317,7 @@ export function ballMaterial(centres: THREE.Vector4[], colours: THREE.Color[], c
         vec2 left = normalize(lampDirections[0] - n) * basis;
         vec2 mid = normalize(lampDirections[1] - n) * basis;
         vec2 right = normalize(lampDirections[2] - n) * basis;
-        vec3 across = vec3(0., 0., .274);
+        vec3 across = vec3(0., 0., .296);
         vec2 back = normalize(normalize(toLamp - across) - n) * basis;
         vec2 front = normalize(normalize(toLamp + across) - n) * basis;
         // Include the shoulder around the opal core. lampImage stores

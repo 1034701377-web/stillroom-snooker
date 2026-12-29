@@ -133,9 +133,9 @@ export function environment(renderer: THREE.WebGLRenderer, room: THREE.Group) {
     // The slats and wood panels change the apparent brightness of the
     // same lamp. Preserve the little twin reflections on the nearest wall.
     const level = wall.radiance
-    const amber = emitter(4.4 * level, 2.2 * level, .71 * level)
+    const amber = emitter(3.62 * level, 1.84 * level, .74 * level)
     for (const s of [-1, 1]) for (const end of [-1, 1]) {
-      const light = card(amber, .188, .054, lampY - .84 + end * .142)
+      const light = card(amber, .123, .048, lampY - .84 + end * .142)
       light.rotation.y = (i - 1) * Math.PI / 2
       light.translateZ(wall.half === 4.2 ? -4.99 : -3.99)
       light.translateX(s * wall.lamp)
@@ -148,13 +148,13 @@ export function environment(renderer: THREE.WebGLRenderer, room: THREE.Group) {
     const slit = card(sky, 1.125, .044, .958 - .84 + .015)
     slit.position.setX(i * 1.193).setZ(-4.04)
   }
-  // A reflected brass clip above each set of cues and the picture light
-  // break up the dark band between the sconces. These are probe-only.
-  const brass = emitter(4.72, 2.93, .73)
-  for (const sign of [-1, 1]) {
-    const clip = card(brass, .458, .071, 1.84 - .84)
+  // A narrow, cool return from the window side of the cue rack. The
+  // opposite clip only sees the dark bench. Neither is a pair of lamps.
+  for (const z of [-.87, .87]) {
+    const edge = z < 0 ? emitter(5.7, 4.35, 2.03) : emitter(.73, .41, .16)
+    const clip = card(edge, .463, .04, 1.84 - .84)
     clip.rotation.y = Math.PI / 2
-    clip.position.setX(-4.975).setZ(sign * .87)
+    clip.position.setX(-4.975).setZ(z)
   }
   const picture = card(emitter(3.65, 2.38, 1.58), .88, .047, 2.405 - .84)
   picture.rotation.y = -Math.PI / 2

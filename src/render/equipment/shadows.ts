@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { keyHeight } from '../table/bed.ts'
+import { diffuserY, sampleLamp } from './light.ts'
 import { HALF_LENGTH, HALF_WIDTH, POCKETS, type Pocket } from '../../game/table.ts'
 
 function overHole(p: Pocket) {
@@ -29,22 +29,27 @@ export function ballShadows(spheres: THREE.InstancedMesh) {
     vertexShader: /* glsl */ `
       varying vec2 cloth;
       varying vec2 local;
-      varying vec2 shift;
+      flat out mat3 directions;
+      flat out vec3 weights;
       varying float height;
+      ${sampleLamp}
       void main() {
         vec4 centre = instanceMatrix[3];
         float r = length(instanceMatrix[0].xyz);
         height = centre.y / r;
-        local = position.xz;
+        local = position.xz * min(1., .68 + .16 * max(0., height - 1.));
         cloth = centre.xz + local * r;
-        shift = centre.xz * height / max(${keyHeight} - centre.y, 0.5);
+        sampleLamp(vec3(0., ${diffuserY}, 0.) - centre.xyz, directions, weights);
+        weights *= vec3(directions[0].y, directions[1].y, directions[2].y);
+        weights /= max(dot(weights, vec3(1.)), .0001);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(cloth.x, 0.00028, cloth.y, 1.0);
       }
     `,
     fragmentShader: /* glsl */ `
       ${bed}
       varying vec2 local;
-      varying vec2 shift;
+      flat in mat3 directions;
+      flat in vec3 weights;
       varying float height;
       void main() {
         clipToBed();
@@ -54,9 +59,13 @@ export function ballShadows(spheres: THREE.InstancedMesh) {
         float r = sqrt(r2);
         float core = .91 * exp(-6.9 * r2 - 3.8 * lift);
         float ambient = .52 * (1. - smoothstep(.19, 1.14, r)) * exp(-1.7 * lift);
-        vec2 penumbra = (local - shift * vec2(.81,1.36)) * vec2(.76, 1.);
-        float castRadius = length(penumbra) / (1. + lift * .38);
-        float diffuse = .38 * (1. - smoothstep(.36, 1.64, castRadius)) / (1. + lift * .6);
+        // Squared distance in ball radii from the centre to each ray
+        // leaving this patch of bed. The blur grows as the ball lifts.
+        vec3 along = max(vec3(-local.x, height, -local.y) * directions, 0.);
+        vec3 gap = r2 + height * height - along * along;
+        float blur = .56 + .4 * lift;
+        float occluded = dot(weights, 1. - smoothstep(vec3(1. - blur), vec3(1. + blur), gap));
+        float diffuse = .63 * occluded / (1. + lift * .35);
         float shade = 1. - (1. - core) * (1. - ambient) * (1. - diffuse);
         shade *= smoothstep(-0.15, 0.75, height) * (1.0 - smoothstep(14., 25., r2));
         gl_FragColor = vec4(0.0, 0.0, 0.0, shade);
