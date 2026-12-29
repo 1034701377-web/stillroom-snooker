@@ -180,14 +180,14 @@ export function editor(balls: Ball[], selected: number | null) {
   const row = names.map((label, n) => {
     const available = balls.filter(b => b.n === n && !b.active).length
     const chosen = selected !== null && balls[selected].n === n
-    return `<button data-do="ball-${n}" aria-label="${label}" aria-pressed="${chosen}">${orb(n)}${n === 1 ? '<small>' + available + '</small>' : ''}</button>`
+    return `<button data-do="ball-${n}" aria-label="${label}" aria-pressed="${chosen}" ${n === 1 && !available ? 'disabled' : ''}>${orb(n)}${n === 1 ? '<small>' + available + '</small>' : ''}</button>`
   }).join('')
   const enabled = selected !== null && selected > 0 && balls[selected].active
   return `<button data-do="rack" aria-label="Toggle rack" aria-expanded="true">Rack ${icon('rack')}</button>
     <div id="rack"><div class="balls">${row}</div>
     <button data-do="remove" title="Remove ball" aria-label="Remove ball" ${enabled ? '' : 'disabled'}>Remove</button>
     <button data-do="layouts" aria-label="Layouts">${icon('rack')}Layouts</button>
-    ${button('done', 'Done', 'primary')}</div>`
+    ${button('cancel-edit', 'Cancel')}${button('done', 'Done', 'primary')}</div>`
 }
 
 export function breakAward(points: number) {

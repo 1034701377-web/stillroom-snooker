@@ -100,11 +100,12 @@ function sight() {
     vertex(b.x + x, y, b.z + z, ink, endAlpha)
     vertex(b.x - x, y, b.z - z, ink, endAlpha)
   }
-  function draw({ balls, movingCue, guides, shot, pose, selected, hoverPoint }: Picture, width: number) {
+  const invalid = new THREE.Color(0xff7052)
+  function draw({ balls, movingCue, guides, shot, pose, selected, hoverPoint, hoverLegal }: Picture, width: number) {
     cursor = 0
     const thick = pose.mode === 'cue' ? .003 : clamp(8 / width, .004, .012)
     if (selected !== null && balls[selected]?.active) ring(balls[selected], R * 1.47, brass, thick, .73)
-    if (hoverPoint) ring(hoverPoint, R * 1.22, amber, thick, .88)
+    if (hoverPoint) ring(hoverPoint, R * 1.22, hoverLegal === false ? invalid : hoverLegal ? neutral : amber, thick, .88)
     if (movingCue) {
       const cue = balls[0]
       ring(cue, R * 1.7, neutral, thick, .88)

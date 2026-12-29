@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { contactOpacity, cueLift, firstAim, guide, towards } from '../src/game/aim.ts'
-import { arrange, freeResult, layout, legalPoint } from '../src/game/practice.ts'
+import { arrange, freeResult, layout, LayoutEditor, legalPoint } from '../src/game/practice.ts'
 import { Replay } from '../src/game/replay.ts'
 import { HALF_LENGTH, HALF_WIDTH, POCKETS, RADIUS as R, rack, SPOTS } from '../src/game/table.ts'
 import type { Shot } from '../src/game/types.ts'
@@ -32,6 +32,31 @@ test('editing rejects collisions, jaws, outside points and removing the white', 
   assert.equal(bare[21].active, false)
   assert.equal(arrange(next, 0, null), next)
   assert.equal(arrange(next, 21, null)[21].active, false)
+})
+
+test('the rack adds consecutive reds and moves a single colour without mutating the original layout', () => {
+  const original = layout('empty')
+  const draft = new LayoutEditor(original)
+  draft.choose(1)
+  for (let i = 1; i <= 15; i++) {
+    assert.equal(draft.next, i)
+    assert.equal(draft.position(i, original[0]), false, 'illegal position cannot consume a red')
+    assert.ok(draft.position(i, { x: .08 * i, z: .08 }))
+  }
+  assert.equal(draft.next, null)
+  assert.equal(original.filter(b => b.active).length, 1)
+  draft.select(7)
+  assert.ok(draft.position(7, { x: .25, z: .32 }))
+  assert.equal(draft.next, 7)
+  draft.choose(7)
+  assert.equal(draft.next, 21)
+  assert.ok(draft.position(21, SPOTS[7]))
+  draft.choose(7)
+  assert.equal(draft.next, 21)
+  assert.ok(draft.position(21, { x: 1.06, z: -.12 }))
+  assert.equal(draft.position(0, null), false)
+  assert.equal(draft.balls.filter(b => b.active).length, 17)
+  assert.equal(original[21].active, false)
 })
 
 test('the default break is a playable outside red and stored positions survive playback', () => {

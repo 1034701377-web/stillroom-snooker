@@ -34,6 +34,39 @@ export function arrange(balls: Ball[], i: number, p: Point | null): Ball[] {
   return next
 }
 
+/** A working copy of a free-table layout. Only confirmation replaces the
+ * playable frame. Picking from the rack dispenses reds until it runs out,
+ * whereas picking a red on the cloth always moves that particular ball. */
+export class LayoutEditor {
+  selected: number | null = null
+  private dispensing = false
+  constructor(public balls: Ball[]) {}
+
+  select(i: number | null) {
+    this.selected = i
+    this.dispensing = false
+  }
+
+  choose(value: number) {
+    const available = this.balls.find(b => b.n === value && !b.active)
+    this.select(available?.i ?? (value === 1 ? null : this.balls.find(b => b.n === value)?.i ?? null))
+    this.dispensing = !!available && value === 1
+  }
+
+  get next() {
+    return this.dispensing ? this.balls.find(b => b.n === 1 && !b.active)?.i ?? null : this.selected
+  }
+
+  position(i: number, p: Point | null) {
+    const next = arrange(this.balls, i, p)
+    if (next === this.balls) return false
+    this.balls = next
+    if (p) this.selected = i
+    else this.select(null)
+    return true
+  }
+}
+
 export function freeResult(sim: Simulation): Ball[] {
   if (sim.balls[0].active) return sim.balls
   const cue = rack()[0]

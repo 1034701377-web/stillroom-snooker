@@ -86,9 +86,10 @@ export class Director {
     return angle
   }
 
-  hover(p: Point | null) {
+  hover(p: Point | null, legal?: boolean) {
     if (this.moving || (!p && !this.picture.hoverPoint)) return
     this.picture.hoverPoint = p
+    this.picture.hoverLegal = legal
     this.invalidate()
   }
 

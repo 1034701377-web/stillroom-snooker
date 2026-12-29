@@ -26,6 +26,7 @@ export interface Picture {
   showPower3D?: boolean
   /** Cloth hover target ring when standing or placing the cue ball. */
   hoverPoint?: Point | null
+  hoverLegal?: boolean
   pullback: number
   guides: boolean
   movingCue: boolean
