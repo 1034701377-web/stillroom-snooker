@@ -13,14 +13,21 @@ export function towards(from: Point, to: Point): Point {
   return heading(Math.atan2(to.z - from.z, to.x - from.x))
 }
 
-/** Raise the shaft only as far as required for the cushion and balls behind the tip. */
-export function cueLift(balls: readonly Ball[], shot: Shot) {
+// A level bridge supports the shaft 660 mm behind the tip. Raising
+// the tip for follow lowers the shaft angle. Screw does the reverse.
+const bridgeReach = .66, bridgeRise = .023125
+export const normalLift = Math.atan2(bridgeRise, bridgeReach)
+
+/** The wheel sets additional lift. Neither a cushion nor a ball behind
+ * the tip may let the shaft pass through it when the player turns. */
+export function cueLift(balls: readonly Ball[], shot: Shot, lift = 0) {
   const { x, z } = shot.direction
   const cue = balls[0], offset = shot.side * TIP_OFFSET * R
   const base = { x: cue.x - z * offset, z: cue.z + x * offset }
   const height = R * (1 + TIP_OFFSET * shot.vertical)
   const toRail = railDistance(base, { x: -x, z: -z }, 0)
-  let angle = .035
+  let angle = Math.atan2(bridgeRise - R * TIP_OFFSET * shot.vertical, Math.hypot(bridgeReach, offset))
+    + clamp(lift, 0, Math.PI / 4)
   if (toRail < 1.49) angle = Math.max(angle, Math.atan2(.045 + .006 * toRail - height, Math.max(.022, toRail)))
   for (const b of balls) {
     if (!b.active || b.i === 0) continue

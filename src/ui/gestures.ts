@@ -37,14 +37,14 @@ type WheelInput = Pick<WheelEvent, 'deltaY' | 'deltaMode' | 'altKey' | 'shiftKey
 type WheelEffect = { kind: 'power', percent: number } | { kind: 'lift', radians: number } |
   { kind: 'zoom', factor: number }
 
-/** A wheel event affects exactly one control. Shift reveals the same power
- * in figures, and only reduces the steps for elevation and camera zoom. */
+/** Shift reveals power in figures. Only camera zoom uses a finer wheel
+ * step. A 120-pixel detent still moves the bridge by 0.024 radians. */
 export function wheelEffect(event: WheelInput, target: 'cue' | 'camera' | 'ignore'): WheelEffect | null {
   const pixels = wheelPixels(event.deltaY, event.deltaMode)
   if (!pixels || target === 'ignore') return null
   const step = event.shiftKey ? .1 : 1
   if (target === 'camera') return { kind: 'zoom', factor: Math.exp(-pixels * .001 * step) }
-  if (event.altKey) return { kind: 'lift', radians: -pixels * .0002 * step }
+  if (event.altKey) return { kind: 'lift', radians: -pixels * .0002 }
   return { kind: 'power', percent: pixels * .05 }
 }
 

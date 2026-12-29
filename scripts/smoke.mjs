@@ -604,6 +604,17 @@ async function checkPaceLink() {
       near(initial.balls[0].z, -.145)
       near(angle(initial), -.067732486)
       near(initial.shot.elevation, .03502355, 1e-7)
+      // Input is a lift above the bridge. The natural angle survives a
+      // detent in either direction, even when the player also holds Shift.
+      for (const [deltaY, extra] of [[-120, .024], [-120, .048], [120, .024], [120, 0]]) {
+        await p.locator('#table').evaluate((table, deltaY) => {
+          table.dispatchEvent(new WheelEvent('wheel', { deltaY, shiftKey: true, altKey: true }))
+        }, deltaY)
+        await settleView(p)
+        const shot = (await picture(p)).shot
+        near(shot.elevation, initial.shot.elevation + extra, 1e-7)
+        assert.equal(shot.power, .5)
+      }
     }
     await p.mouse.move(590, 340)
     await p.mouse.wheel(0, 120)

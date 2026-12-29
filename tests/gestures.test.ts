@@ -35,7 +35,8 @@ test('wheel travel is reversible down to fractions of a pixel and saturates at b
 test('switching to watch mode routes even Alt+wheel to the camera, never to the cue', () => {
   const event = { deltaY: -100, deltaMode: 0, altKey: true, shiftKey: false }
   assert.deepEqual(wheelEffect(event, 'cue'), { kind: 'lift', radians: .02 })
-  assert.deepEqual(wheelEffect({ ...event, shiftKey: true }, 'cue'), { kind: 'lift', radians: .002 })
+  assert.deepEqual(wheelEffect({ ...event, shiftKey: true }, 'cue'), { kind: 'lift', radians: .02 })
+  assert.deepEqual(wheelEffect({ ...event, deltaY: 120 }, 'cue'), { kind: 'lift', radians: -.024 })
   assert.deepEqual(wheelEffect(event, 'camera'), { kind: 'zoom', factor: Math.exp(.1) })
   assert.equal(wheelEffect(event, 'ignore'), null)
   for (const deltaY of [0, Infinity, NaN]) assert.equal(wheelEffect({ ...event, deltaY }, 'cue'), null)

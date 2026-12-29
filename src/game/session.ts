@@ -1,4 +1,5 @@
 import { simulate } from '../physics/index.ts'
+import { normalLift } from './aim.ts'
 import { settle } from '../rules/index.ts'
 import type { Frame } from './frame.ts'
 import type { Duo, Match, MatchFormat } from './match.ts'
@@ -30,7 +31,7 @@ export function retryAllowed(mode: Mode | null, match: Match, before: Frame) {
 export function openingShot(mode: Mode | null, frame: Frame, last: Stroke | null, drill?: PracticeSetup): Shot {
   if (mode === 'free' && frame.balls === drill?.balls && drill.opening) return { ...drill.opening }
   const direction = last ? { ...last.shot.direction } : { x: 1, z: 0 }
-  return { direction, power: .5, side: 0, vertical: 0, elevation: .035 }
+  return { direction, power: .5, side: 0, vertical: 0, elevation: normalLift }
 }
 
 // Only the current stroke can be retried. Preserve its exact match, active

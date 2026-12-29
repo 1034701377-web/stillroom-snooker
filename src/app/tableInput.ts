@@ -369,9 +369,9 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
       if (!change) return
       el('turn').hidden = true
       if (change.kind === 'lift') {
-        // The requested angle can reach zero. The shaft still clears the rail
-        // and any intervening balls, as on the touch elevation slider.
-        const angle = clamp((change.radians > 0 ? aim.elevation : manualLift) + change.radians, 0, Math.PI / 4)
+        // Keep the requested lift independent of changes in tip height
+        // and clearance. Reversing the wheel returns to the same setting.
+        const angle = clamp(manualLift + change.radians, 0, Math.PI / 4)
         changeCue(aim, angle)
         flash('readout', el('lift-value').textContent!, 850)
       } else if (change.kind === 'power') {

@@ -98,7 +98,7 @@ function players() {
 function initialAim() { return openingShot(mode, frame, last, customRack) }
 function resetAim() {
   aim = initialAim()
-  manualLift = mode === 'free' && frame.balls === customRack?.balls ? customRack.opening?.elevation ?? 0 : 0
+  manualLift = mode === 'free' && frame.balls === customRack?.balls ? customRack.lift ?? 0 : 0
 }
 
 function clearDesk() {
@@ -230,7 +230,7 @@ function sendPreview() {
 
 function updatePosition() {
   if (director.moving || !mode) return
-  aim.elevation = Math.max(manualLift, cueLift(frame.balls, aim))
+  aim.elevation = cueLift(frame.balls, aim, manualLift)
   const degrees = Math.round(aim.elevation * 180 / Math.PI) + '°'
   if (el('lift-value').textContent !== degrees) el('lift-value').textContent = degrees
   const ready = readyToPlay()
@@ -670,7 +670,7 @@ function finishEditing(commit: boolean, stance: CameraMode = 'table') {
   if (changed) {
     // Editing a loose ball must leave the player's shot alone. Recompute
     // only the minimum clearance above the new layout, not a new target.
-    customRack = { balls: editing.balls, opening: editing.opening ?? { ...aim, elevation: manualLift } }
+    customRack = { balls: editing.balls, opening: editing.opening ?? { ...aim }, lift: editing.opening ? 0 : manualLift }
     frame = { ...newFrame(), inHand: false, balls: customRack.balls }
     last = null
     resetAim()

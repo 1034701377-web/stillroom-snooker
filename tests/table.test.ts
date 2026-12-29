@@ -207,6 +207,19 @@ test('the free table returns an in-off white even if another ball occupies its u
   assert.notEqual(next, sim.balls)
 })
 
+test('tip height changes the natural bridge and Alt wheel adds lift above it', () => {
+  const { balls, opening } = LayoutEditor.preset('pace')
+  assert.ok(opening)
+  for (const [vertical, expected] of [[-1, .0588335], [-.5, .0469352], [0, .03502355], [.5, .023102], [1, .0111738]]) {
+    const shot = { ...opening, vertical }
+    const low = cueLift(balls, shot)
+    assert.ok(Math.abs(low - expected) < 1e-7)
+    assert.ok(Math.abs(cueLift(balls, shot, .024) - low - .024) < 1e-10)
+    assert.ok(Math.abs(cueLift(balls, shot, 2) - low - Math.PI / 4) < 1e-10)
+    assert.equal(cueLift(balls, shot, -1), low)
+  }
+})
+
 test('a ball behind the tip raises the cue, and spin guides use the launch direction', () => {
   const a = layout('empty')
   Object.assign(a[0], { x: -.7, z: 0 })

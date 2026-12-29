@@ -1,5 +1,5 @@
 import { canRest } from '../physics/geometry.ts'
-import { towards } from './aim.ts'
+import { normalLift, towards } from './aim.ts'
 import { HALF_WIDTH, RADIUS, rack } from './table.ts'
 import type { Ball, Point, Shot, Simulation } from './types.ts'
 
@@ -9,6 +9,8 @@ export type Layout = typeof layouts[number]
 export interface PracticeSetup {
   balls: Ball[]
   opening?: Shot
+  /** Player input above the natural bridge, independent of shaft clearance. */
+  lift?: number
 }
 
 export function layout(kind: Layout): Ball[] {
@@ -61,14 +63,14 @@ export class LayoutEditor {
     if (kind === 'straight' || kind === 'double' || kind === 'line-up' || kind === 'half-ball' || kind === 'weight') {
       const direction = kind === 'half-ball' ? { x: 1, z: 0 }
         : kind === 'double' ? towards(editor.balls[0], editor.balls[1]) : { x: 0, z: -1 }
-      editor.opening = { direction, power: kind === 'weight' ? .32 : .5, vertical: 0, side: 0, elevation: .035 }
+      editor.opening = { direction, power: kind === 'weight' ? .32 : .5, vertical: 0, side: 0, elevation: normalLift }
     }
     if (kind === 'pace') {
       // Slightly off square so the returning cue ball misses its own
       // line. A single detent either side of 50% changes the return.
       const angle = -.067732486
       editor.opening = { direction: { x: Math.cos(angle), z: Math.sin(angle) },
-        power: .5, vertical: 0, side: 0, elevation: .03502355 }
+        power: .5, vertical: 0, side: 0, elevation: normalLift }
     }
     return editor
   }
