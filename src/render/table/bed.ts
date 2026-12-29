@@ -7,14 +7,14 @@ import { BAULK, D_RADIUS, HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, pocketArc,
 import { offset, radial } from './stock.ts'
 import type { Profile, Stock, wool } from './stock.ts'
 
-export const clothColor = new Color().setRGB(.0141, .076, .0197, LinearSRGBColorSpace)
+export const clothColor = new Color().setRGB(.018, .077, .023, LinearSRGBColorSpace)
 export const keyHeight = 2.72
 const repeats = 17
 
-// The luminous centre is surrounded by a darker apron of cloth. The
-// diffuser is longer than it is wide, so the transverse gradient is steeper.
+// Spread the pool across the playing width. The louvres near the ends of
+// the diffuser cut the light more quickly behind the baulk and black spots.
 export function bedIrradiance(x: number, z: number) {
-  const q = (x / 1.91) ** 2 + (z / 1.71) ** 2
+  const q = (x / 1.91) ** 2 * (1 + .068 * x * x) + (z / 2.06) ** 2
   return .042 + .958 / (1 + q) ** 2.24
 }
 
@@ -69,17 +69,18 @@ function baize(nap: ReturnType<typeof wool>) {
         float radius = length(b);
         vec2 d = vec2(abs(b.x), abs(radius - ${D_RADIUS}));
         vec2 px = max(fwidth(vec2(b.x, radius)), vec2(.0004));
-        float pile = texture2D(map, vMapUv).r;
+        // Filter the short fibres a quarter mip earlier as they recede.
+        float pile = texture2D(map, vMapUv, .25).g;
         // A second, skewed sample at a different scale breaks up the repeating
         // pattern of warp and weft. Both fields are filtered in cloth space.
         float flock = texture2D(map, mat2(.46, -.87, 1.74, .46) * vMapUv * .42).r;
-        float tuft = (pile - .735) + .37 * (flock - .735);
+        float tuft = 1.37 * (pile - .502) + .37 * (flock - .735);
         float width = .00117 + .00035 * tuft;
         px = sqrt(px * px + vec2(.00000484));
         vec2 lines = clamp((vec2(width) - d) / px + .5, vec2(0.), min(vec2(1.), 2. * width / px));
         float chalk = max(lines.x, lines.y * (1. - smoothstep(-px.x, px.x, b.x)));
         float deposit = clamp(.19 + .19 * tuft, .08, .28);
-        vec3 dye = mix(baizeTint, vec3(.23, .31, .205), chalk * deposit);
+        vec3 dye = mix(baizeTint, vec3(.245, .295, .275), chalk * deposit);
 
         float axis = min(abs(p.x), min(abs(p.x - ${SPOTS[6].x}), abs(p.x - ${SPOTS[7].x})));
         float spot = min(length(vec2(axis, p.y)), length(vec2(b.x, min(abs(p.y), abs(abs(p.y) - ${D_RADIUS})))));
@@ -94,10 +95,11 @@ function baize(nap: ReturnType<typeof wool>) {
         // cloth space so the table stays still when the camera pans.
         vec3 v = normalize(toEye);
         float fuzz = pow(1. - max(v.y, 0.), 3.);
-        float nap = clamp(1. + 1.18 * tuft, .51, 1.44);
+        float nap = clamp(1. + 1.18 * tuft, .45, 1.53);
         float sheen = fuzz * (.101 + .034 * abs(v.x)) + .035 * (flock - .735);
-        vec3 lit = dye * nap * vec3(2.15, 2.125, 1.94) * (.975 + sheen);
-        vec3 colour = lit * pool.rgb + vec3(.00365,.0031,.00255) * pool.a;
+        vec3 lit = dye * nap * vec3(1.76, 2.255, 1.88) * (.975 + sheen);
+        // Reflected room light softens the dye at the dim ends of the bed.
+        vec3 colour = lit * pool.rgb + vec3(.009, .0075, .0062) * pool.a;
         gl_FragColor = vec4(colour, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

@@ -9,6 +9,22 @@ const radians = Math.PI / 180
 const halfFov = (fov: number) => Math.tan(fov * radians * .5)
 const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle))
 const mix = THREE.MathUtils.lerp
+const diagonal = 2 * Math.hypot(HALF_LENGTH, HALF_WIDTH)
+
+// Angle from the white's centre to the crown of a ball a full diagonal
+// away. This bound stays still when the player feathers past a pocket.
+function farBallAngle(pitch: number, length: number) {
+  return pitch - Math.atan2(length * Math.sin(pitch) - R, diagonal + length * Math.cos(pitch))
+}
+
+// Round the onset of a head movement over two degrees either side of
+// the framing limit. This eases a sweep without adding input latency.
+function excessAngle(angle: number) {
+  const band = 2 * radians
+  if (angle <= -band) return 0
+  if (angle >= band) return angle
+  return (angle + band) ** 2 / (4 * band)
+}
 
 // Project each of the outer corners into the camera basis. The distance
 // must fit the nearest corner as well as the widest projected rail.
@@ -119,9 +135,8 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       // On a wide display reserve room for both the departure and the
       // near end of the cue. A portrait player still needs the larger ball.
       const wide = THREE.MathUtils.smoothstep(aspect, .92, 1.4)
-      // A closer, wider lens leaves the white at the same angular size
-      // on screen while restoring perspective down the full length.
-      const eye = (.412 - .025 * wide) / zoom
+      const wideReach = .387, reach = mix(.412, wideReach, wide)
+      const eye = reach / zoom
       const anchor = pose.anchor ?? cue
       const rise = Math.max(.082, eye * Math.tan(tilt + .092))
       // Keep the ball below centre as the player zooms. Orbit the eye around
@@ -130,24 +145,38 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       goal.set(anchor.x, R, anchor.z)
       tilt = Math.atan2(rise, eye)
       length = Math.hypot(eye, rise)
-      fov = 42 + 8.6 * wide + 26 * Math.max(0, 1.05 - aspect)
-      // Leave the lower margin for the ferrule, power strip and HUD.
+      // Keep reach × tan(fov / 2) constant as the eye moves forward.
+      // A square window then has the same ball scale as a wide one.
+      // Only a narrow portrait needs extra field to either side.
+      const lens = 2 * Math.atan(halfFov(50.6) * wideReach / reach) / radians
+      fov = Math.max(lens, 42 + 26 * (1.05 - aspect))
+      // On a wide screen the centre ray passes just over the white.
+      // Reserve more of the picture for the shot on a tall screen.
       const slope = Math.min(tilt, (pose.elevation ?? 0) + .177)
       const compact = 1 - THREE.MathUtils.smoothstep(h, 335, 600)
       const recenter = Math.max(compact, THREE.MathUtils.smoothstep(slope, .36, .77))
-      y = mix(mix(-.146 + .060 * wide, -.076, recenter), -.01, clamp((zoom - 1) / 1.8, 0, 1))
+      y = mix(-.076 - .07 * (1 - wide) * (1 - recenter), -.01, clamp((zoom - 1) / 1.8, 0, 1))
+      const white = .5 - y, margin = 2 * (white - .08)
       // When bridging over a ball, a fixed field of view can show the
       // shaft but lose the entire far half of the table. Share the extra
-      // angle between looking up and widening the lens. Fit the diagonal
-      // once, so steering across a pocket or a gap cannot pump the lens.
+      // angle between looking up and widening the lens.
       if (slope > .37) {
         length = Math.min(length, .506 / zoom)
-        const run = 2 * Math.hypot(HALF_LENGTH, HALF_WIDTH)
-        const far = slope - Math.atan2(length * Math.sin(slope) - R, run + length * Math.cos(slope))
-        const margin = 1 - 2 * (.08 + y)
+        const far = farBallAngle(slope, length)
         const extra = Math.max(0, far - Math.atan(margin * halfFov(fov)))
         aimUp = extra * (.30 + .18 * extra)
         fov = Math.max(fov, 2 * Math.atan(Math.tan(far - aimUp) / margin) / radians)
+      }
+      // A nearby red can raise the eye even when the shaft is level and
+      // the long pot is clear. Look up just enough to keep that line in
+      // view, without varying the lens as we turn. Leave room for the
+      // ferrule and let an intentional close-up take over.
+      if (tilt > slope && zoom < 1.5) {
+        const top = Math.atan(margin * halfFov(fov))
+        const limit = Math.atan(2 * (.75 - .02 * compact - white) * halfFov(fov))
+        const required = farBallAngle(tilt, length) - top
+        const lift = excessAngle(required - aimUp) - excessAngle(required - limit)
+        aimUp += Math.min(lift, tilt - slope) * (1 - THREE.MathUtils.smoothstep(zoom, 1, 1.5))
       }
     } else if (tall && !pose.crouchInspect) {
       // In portrait a waist-high shot from behind the baulk cushion

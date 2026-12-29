@@ -19,6 +19,7 @@ export const radial = (a: number): Point => ({ x: Math.cos(a), z: Math.sin(a) })
 
 export type Vertex = [x: number, y: number, z: number, u: number, v: number, light: number]
 export type Profile = [offset: number, height: number, light: number][]
+type Lighting = (y: number, light: number) => number
 
 // Batch the turned, swept and upholstered surfaces by finish. The folds and
 // bevels share vertices within a strip, seams between strips stay sharp.
@@ -27,6 +28,10 @@ export class Surface {
   private uv: number[] = []
   private tint: number[] = []
   private faces: number[] = []
+
+  private readonly lighting?: Lighting
+
+  constructor(lighting?: Lighting) { this.lighting = lighting }
 
   get indexCount() { return this.faces.length }
 
@@ -37,7 +42,8 @@ export class Surface {
         const [x, y, z, s, t, l] = at(i, j)
         this.xyz.push(x, y, z)
         this.uv.push(s, t)
-        this.tint.push(l, l, l)
+        const level = this.lighting ? this.lighting(y, l) : l
+        this.tint.push(level, level, level)
         if (i < u && j < v) {
           const b = a + v + 1
           this.faces.push(a, b, a + 1, b, b + 1, a + 1)
@@ -62,8 +68,11 @@ export class Surface {
 }
 
 export function stock() {
+  // The underside of the cushion sees the bright bed. Fade the bounce
+  // out at the nose and keep the cloth inside the pockets in shadow.
+  const cloth = new Surface((y, light) => y > 0 ? light + .36 * Math.max(0, 1 - y / .035) : light)
   return {
-    cloth: new Surface(), walnut: new Surface(), leather: new Surface(),
+    cloth, walnut: new Surface(), leather: new Surface(),
     brass: new Surface(), maple: new Surface(), lining: new Surface()
   }
 }
@@ -122,7 +131,7 @@ export function wool() {
   // Tease the pile along the length of the cloth, with a finer cross-grain
   // beneath it. Vary the direction slightly from tuft to tuft.
   const at = (x: number, y: number) => seeds[4 * (((y + h) % h) * w + (x + w) % w)] - 128
-  const pile = texture(w, h, (x, y) => {
+  const map = texture(w, h, (x, y) => {
     const phase = .4 * Math.sin(TAU * y / 32) + .23 * Math.cos(TAU * (x - y) / 64)
     const strand = at(x - 1, y) + 1.4 * at(x, y) + at(x + 1, y)
     const weft = Math.cos(TAU * y / 4 + phase + .001 * strand)
@@ -130,8 +139,18 @@ export function wool() {
     const nap = at(x - 2, y) + at(x + 2, y) - .56 * at(x, y - 1)
     return 128 + .158 * strand + .044 * nap + .099 * at(x, y + 1) + 11 * twill * weft + 7 * weft
   })
-  const map = texture(w, h, (x, y) => 188 + 1.37 * (pile.image.data[4 * (y * w + x)] - 128))
-  map.anisotropy = 4
+  // R holds the soft pile used on the cushions. G includes short slanting
+  // tufts on the bed. Balance each ridge with its shadow so the extra
+  // contrast disappears in the mip chain when looking down the table.
+  const pixels = new Uint8ClampedArray(map.image.data.buffer)
+  for (let y = 0, k = 0; y < h; y++) {
+    for (let x = 0; x < w; x++, k += 4) {
+      const ridge = at(x, y) + .6 * (at(x - 1, y - 1) + at(x + 1, y + 1))
+      const shadow = .65 * (at(x - 2, y) + at(x + 2, y)) + .45 * (at(x - 2, y + 1) + at(x + 2, y - 1))
+      pixels[k] = 188 + 1.37 * (pixels[k] - 128)
+      pixels[k + 1] += .22 * (ridge - shadow)
+    }
+  }
   return { map }
 }
 
@@ -177,7 +196,7 @@ export function walnut() {
     const curl = sin(depth * 5 + sin(4 * u)) + .6 * cos(u + 3 * v)
     if (noise() > .34) pore = noise() ** 3 * 69
     return curl * 7 + ring * 9 + sin(2 * wave) * 3 + sin(5 * wave) * 2.5 + pore + noise() * 6
-  }, [58, 40, 30], [.65, .47, .36])
+  }, [53, 39, 30], [.48, .36, .29])
   map.colorSpace = SRGBColorSpace
   return map
 }

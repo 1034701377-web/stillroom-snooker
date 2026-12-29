@@ -5,7 +5,7 @@ import { cameraRig } from '../src/render/camera.ts'
 import { normalPitch, sightPitch, standMs } from '../src/render/stroke.ts'
 import type { Pose } from '../src/render/view.ts'
 import { HALF_LENGTH as A, HALF_WIDTH as B, rack } from '../src/game/table.ts'
-import { heading } from '../src/game/aim.ts'
+import { guide, heading, normalLift, towards } from '../src/game/aim.ts'
 
 function pose(angle = 0): Pose {
   return { mode: 'table', cue: rack()[0], zoom: 1, tilt: .47, direction: heading(angle), azimuth: 0 }
@@ -17,16 +17,51 @@ const sizes = [[1280, 800], [1280, 720], [1680, 720], [1024, 768], [834, 1112],
 test('a low desktop eye preserves the white and separates near and far ball sizes', () => {
   const camera = new PerspectiveCamera()
   const balls = rack()
-  const view: Pose = { ...pose(), mode: 'cue', tilt: normalPitch, elevation: .035 }
+  const view: Pose = { ...pose(), mode: 'cue', tilt: normalPitch, elevation: normalLift }
   cameraRig(camera)(view, 1280, 800, 1)
-  const diameter = (index: number) => {
+  const diameter = (index: number, width = 1280) => {
     const b = balls[index]
     const x = (offset: number) => new Vector3(b.x, b.y, b.z + offset).project(camera).x
-    return Math.abs(x(b.r) - x(-b.r)) * 640
+    return Math.abs(x(b.r) - x(-b.r)) * width / 2
   }
   assert.ok(Math.abs(diameter(0) - 108) < 2)
   assert.ok(Math.abs(diameter(19) - 32) < 1.5)
   assert.ok(diameter(1) < 21)
+  // The centre of the picture sits in the gap just above the white.
+  const row = (b: typeof view.cue) => (1 - new Vector3(b.x, b.y, b.z).project(camera).y) * 400
+  const crown = row(view.cue) - diameter(0) / 2
+  assert.ok(crown > 402 && crown < 410)
+  assert.ok(Math.abs(row(view.cue) - row(balls[19]) - 205) < 4)
+  const white = diameter(0)
+  for (const width of [720, 800, 840, 960, 1080, 1920]) {
+    cameraRig(camera)(view, width, 800, 1)
+    assert.ok(Math.abs(diameter(0, width) - white) < 1)
+  }
+})
+
+test('lifting the eye over a nearby red keeps a clear long shot visible without zooming out', () => {
+  const [cue, red, target] = rack()
+  Object.assign(cue, { x: -1.75, z: -.85 })
+  Object.assign(red, { x: -1.70, z: -.767 })
+  Object.assign(target, { x: 1.75, z: .85 })
+  const balls = [cue, red, target], direction = towards(cue, target)
+  assert.equal(guide(balls, direction).object, target)
+  const tilt = sightPitch(balls, direction)
+  assert.ok(tilt > normalPitch)
+  const view: Pose = { ...pose(), mode: 'cue', cue, direction, tilt, elevation: normalLift }
+  for (const [w, h] of [...sizes, [800, 800], [840, 800], [360, 360], [320, 350]]) {
+    const camera = new PerspectiveCamera(), update = cameraRig(camera)
+    update({ ...view, tilt: normalPitch }, w, h, 0)
+    const lens = camera.fov
+    update({ ...view, turn: 'fine' }, w, h, 1)
+    assert.equal(camera.fov, lens)
+    const white = new Vector3(cue.x, cue.y, cue.z).project(camera)
+    const far = new Vector3(target.x, target.y + target.r, target.z).project(camera)
+    assert.ok(Math.abs(white.x) < 1e-6 && Math.abs(far.x) < 1e-6)
+    assert.ok(far.y < 1 && far.y > white.y, `${w}×${h} lost the long pot`)
+    assert.ok(white.y >= -.501, 'leave room for the ferrule below the white')
+    if (w === 1280 && h === 800) assert.ok((1 - far.y) * h / 2 > 53, 'clear the match clock')
+  }
 })
 
 test('an observer can keep circling during the rise without moving the line of the next shot', () => {
