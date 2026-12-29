@@ -34,7 +34,7 @@ export function finish(surface: 'walnut' | 'leather' | 'wool', grain: Texture) {
         vec3 eye = normalize(cameraPosition - world);
         vec3 n = normalize(surfaceNormal);
         #ifdef LEATHER
-          vec2 bump = (sampleRGB.rg - .5) * .21;
+          vec2 bump = (sampleRGB.rg - .5) * .36;
           n = normalize(n + vec3(bump.x, .56 * bump.y, bump.y));
         #endif
         float up = max(n.y, 0.);
@@ -65,12 +65,54 @@ export function finish(surface: 'walnut' | 'leather' | 'wool', grain: Texture) {
             rgb += varnish * wall * (.003 + .031 * rim) * (.75 + .25 * figure);
             rgb += white * (.46 + rim) * reflection * (.74 + .26 * figure);
           #else
-            float reflection = ceiling * (.023 * exp(-.54*edge*edge));
-            rgb = vec3(.013,.011,.0105) * (.37 + .83 * lambert + .37 * up);
-            rgb += white * ((.003 + .019 * rim) * wall + reflection);
+            float reflection = ceiling * (.031 * exp(-.54*edge*edge));
+            rgb = vec3(.016,.012,.010) * (.42 + .82 * lambert + .34 * up);
+            rgb *= 1. - min(.34, length(bump) * 3.);
+            rgb += white * ((.003 + .027 * rim) * wall + reflection);
+            // A shallow groove in the leather and waxed thread. Average
+            // the stitches into a faint line before they get sub-pixel.
+            float x = st.x * 13.;
+            float across = abs(st.y - 2.685);
+            float px = max(.0005, fwidth(st.y));
+            float groove = 1. - smoothstep(.009, .024 + .5 * px, across);
+            float thread = clamp((.0068 - across) / px + .5, 0., min(1., .0136 / px));
+            float len = max(.01, fwidth(x));
+            float dash = clamp((.365 - abs(fract(x) - .5)) / len + .5, 0., 1.);
+            float stitch = thread * mix(dash, .73, smoothstep(.4, 1., len));
+            rgb *= 1. - .58 * groove * min(1., .034 / px);
+            rgb += vec3(.077, .051, .031) * stitch;
           #endif
           rgb *= light * (.82 + .18 * pool);
         #endif
+        gl_FragColor = vec4(rgb, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  })
+}
+
+/** Recessed, tapered pocket. Filter the two tilted sets of cords before
+ * the overhead view reduces a whole diamond to a couple of pixels. */
+export function pocketLining() {
+  return new ShaderMaterial({
+    vertexShader: /* glsl */ `
+      varying vec2 bag;
+      void main() {
+        bag = vec2(uv.x, -position.y);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec2 bag;
+      void main() {
+        vec2 threads = vec2(bag.x * 15.) + vec2(1.,-1.) * (bag.y - .018) * 34.;
+        vec2 edge = max(fwidth(threads), vec2(.001));
+        vec2 dist = abs(fract(threads + .5) - .5);
+        vec2 cord = clamp((vec2(.064) - dist) / edge + .5, vec2(0.), vec2(1.));
+        cord = mix(cord, vec2(.128), smoothstep(vec2(.48), vec2(.99), edge));
+        float weave = max(cord.x, cord.y) + .26 * min(cord.x, cord.y);
+        float light = (1. - smoothstep(.022, .118, bag.y)) * smoothstep(.014, .025, bag.y);
+        vec3 rgb = vec3(.003,.0024,.0021) * (1. - smoothstep(.012,.055,bag.y));
+        rgb += vec3(.035,.027,.018) * light * weave;
         gl_FragColor = vec4(rgb, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

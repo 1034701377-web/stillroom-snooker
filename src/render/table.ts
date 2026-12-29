@@ -1,5 +1,5 @@
-import { Group, MeshLambertMaterial, MeshStandardMaterial, type Vector3 } from 'three'
-import { finish } from './table/finish.ts'
+import { Group, MeshStandardMaterial, type Vector3 } from 'three'
+import { finish, pocketLining } from './table/finish.ts'
 import { bed } from './table/bed.ts'
 import { frame } from './table/frame.ts'
 import { pocket } from './table/pockets.ts'
@@ -17,9 +17,7 @@ export function createTable() {
   const aboveLegs = frame(group, parts)
 
   parts.cloth.add(group, 'Cushions', finish('wool', nap.map))
-  parts.lining.add(group, 'Pocket wells', new MeshLambertMaterial({
-    color: 0x09080a, vertexColors: true
-  }))
+  parts.lining.add(group, 'Pocket nets', pocketLining())
   const timber = parts.walnut.add(group, 'French polish', finish('walnut', walnut()))
   parts.maple.add(group, 'Stringing', new MeshStandardMaterial({
     color: 0x624e3e, roughness: .56, vertexColors: true

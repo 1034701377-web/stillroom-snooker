@@ -48,7 +48,9 @@ export function pocket(stock: Stock, a: RailEnd, b: RailEnd) {
   stock.leather.grid(count, rows[0].skin.length - 1, (i, j) => {
     const { skin, u } = rows[i]
     const [q, y, l] = skin[j]
-    return [q.x, y, q.z, u, j * .07, l]
+    // Use a separate repeat of the hide for the stitched top. The two
+    // end folds and the lower casting should have no visible saddle seam.
+    return [q.x, y, q.z, u, 2 + j * .07, l]
   })
   // Fold both cut ends of the hide down over the facing and timber joint.
   for (const end of [0, count]) {
