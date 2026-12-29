@@ -3,7 +3,8 @@ import test, { type TestContext } from 'node:test'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { bindTableInput } from '../src/app/tableInput.ts'
 import { Foley } from '../src/audio/foley.ts'
-import { openingShot } from '../src/game/session.ts'
+import { newMatch } from '../src/game/match.ts'
+import { openingShot, playShot } from '../src/game/session.ts'
 import type { Shot } from '../src/game/types.ts'
 import { cameraRig } from '../src/render/camera.ts'
 import { Director } from '../src/render/director.ts'
@@ -76,7 +77,8 @@ function table(t: TestContext, placing = false) {
       director.camera(stance, true)
       aimUI()
     },
-    action() {}, finishEditing() {}, placeAt() {}, aimUI, refresh() {}, icons() {}
+    action(id) { if (id === 'reposition' && frame.inHand) placing = true },
+    finishEditing() {}, placeAt() {}, aimUI, refresh() {}, icons() {}
   })
   director.camera('table', true)
   aimUI()
@@ -126,6 +128,20 @@ test('a queued W splits standing and cue travel at the key event, even without a
   const expected = keys.change('a', true, false, false, 1000) + keys.stance(true, 1050)
     + keys.change('a', false, false, true, 1100) + keys.advance(1450)
   near(bearing(game.aim), expected)
+})
+
+test('T returns without accepting a reposition started overhead from cue view', t => {
+  const game = table(t, true)
+  game.key('w', 1000)
+  game.key('t', 1100)
+  game.key('p', 1200)
+  game.key('t', 1300)
+  assert.equal(game.paint(1400).mode, 'table')
+  // V cycles from standing to overhead while the ring is still active.
+  game.key('v', 1500)
+  assert.equal(game.paint(1600).mode, 'top')
+  game.key('w', 1700)
+  assert.equal(game.paint(1800).mode, 'cue')
 })
 
 for (const key of ['w', 'Enter']) {
@@ -316,6 +332,34 @@ test('a held walk and a left drag continue through natural rest, then W adopts j
   game.paint(5550)
   near(bearing(game.aim), -.00029 - turnMotion(.3, false, false).angle - .0492)
   near(bearing(game.shots[0]), 0)
+})
+
+test('replay inspection preserves the prepared cue line while a deliberate orbit picks a new one', t => {
+  const game = table(t), frame = newFrame()
+  const stroke = playShot('practice', frame, openingShot('practice', frame, null), 0,
+    { match: newMatch(), frameMs: 0, lift: 0 })
+  game.key('w', 1000)
+  game.key('a', 1100)
+  game.key('a', 1500, false)
+  game.paint(2100)
+  const prepared = game.aim
+  assert.ok(bearing(prepared) > .15)
+  for (const at of [2200, 4200]) {
+    const orbit = at === 4200
+    game.director.start(stroke, () => {
+      game.director.resumeAim(stroke.after.balls[0], prepared.direction)
+      game.director.show(stroke.after.balls, prepared, 0, false, false)
+    })
+    game.key('t', at)
+    game.key('t', at + 200)
+    if (orbit) {
+      game.mouse('pointerdown', 400, 400, 2)
+      game.mouse('pointerup', 325, 400, 2)
+    }
+    game.director.skip()
+    game.key('w', at + 500)
+    near(bearing(game.aim), orbit ? .45 : bearing(prepared))
+  }
 })
 
 test('an overhead nudge after walking starts on the chosen bearing, an absolute pick stops coast', t => {

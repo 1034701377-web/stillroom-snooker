@@ -511,6 +511,7 @@ function replay(stroke: Stroke) {
   cancelTurn()
   play(stroke, () => {
     frame = prior
+    if (readyToPlay()) director.resumeAim(frame.balls[0], aim.direction)
     settleControls()
     refresh()
     runOpponent()

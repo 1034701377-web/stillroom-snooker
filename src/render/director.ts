@@ -149,6 +149,13 @@ export class Director {
     this.invalidate()
   }
 
+  // Inspecting an instant replay from cue view can anchor the eye to the
+  // old shot. Keep a deliberate walk, but let a look or zoom return to the
+  // line prepared for the next shot. Leave any active drag intact.
+  resumeAim(cue: Ball, direction: Point) {
+    if (this.fromCue && this.station && !this.azimuth) this.station = { cue, direction }
+  }
+
   /** Take the line chosen while walking. Looking around with the mouse is
    * independent of the player's stance and never moves a thin cut. */
   standingLine(fallback: Point) {

@@ -210,7 +210,13 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
         else action('menu')
         break
       case 'v': camera(undefined, at); break
-      case 't': camera(director.mode === 'top' ? previousStance : 'top', at); break
+      case 't': {
+        // Placement or editing can begin overhead. Returning to an old
+        // cue view would silently accept the pending position like W.
+        const back = previousStance === 'cue' && (placing || editing) ? 'table' : previousStance
+        camera(director.mode === 'top' ? back : 'top', at)
+        break
+      }
       case 'c': if (mayShoot()) setSpin(0, 0); break
       case 'w': camera('cue', at); break
       case 'x':
