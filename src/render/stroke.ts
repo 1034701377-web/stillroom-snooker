@@ -3,8 +3,13 @@ import type { Ball, Point, Shot } from '../game/types.ts'
 import { TIP_OFFSET } from '../game/table.ts'
 import { cueSpeed } from '../physics/contact.ts'
 
-export const readyGap = (power: number) => .016 + .016 * power
-export const drawGap = (power: number) => .022 + .201 * power
+// Set the tip at the same mark on every shot. Power changes the length
+// of the backswing only when the player actually draws the cue.
+export const readyGap = (_power: number) => .015
+// Keep touch shots short and the full draw in the normal cue view.
+// The cubic delivery needs draw >= speed * deliverySeconds / 3 to
+// move forward from rest without first backing up.
+export const drawGap = (power: number) => .016 + power * (.12 + .06 * power)
 export const drawMs = 185, holdMs = 30, deliveryMs = 90
 export const contactMs = drawMs + holdMs + deliveryMs
 // Recovery depends only on the delivery. The player can move throughout.
@@ -51,16 +56,20 @@ export function cueMotion(balls: Ball[], shot: Shot) {
   // at the very bottom of the scale so the shaft does not push through it.
   const follow = Math.max(0, Math.min(.104, speed * .024 * Math.min(1, .18 + 6 * power), path * .72, cloth))
   const duration = 3 * follow / Math.max(speed, .001)
+  // Return halfway from address to full draw. A feather touch needs
+  // very little movement to recover.
+  const recovery = (rest + draw) / 2
   return (seconds: number) => {
     const ms = 1000 * seconds
-    if (ms <= -deliveryMs) return rest + (draw - rest) * smooth((contactMs + ms) / drawMs)
+    if (ms < -deliveryMs - holdMs) return rest + (draw - rest) * smooth((contactMs + ms) / drawMs)
+    if (ms <= -deliveryMs) return draw
     if (ms < 0) {
       const p = 1 + ms / deliveryMs
       return draw * (1 - smooth(p)) + speed * (deliveryMs / 1000) * p * p * (1 - p)
     }
     if (!ms) return 0
     const progress = duration ? Math.min(1, seconds / duration) : 1
-    const retract = smooth((ms - 94) / 225)
-    return -follow * (1 - (1 - progress) ** 3) * (1 - retract) + .105 * retract
+    const retract = smooth((ms - 115) / 245)
+    return -follow * (1 - (1 - progress) ** 3) * (1 - retract) + recovery * retract
   }
 }

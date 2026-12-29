@@ -82,7 +82,7 @@ export function grabCue(view: View, ball: Ball, shot: Shot, x: number, y: number
   const off = dx * uy - dy * ux, along = dx * ux + dy * uy
   // Project the real shaft width at the pointer. Near the lower edge of
   // the display, even the narrow end can be several dozen pixels across.
-  const a = shaft(.049, side + .0047), b = shaft(.105, side + .0048)
+  const a = shaft(.049, side + .0047), b = shaft(.105, side + .0049)
   const radius = Math.hypot(a.x - tip.x, a.y - tip.y)
   const width = radius + (Math.hypot(b.x - sample.x, b.y - sample.y) - radius) * along / length
   if (!Number.isFinite(width)) return null
