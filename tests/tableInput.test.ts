@@ -183,6 +183,55 @@ test('one press through W, S, ArrowUp, keyup and Space gives the same stroke at 
   }
 })
 
+test('the eye turns with the cue throughout a lean, a reversal and a second lean between frames', t => {
+  const game = table(t)
+  const eye = new PerspectiveCamera(), rig = cameraRig(eye)
+  const facing = new Vector3()
+  function check(at: number) {
+    const pose = game.paint(at)
+    rig(pose, 1280, 800, at)
+    eye.getWorldDirection(facing)
+    near(Math.atan2(facing.z, facing.x), bearing(game.aim))
+    return eye.position.y
+  }
+  check(1000)
+  game.key('a', 1100)
+  const standing = check(1420)
+  game.key('w', 1450)
+  check(1510)
+  const halfway = check(1700)
+  assert.ok(halfway < standing)
+  game.key('s', 1720)
+  const returning = check(1980)
+  assert.ok(returning > halfway)
+  game.key('w', 2000)
+  game.key('a', 2070, false)
+  check(2100)
+  check(2230)
+  assert.ok(check(2550) < halfway)
+})
+
+test('striking between frames while leaning keeps the final key step in the delivery view', t => {
+  const game = table(t)
+  const eye = new PerspectiveCamera(), rig = cameraRig(eye)
+  function paint(at: number) {
+    rig(game.paint(at), 1280, 800, at)
+    const view = eye.getWorldDirection(new Vector3())
+    return Math.atan2(view.z, view.x)
+  }
+  paint(1000)
+  game.key('d', 1100)
+  paint(1400)
+  game.key('w', 1420)
+  paint(1460)
+  game.key(' ', 1540)
+  game.key('d', 1550, false)
+  const shot = bearing(game.shots[0])
+  near(paint(1585), shot)
+  near(paint(1770), shot)
+  near(paint(1960), shot)
+})
+
 test('a frame covering the entire release tail brings the eye exactly onto the final line', t => {
   const game = table(t)
   for (const start of [1000, 2000]) {

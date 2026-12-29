@@ -52,6 +52,7 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
   const view = director.view
   const power = el<HTMLInputElement>('power'), lift = el<HTMLInputElement>('lift')
   const aimingKeys = new AimKeys()
+  let unpaintedStep = false
   let activeGesture: number | null = null
   let pulling: ReturnType<typeof grabCue> = null
   let previousStance: CameraMode | 'low' = 'table'
@@ -118,6 +119,7 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
   }
   function turn(delta: number) {
     if (!delta) return
+    unpaintedStep = true
     if (director.moving) return director.walk(delta)
     const { aim, editing } = read()
     if (editing) return director.orbit(-delta / .006, 0)
@@ -144,11 +146,16 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
       aimingKeys.cancel()
       return
     }
-    // Consume the final step at full detail without asking for another
-    // frame. It still needs the key turn's direct camera tracking.
-    const delta = aimingKeys.advance(now)
-    turn(delta)
-    return aimingKeys.motion ?? (delta ? 'final' as const : undefined)
+    turn(aimingKeys.advance(now))
+  }
+
+  function advance(now: number) {
+    animateTurning(now)
+    // Keyup or a strike can consume the last step and release the keys
+    // before this frame. Keep direct tracking until that step is drawn.
+    const motion = aimingKeys.motion ?? (unpaintedStep ? 'final' as const : undefined)
+    unpaintedStep = false
+    return motion
   }
 
   function changeTurning(e: KeyboardEvent) {
@@ -415,10 +422,11 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
   return {
     camera: (next?: CameraMode, event?: Event) => camera(next, eventTime(event)),
     strike: (event?: Event) => strikeAt(eventTime(event)),
-    setSpin, advance: animateTurning, release: releaseControls,
+    setSpin, advance, release: releaseControls,
     get pulling() { return pulling },
     reset() {
       releaseControls()
+      unpaintedStep = false
       previousStance = 'table'
     }
   }

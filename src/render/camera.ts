@@ -83,6 +83,7 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
   const up = new THREE.Vector3(0, 1, 0)
   let lookYaw = 0, lookPitch = 0, framePitch = 0
   let last = '', width = 0, height = 0
+  let bearing: number | undefined
   let transition: {
     start: number, duration: number, yaw: number, pitch: number, span: number,
     focus: THREE.Vector3, ox: number, oy: number, fov: number, framePitch: number,
@@ -243,6 +244,11 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
     }
     const stance = mode + (pose.editing ? '-edit' : pose.crouchInspect ? '-inspect' : '')
     const resized = width !== w || height !== h
+    // The overhead camera and the editor have their own reference axes.
+    // Save the player's requested bearing independently of the easing eye.
+    const body = !pose.editing && (mode === 'table' || mode === 'cue') ? az : undefined
+    const step = pose.turn && body !== undefined && bearing !== undefined ? wrap(body - bearing) : 0
+    bearing = body
     // A new turn or a retry can put the white at the other end of the
     // table. An exponential correction spends a quarter of that journey
     // on its first frame. Ease both ends of this automatic walk instead.
@@ -272,11 +278,10 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       focus.lerpVectors(from.focus, goal, k)
       // Unwrap the destination against the previous destination. Reaching
       // the opposite end while holding A/D must not switch arc mid-walk.
-      const shift = wrap(az - from.finalYaw)
-      from.finalYaw += shift
-      // A step taken while rising changes the player's bearing immediately.
-      // Only the vertical movement should still be easing at this point.
-      if (pose.turn && (from.walk || pose.station)) from.yaw += shift
+      from.finalYaw += wrap(az - from.finalYaw)
+      // Apply a player's step to both ends, including on the first frame
+      // after W/S. Only the change of stance should ease in and out.
+      from.yaw += step
       yaw = mix(from.yaw, from.finalYaw, k)
       pitch = mix(from.pitch, tilt, k)
       framePitch = mix(from.framePitch, aimUp, k)
