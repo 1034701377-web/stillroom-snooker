@@ -146,8 +146,8 @@ export function dampSide(b: Motion, dt: number) {
 
 export const clothThreshold = .30, clothRestitution = .435
 
-// The first small arc uses the measured flight curvature. A ball hit,
-// cushion or settled landing hands motion back to ordinary play.
+// Measured flight and landing response for a hop. A cushion or a
+// settled landing hands motion back to ordinary play.
 const hopGravity = 19
 const hopGrip = SLIDE_DECEL / hopGravity
 
@@ -267,7 +267,6 @@ export function ballTransfer(speed: number) {
 /** The normal impulse transfers momentum. Tangential friction couples the
  * two spins; its effective inverse mass is 1 + 1 + 5/2 + 5/2. */
 export function collide(a: Body, b: Body, impulse?: number) {
-  a.hop = b.hop = 0
   const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z
   const distance = Math.sqrt(x * x + y * y + z * z)
   const nx = x / distance, ny = y / distance, nz = z / distance
@@ -278,11 +277,14 @@ export function collide(a: Body, b: Body, impulse?: number) {
   const ty = vy - ny * speed + sz * nx - sx * nz
   const tz = vz - nz * speed + sx * ny - sy * nx
   const slip = Math.sqrt(tx * tx + ty * ty + tz * tz)
-  // A descending cue hitting the crown sees the slate supporting the lower
-  // ball. Subtract that constrained degree of freedom from the inverse mass.
-  // Its vertical restitution approaches that of the ball/cloth pair.
-  const backed = ny < 0 ? b.y === b.r && b.vy === 0 : a.y === a.r && a.vy === 0
-  const support = backed ? ny * ny : 0
+  // Resolve an airborne cut against the bed in two stages. The lower
+  // ball receives the ordinary ball impulse before the cloth reacts.
+  // Retain the backed response for a steep jump descending onto the crown.
+  const upper = ny < 0 ? a : b, lower = ny < 0 ? b : a
+  const backed = lower.y === lower.r && lower.vy === 0
+  const hop = backed && upper.y > upper.r && upper.pocket < 0 && lower.pocket < 0 &&
+    (upper.vy >= 0 || 8 * upper.vy ** 2 < upper.vx ** 2 + upper.vz ** 2)
+  const support = backed && !hop ? ny * ny : 0
   const response = 2 * ballTransfer(speed)
   const normal = impulse ?? (response + (1 + clothRestitution - response) * support) * speed / (2 - support)
   // A sliding contact throws the object ball by at most atan(.01).
@@ -313,10 +315,16 @@ export function collide(a: Body, b: Body, impulse?: number) {
   b.sx += dx
   b.sy += dy
   b.sz += dz
-  // The bed supports a grounded ball during contact. A sufficiently hard
-  // upward component can still lift it clear of the cloth.
-  if (a.y === a.r && a.vy < .12) a.vy = 0
-  if (b.y === b.r && b.vy < .12) b.vy = 0
+  if (hop) {
+    upper.hop = 1
+    if (lower.vy < 0) {
+      lower.hop = 1
+      bounce(lower, -lower.vy)
+    }
+  }
+  // Preserve the flight response across a second airborne contact.
+  if (a.y === a.r && a.vy < .12) a.vy = a.hop = 0
+  if (b.y === b.r && b.vy < .12) b.vy = b.hop = 0
   return speed
 }
 
