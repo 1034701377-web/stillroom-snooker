@@ -1,4 +1,4 @@
-import { BAULK, D_RADIUS, HALF_LENGTH as X, HALF_WIDTH as Z, POCKETS, RADIUS as R, SPOTS, TIP_OFFSET } from '../game/table.ts'
+import { BAULK, D_RADIUS, HALF_LENGTH as X, HALF_WIDTH as Z, POCKETS, pocketArc, RADIUS as R, SPOTS, TIP_OFFSET } from '../game/table.ts'
 import type { Point } from '../game/types.ts'
 import { clamp, sightline } from '../game/aim.ts'
 import type { Picture, View } from './view.ts'
@@ -76,8 +76,17 @@ export function createPlan(canvas: HTMLCanvasElement): View {
     ctx.stroke()
     for (const p of Object.values(SPOTS)) circle(p, .005, '#ebf0d780')
     for (const p of POCKETS) {
-      circle(p, p.r + .018, '#be905d')
-      circle(p, p.r, '#0a0909')
+      const { start, end } = pocketArc(p)
+      ctx.beginPath()
+      ctx.arc(p.x, p.z, p.r + .009, start, end)
+      ctx.lineWidth = .018
+      ctx.strokeStyle = '#76573b'
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(p.x, p.z, p.r, start, end)
+      ctx.closePath()
+      ctx.fillStyle = '#0a0909'
+      ctx.fill()
     }
     if (shot && guides) {
       const { path, end, object, opacity, after } = sightline(balls, shot)

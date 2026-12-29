@@ -3,8 +3,8 @@ import {
   MeshLambertMaterial, ShaderMaterial, ShapeUtils, Vector2
 } from 'three'
 import type { Group } from 'three'
-import { BAULK, D_RADIUS, HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, SPOTS } from '../../game/table.ts'
-import { offset, radial, TAU } from './stock.ts'
+import { BAULK, D_RADIUS, HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, pocketArc, pocketDepth, SPOTS } from '../../game/table.ts'
+import { offset, radial } from './stock.ts'
 import type { Profile, Stock, wool } from './stock.ts'
 
 export const clothColor = new Color().setRGB(.0141, .076, .0197, LinearSRGBColorSpace)
@@ -23,16 +23,15 @@ export function bedIrradiance(x: number, z: number) {
 function lightmap() {
   const w = 768, h = 384
   const texels = new Uint8Array(w * h * 4)
-  const corner = POCKETS[2], side = POCKETS[1]
+  const corner = POCKETS[5], side = POCKETS[4]
   for (let j = 0, k = 0; j < h; j++) {
     const z = Math.abs((j + .5) / h * 2 - 1)
     for (let i = 0; i < w; i++) {
       const x = Math.abs((i + .5) / w * 4 - 2)
       const rail = Math.max(0, Math.min(A - x, B - z))
-      const lip = Math.max(0, Math.min(Math.hypot(x - corner.x, z + corner.z) - corner.r,
-        Math.hypot(x, z + side.z) - side.r))
-      const shade = (1 - .64 * Math.exp(-rail * 77)) * (1 - .8 * Math.exp(-lip * 54))
-      const pool = bedIrradiance(x, z) * shade * (1 - .09 * Math.exp(-17 * rail) - .12 * Math.exp(-18 * lip))
+      const edge = Math.max(0, -Math.max(pocketDepth(corner, x, z), pocketDepth(side, x, z)))
+      const shade = (1 - .64 * Math.exp(-rail * 77)) * (1 - .8 * Math.exp(-edge * 54))
+      const pool = bedIrradiance(x, z) * shade * (1 - .09 * Math.exp(-17 * rail) - .12 * Math.exp(-18 * edge))
       texels[k++] = 255 * pool
       texels[k++] = 252 * pool
       texels[k++] = 242 * pool
@@ -110,17 +109,15 @@ function baize(nap: ReturnType<typeof wool>) {
 export function bed(group: Group, materials: Stock, nap: ReturnType<typeof wool>) {
   const count = 48
   const holes = POCKETS.map(p => {
-    const opening: Vector2[] = []
-    for (let i = 0; i < count; i++) {
-      const a = offset(p, radial(i * TAU / count), p.r)
-      opening.push(new Vector2(a.x, a.z))
-    }
+    const { start, end } = pocketArc(p)
+    const rim = Array.from({ length: count }, (_, i) => radial(start + (end - start) * i / (count - 1)))
+    const opening = rim.map(n => new Vector2(p.x + n.x * p.r, p.z + n.z * p.r))
     const lip: Profile = [[-.005, -.012, .08], [-.004, -.005, .19], [-.002, -.001, .38], [0, 0, .53]]
     const well: Profile = [[-p.r, -.16, .08], [-.016, -.15, .11], [-.005, -.09, .23], [-.005, -.012, .51]]
     for (const [profile, surface] of [[lip, materials.cloth], [well, materials.lining]] as const) {
       surface.grid(count, profile.length - 1, (i, j) => {
         const [d, y, light] = profile[j]
-        const q = offset(p, radial(i * TAU / count), p.r + d)
+        const q = offset(p, rim[i % count], p.r + d)
         return [q.x, y, q.z, i / count, y * 5, light]
       })
     }

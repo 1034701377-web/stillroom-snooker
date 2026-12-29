@@ -17,7 +17,12 @@ function take(cue: number, red: number, dx: number, power: number) {
 }
 
 test('a real red followed by an in-off agrees with the scorecard and cannot inflate the profile', () => {
-  for (const stroke of [take(.62, .80, 0, .22), take(-.81, .04, 0, .44)]) {
+  // The long follow at 44% now stops on the shelf. Two extra points
+  // carry the white over the lip, after the same legal first contact.
+  const held = take(-.81, .04, 0, .44)
+  assert.deepEqual(held[2].potted, [1])
+  assert.equal(observeShot(newProfile(), ...held).global.pots, 1)
+  for (const stroke of [take(.62, .80, 0, .22), take(-.81, .04, 0, .46)]) {
     assert.deepEqual(stroke[2].potted, [1, 0])
     assert.equal(stroke[3].last?.score, -4)
     const profile = observeShot(newProfile(), ...stroke)
@@ -46,12 +51,14 @@ test('a playable sliver is not graded as a forced escape, while a fully covered 
 })
 
 test('a red that rattles off both jaws still counts as one successful attempt', () => {
-  const stroke = take(.34, .48, .078, .4)
-  const profile = observeShot(newProfile(), ...stroke)
-  assert.equal(stroke[2].events.filter(e => e.kind === 'cushion' && e.i === 1).length, 2)
-  assert.equal(stroke[3].last?.score, 1)
-  assert.equal(profile.standard.attempts, 1)
-  assert.equal(profile.global.pots, 1)
+  for (const [cut, hits] of [[.074, 2], [.078, 3]]) {
+    const stroke = take(.34, .48, cut, .4)
+    const profile = observeShot(newProfile(), ...stroke)
+    assert.equal(stroke[2].events.filter(e => e.kind === 'cushion' && e.i === 1).length, hits)
+    assert.equal(stroke[3].last?.score, 1)
+    assert.equal(profile.standard.attempts, 1)
+    assert.equal(profile.global.pots, 1)
+  }
 })
 
 test('routine successes and unexpected failures contribute different amounts of evidence', () => {

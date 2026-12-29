@@ -1,16 +1,25 @@
-import { HALF_LENGTH as A, HALF_WIDTH as B, POCKETS } from '../game/table.ts'
+import { HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, pocketDepth } from '../game/table.ts'
 import type { Point } from '../game/types.ts'
 
 // One construction for the rendered cloth and the analytic collision surfaces.
-// Each pocket facing is tangent to a circular knuckle, then to the long rail.
-const corner = { cut: .116, radius: .070, angle: 40 * Math.PI / 180, facing: .043 }
-const middle = { cut: .098, radius: .038, angle: Math.PI / 2, facing: .027 }
+// A gentler shoulder runs from the straight rail to the rounded jaw.
+// The circles are internally tangent. Their centres differ by the radii
+// difference along the common normal, also after offsetting for a ball.
+function shape(u: number, radius: number, degrees: number, facing: number,
+               outer: number, turnDegrees: number) {
+  const angle = degrees * Math.PI / 180, turn = turnDegrees * Math.PI / 180
+  const cut = u + (outer - radius) * Math.sin(turn)
+  const depth = radius + (outer - radius) * (1 - Math.cos(turn))
+  return { u, radius, angle, facing, outer, turn, cut, depth }
+}
 
+const corner = shape(.116, .070, 40, .043, .070, 0)
+const middle = shape(.098, .038, 90, .027, .098, 10)
 const maxCut = Math.max(corner.cut, middle.cut)
 
 export const cushionPaths: Point[][] = []
 export const flats: { x: number, z: number, nx: number, nz: number, length: number, pocket?: number }[] = []
-export const knuckles: { x: number, z: number, r: number, pocket: number }[] = []
+export const knuckles: { x: number, z: number, r: number, pocket: number, tangent?: Point }[] = []
 
 function flat(from: Point, to: Point, pocket?: number) {
   const x = to.x - from.x, z = to.z - from.z
@@ -21,21 +30,31 @@ function flat(from: Point, to: Point, pocket?: number) {
 function rail(x: number, z: number, dx: number, dz: number, length: number,
               start: number, end: number) {
   function cheek(pocket: number, reverse: boolean) {
-    const shape = POCKETS[pocket].x === 0 ? middle : corner
+    const { u, radius, angle, facing, outer, turn, cut, depth } = POCKETS[pocket].x === 0 ? middle : corner
     // Local u points from the cut towards the straight, v towards the bed.
     const point = (u: number, v: number) => {
       const t = reverse ? length - u : u
       return { x: x + dx * t - dz * v, z: z + dz * t + dx * v }
     }
-    const { cut, radius, angle, facing } = shape
-    knuckles.push({ ...point(cut, -radius), r: radius, pocket })
+    knuckles.push({ ...point(u, -depth), r: radius, pocket })
     const path: Point[] = []
-    for (let i = 0; i <= 16; i++) {
-      const a = angle * i / 16
-      path.push(point(cut - radius * Math.sin(a), radius * (Math.cos(a) - 1)))
+    const n = turn ? 5 : 0
+    if (turn) {
+      // Only the rail side of the larger circle is exposed.
+      const t = (reverse ? -1 : 1) * Math.cos(turn), s = Math.sin(turn)
+      const tangent = { x: dx * t - dz * s, z: dz * t + dx * s }
+      knuckles.push({ ...point(cut, -outer), r: outer, pocket, tangent })
     }
-    path.push(point(cut - radius * Math.sin(angle) - facing * Math.cos(angle),
-                    radius * (Math.cos(angle) - 1) - facing * Math.sin(angle)))
+    for (let i = 0; i < n; i++) {
+      const a = turn * i / n
+      path.push(point(cut - outer * Math.sin(a), outer * (Math.cos(a) - 1)))
+    }
+    for (let i = n; i <= 20; i++) {
+      const a = turn + (angle - turn) * (i - n) / (20 - n)
+      path.push(point(u - radius * Math.sin(a), radius * Math.cos(a) - depth))
+    }
+    path.push(point(u - radius * Math.sin(angle) - facing * Math.cos(angle),
+                    radius * Math.cos(angle) - depth - facing * Math.sin(angle)))
     return reverse ? path : path.reverse()
   }
   const left = cheek(start, false), right = cheek(end, true)
@@ -64,13 +83,14 @@ export function canRest(point: Point, radius: number) {
   for (const p of POCKETS) {
     const u = x - p.x, v = z - p.z
     const distance2 = u * u + v * v
-    if (distance2 < p.r * p.r) return false
+    if (distance2 < p.r * p.r && pocketDepth(p, x, z) > 1e-12) return false
     // Only the table-facing shelf is playable. The rim behind the hole
     // also has a large radial distance, but belongs to the pocket leather.
     if (distance2 < (p.r + radius) ** 2 && u * Math.sign(p.x) + v * Math.sign(p.z) < 0) supported = true
   }
   if (!supported) return false
   for (const k of knuckles) {
+    if (k.tangent && (x - k.x) * k.tangent.x + (z - k.z) * k.tangent.z < 0) continue
     if ((x - k.x) ** 2 + (z - k.z) ** 2 < (radius + k.r) ** 2 - 1e-12) return false
   }
   for (const f of flats) {
@@ -121,6 +141,7 @@ export function traceRail(px: number, pz: number, vx: number, vz: number, r: num
     const dt = timeOfContact(x * x + z * z - radius * radius,
       x * vx + z * vz, vx * vx + vz * vz, t)
     if (dt >= t) continue
+    if (k.tangent && (x + dt * vx) * k.tangent.x + (z + dt * vz) * k.tangent.z < 0) continue
     t = dt
     if (normal) {
       const dx = x + dt * vx, dz = z + dt * vz

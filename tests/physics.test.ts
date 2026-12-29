@@ -6,7 +6,7 @@ import { ballTransfer, collide, cushion, strike, type Body } from '../src/physic
 import { bed } from '../src/physics/bed.ts'
 import { Replay } from '../src/game/replay.ts'
 import { newFrame } from '../src/rules/index.ts'
-import { cushionPaths, railDistance } from '../src/physics/geometry.ts'
+import { canRest, cushionPaths, railDistance } from '../src/physics/geometry.ts'
 import { cueSpeed, initialDirection, powerForSpeed, rollingDistance, simulate, speedForDistance, SLIDE_DECEL, type CueContact } from '../src/physics/index.ts'
 
 function ball(i: number, x = 0, z = 0): Ball {
@@ -148,6 +148,25 @@ test('the rail ray reaches the pocket leather through a real gap', () => {
   assert.ok(Math.abs(railDistance(ball(0), { x: 1, z: 0 }, 0) - A) < 1e-9)
 })
 
+test('both shoulders of each middle pocket turn smoothly and agree with ball placement', () => {
+  for (const side of [-1, 1]) for (const sign of [-1, 1]) {
+    const hit = (u: number) => railDistance({ x: side * u, z: 0 }, { x: 0, z: sign }, R)
+    // Square approaches, in metres, across the jaw, shoulder and nose.
+    for (const [u, expected] of [[.056, .888014], [.072, .876873], [.082, .874495], [.088, .873077]]) {
+      const d = hit(u)
+      assert.ok(Math.abs(d - expected) < .0014)
+      assert.ok(canRest({ x: side * u, z: sign * d }, R))
+      assert.ok(!canRest({ x: side * u, z: sign * (d + .00001) }, R))
+    }
+    const step = .00001
+    for (const join of [.086843, .108419]) {
+      const left = (hit(join) - hit(join - step)) / step
+      const right = (hit(join + step) - hit(join)) / step
+      assert.ok(Math.abs(left - right) < .0002)
+    }
+  }
+})
+
 test('thirty-degree cut pots enter all six pockets, drop below the cloth, then disappear', () => {
   for (const [index, p] of POCKETS.entries()) {
     const dx = Math.sign(p.x) * Math.SQRT1_2
@@ -177,18 +196,29 @@ test('the back leather on a clean fast pot is separate from the rubber jaws', ()
   }
 })
 
-test('small weight changes at the side-pocket lip separate a hanger from a drop', () => {
-  // Start at fixed distances from the cushion nose, regardless of bed size.
-  const start = [ball(0, 0, B - .189)]
-  const short = simulate(start, stroke(powerForSpeed(.288), 0, 1))
-  const over = simulate(start, stroke(powerForSpeed(.29), 0, 1))
-  assert.ok(short.balls[0].active && short.balls[0].z > B - .019)
-  assert.deepEqual(over.potted, [0])
-  assert.ok(over.duration > short.duration)
-  const rattle = simulate([ball(0, .056, B - .339)], stroke(powerForSpeed(.9), 0, 1))
+test('a millimetre separates a hanger from a drop across the front of each pocket', () => {
+  // Two measured unobstructed stopping distances and independent shelf
+  // depths. The same stroke works on either side of the centre line.
+  for (const p of POCKETS) for (const offset of [-.018, 0, .018]) {
+    const lip = p.x ? -.02255 : .0005
+    const x = Math.sign(p.x) * A + p.nx * lip - p.nz * offset
+    const z = Math.sign(p.z) * B + p.nz * lip + p.nx * offset
+    for (const [power, range] of [[.02, .1000084], [.08, .3907698]]) {
+      const shot = stroke(power, p.nx, p.nz, { elevation: .03502355 })
+      const play = (distance: number) => simulate([ball(0, x - p.nx * distance, z - p.nz * distance)], shot)
+      const short = play(range + .0005), over = play(range - .0005)
+      assert.ok(short.balls[0].active && Math.hypot(short.balls[0].x - x, short.balls[0].z - z) < .001)
+      assert.deepEqual(over.potted, [0])
+      assert.ok(over.duration > short.duration && over.duration < 8)
+    }
+  }
+})
+
+test('a further millimetre sideways can turn a rattle into a rejection', () => {
+  const rattle = simulate([ball(0, .053, B - .339)], stroke(powerForSpeed(.9), 0, 1))
   assert.deepEqual(rattle.events.map(e => e.kind), ['cushion', 'cushion', 'pot'])
   assert.ok(rattle.events.every(e => e.pocket === 4))
-  const wide = simulate([ball(0, .057, B - .339)], stroke(powerForSpeed(.9), 0, 1))
+  const wide = simulate([ball(0, .054, B - .339)], stroke(powerForSpeed(.9), 0, 1))
   assert.equal(wide.events[0].kind, 'cushion')
   assert.ok(wide.balls[0].active && wide.balls[0].z < B - R)
 })
@@ -197,7 +227,7 @@ test('pocket weight, running along a cushion and hitting the far jaw give differ
   // The first two lines rattle in at pocket weight, and stay up if forced.
   // The last line runs down the rail into the far jaw of the corner.
   for (const [corner, degrees, offset, firmPot] of [
-    [false, 0, .048, false], [true, 73, -.020, false], [true, 73, .056, true]
+    [false, 0, .047, false], [true, 73, -.020, false], [true, 73, .056, true]
   ] as const) for (const sign of [-1, 1]) for (const power of [.34, .5]) {
     const angle = degrees * Math.PI / 180
     const dx = Math.sin(angle), dz = Math.cos(angle)

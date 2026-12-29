@@ -1,6 +1,14 @@
 import * as THREE from 'three'
 import { keyHeight } from '../table/bed.ts'
-import { HALF_LENGTH, HALF_WIDTH, POCKETS } from '../../game/table.ts'
+import { HALF_LENGTH, HALF_WIDTH, POCKETS, type Pocket } from '../../game/table.ts'
+
+function overHole(p: Pocket) {
+  return `{
+    vec2 offset = a - vec2(${p.x.toFixed(7)}, ${p.z.toFixed(7)});
+    if (dot(offset, offset) < ${p.r ** 2} &&
+        dot(offset, vec2(${p.nx.toFixed(8)}, ${p.nz.toFixed(8)})) > -${p.shelf}) discard;
+  }`
+}
 
 // Keep transparent shadows on the cloth when a ball runs into a pocket.
 const bed = /* glsl */ `
@@ -9,8 +17,8 @@ const bed = /* glsl */ `
     vec2 a = abs(cloth);
     if (a.x > ${HALF_LENGTH} || a.y > ${HALF_WIDTH}) discard;
     if (a.y > ${HALF_WIDTH - 0.06}) {
-      if (distance(a, vec2(${POCKETS[2].x}, ${POCKETS[5].z})) < ${POCKETS[0].r}) discard;
-      if (distance(a, vec2(0.0, ${POCKETS[4].z})) < ${POCKETS[1].r}) discard;
+      ${overHole(POCKETS[5])}
+      ${overHole(POCKETS[4])}
     }
   }
 `

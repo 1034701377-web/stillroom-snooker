@@ -43,12 +43,13 @@ function leave(b: Body, t: number, sim: Simulation, pocket: number) {
 function overPocket(b: Body, i: number, t: number, sim: Simulation) {
   const p = POCKETS[i]
   const x = b.x - p.x, z = b.z - p.z
+  const back = x * p.nx + z * p.nz
+  const front = back + p.shelf
+  if (front <= 1e-12) return false
   const d = Math.sqrt(x * x + z * z)
   // A jump can clear the whole opening. Do not engage the back leather
   // until the sphere has descended within its reach.
   if (b.y > .055) return d < p.r
-  const back = p.x === 0 ? z * Math.sign(p.z)
-    : (x * Math.sign(p.x) + z * Math.sign(p.z)) * Math.SQRT1_2
   if (d >= p.r && (b.pocket !== i || back <= 0)) return false
   b.pocket = i
   if (b.y < .004) {
@@ -74,11 +75,15 @@ function overPocket(b: Body, i: number, t: number, sim: Simulation) {
 
   // Cross-section through the cloth edge: the centre rolls along an arc
   // of radius R about the lip until gravity separates ball and slate.
-  const depth = p.r - d
+  const depth = Math.min(front, p.r - d)
   const len2 = depth * depth + b.y * b.y
   if (depth > 0 && len2 < b.r * b.r) {
     const len = Math.sqrt(len2)
-    const nx = -x / d * depth / len, ny = b.y / len, nz = -z / d * depth / len
+    // Along the front edge gravity acts perpendicular to the lip. A
+    // drifting hanger must not be drawn sideways towards the pocket axis.
+    const nx = (depth === front ? p.nx : -x / d) * depth / len
+    const nz = (depth === front ? p.nz : -z / d) * depth / len
+    const ny = b.y / len
     const impulse = Math.max(0, -(b.vx * nx + b.vy * ny + b.vz * nz))
     b.vx += nx * impulse
     b.vy += ny * impulse

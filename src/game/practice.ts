@@ -26,7 +26,7 @@ export function layout(kind: Layout): Ball[] {
     }
     if (kind === 'straight') pair(0, .31, 0, -.21)
     if (kind === 'half-ball') pair(.32, -.37 + RADIUS, .84, -.37)
-    if (kind === 'weight') pair(.051, .67 + 2 * RADIUS - HALF_WIDTH, .051, .43 - HALF_WIDTH)
+    if (kind === 'weight') pair(.049, .67 + 2 * RADIUS - HALF_WIDTH, .049, .43 - HALF_WIDTH)
     if (kind === 'double') pair(-1.07, -.4, -.95, 0)
     if (kind === 'pace') Object.assign(balls[0], { x: -1.04, z: -.145 })
   }
