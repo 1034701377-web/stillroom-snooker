@@ -77,6 +77,8 @@ async function open(address = url, mobile = false, plan = false) {
 }
 
 async function shoot(p) {
+  if (await p.locator('#placement').isVisible()) await p.keyboard.press('w')
+  assert.equal(await p.locator('#placement').isVisible(), false, 'confirm the in-hand white before striking')
   await p.keyboard.press('Space')
   // Skip only a rolling shot. A short miss can finish before the button appears.
   await p.waitForFunction(() => !document.querySelector('#skip').hidden || !document.querySelector('#table-tools').hidden)
@@ -761,12 +763,18 @@ async function checkRoom(host) {
     await guest.waitForFunction(d => window.picture.shot?.direction.z === d, (await picture(host)).shot.direction.z)
     await action(guest, 'table').tap()
     await shoot(host)
-    await visible(guest, 'skip')
-    await press(guest, 'skip')
+    // The other browser plays at its own speed. On a software GPU this
+    // replay can end during the host's turn, before a remote click arrives.
+    const skipGuest = () => guest.waitForFunction(() => {
+      const skip = document.querySelector('#skip')
+      if (!skip.hidden) { skip.click(); return true }
+      return !!document.querySelector('#game:not([data-waiting]) #dock:not([hidden])')
+    })
+    await skipGuest()
     await visible(guest, 'strike')
     await visibleText(host, 'Guest at the table')
     await guest.locator('#instant-replay').tap()
-    await press(guest, 'skip')
+    await skipGuest()
     await visible(guest, 'strike')
     await visibleText(host, 'Guest at the table')
     await guest.reload()

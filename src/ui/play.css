@@ -201,6 +201,8 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 }
 @media (pointer: coarse), (any-pointer: coarse) and (max-width: 900px) {
   #shortcuts, #game[data-stance="cue"] #shortcuts, #readout, #placement span:first-of-type { display: none }
+  /* The last tap on a rolling shot must never land on the next Strike. */
+  #skip { left: 50%; translate: -50%; right: auto }
   #game[data-decision] :is(#dock, #placement) { display: none }
   #game[data-decision] #desk { gap: 6px 9px; padding: 7px }
   #game[data-decision] .cap { font-size: 17px }
