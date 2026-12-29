@@ -4,6 +4,7 @@ import type { Ball, Point, Shot } from '../game/types.ts'
 // Velocity in m/s. The spin vector is R*omega, also in m/s: a rolling
 // sphere satisfies sx=vz, sz=-vx. I/(m R²)=2/5 for a solid sphere.
 interface Motion {
+  hop?: number
   vx: number, vy: number, vz: number
   sx: number, sy: number, sz: number
 }
@@ -21,6 +22,8 @@ export const SLIDE_DECEL = 2.85
  * exceeds the effective lever once tip compression and slip are included. */
 export const VERTICAL_SPIN_GAIN = 1
 export const SIDE_SPIN_GAIN = 1.18
+/** Tangential impulse per unit of normal impulse in a sliding cut. */
+export const BALL_FRICTION = .01
 const roll = .105
 const drag = .172
 
@@ -102,7 +105,8 @@ function slip(b: Motion, limit: number) {
 
 export function kick(b: Body, dt: number) {
   if (!b.active || b.y !== b.r || b.vy !== 0 || b.pocket >= 0) {
-    b.vy -= G * dt
+    if (!b.active || b.pocket >= 0) b.hop = 0
+    b.vy -= (G + (b.hop ?? 0) * (hopGravity - G)) * dt
     return
   }
   // At high rates of spin the cloth resists the developing roll. Apply
@@ -142,11 +146,39 @@ export function dampSide(b: Motion, dt: number) {
 
 export const clothThreshold = .30, clothRestitution = .435
 
+// The first small arc uses the measured flight curvature. A ball hit,
+// cushion or settled landing hands motion back to ordinary play.
+const hopGravity = 19
+const hopGrip = SLIDE_DECEL / hopGravity
+
 export function bounce(b: Motion, incoming: number) {
-  const up = incoming > clothThreshold ? incoming * clothRestitution : 0
-  // Short vertical impulses below the rebound threshold stay in the nap.
-  slip(b, .115 * (incoming + up))
+  const hop = b.hop ?? 0
+  const threshold = clothThreshold + hop * (.72 - clothThreshold)
+  const restitution = clothRestitution + hop * (.3 - clothRestitution)
+  const up = incoming > threshold ? incoming * restitution : 0
+  slip(b, (.115 + hop * (hopGrip - .115)) * (incoming + up))
   b.vy = up
+  if (!up) b.hop = 0
+}
+
+function takeoff(b: Motion, down: number, spin2: number) {
+  // Centre strokes were measured up to 10% normal energy. Fade back
+  // to the jump model outside that range and as spin energy grows.
+  const shallow = Math.min(1, Math.max(0, (b.vx ** 2 + b.vz ** 2) / down ** 2 - 8))
+  // Leave tip response alone once applied spin dominates the spin a
+  // sliding cloth impulse could produce from the downward stroke.
+  const t = shallow * Math.max(0, 1 - spin2 / (2.5 * hopGrip * down) ** 2)
+  const hop = t * t * (3 - 2 * t)
+  const release = Math.min(1, Math.max(0, (down - .38) / .03))
+  const rise = release * (.3 * down + .255)
+  const rebound = down * clothRestitution
+  b.vy = rebound + hop * (rise - rebound)
+  b.hop = b.vy ? hop : 0
+  // Pair the release impulse with the grip at landing. The existing
+  // no-slip limit caps both impulses at rolling.
+  const impact = .115 * (down + rebound)
+  const sliding = (.115 + .025 * release) * down + hopGrip * rise
+  slip(b, impact + hop * (sliding - impact))
 }
 
 function launch(b: Motion, shot: Shot) {
@@ -192,10 +224,11 @@ function launch(b: Motion, shot: Shot) {
   b.sx = forwardSpin * z + crossSpin * x
   b.sy = sideSpin * c
   b.sz = -forwardSpin * x + crossSpin * z
+  b.hop = 0
   const excess = drop - .35
   if (excess <= 0) slip(b, .115 * speed * down)
   else {
-    bounce(b, drop)
+    takeoff(b, drop, forwardSpin ** 2 + sideSpin ** 2)
     // Cap the off-centre shear at .18 m/s on hard, elevated shots.
     const offset = range * Math.max(Math.abs(top), Math.abs(off))
     if (offset) slip(b, Math.min(.18, .4 * b.vy, .04 * offset * speed, (1 + clothRestitution) * excess))
@@ -225,15 +258,16 @@ export function strike(b: Body, shot: Shot) {
 }
 
 /** Fraction of the normal closing speed passed to a like ball at rest.
- * A soft impact deforms the resin less than a firm one. Use the same
- * law for a single contact, either face of a split and the AI estimate. */
+ * The measured transfer is close to .9925. Retain a small increase
+ * at low speed for the measured run-on of soft, rolling contacts. */
 export function ballTransfer(speed: number) {
-  return .986 + .012 / (1 + speed * speed / 2.25)
+  return .9925 + .003 / (1 + speed * speed)
 }
 
 /** The normal impulse transfers momentum. Tangential friction couples the
  * two spins; its effective inverse mass is 1 + 1 + 5/2 + 5/2. */
 export function collide(a: Body, b: Body, impulse?: number) {
+  a.hop = b.hop = 0
   const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z
   const distance = Math.sqrt(x * x + y * y + z * z)
   const nx = x / distance, ny = y / distance, nz = z / distance
@@ -251,12 +285,19 @@ export function collide(a: Body, b: Body, impulse?: number) {
   const support = backed ? ny * ny : 0
   const response = 2 * ballTransfer(speed)
   const normal = impulse ?? (response + (1 + clothRestitution - response) * support) * speed / (2 - support)
-  // Coulomb limit for polished resin. At small slip the no-slip impulse
-  // already sets the cap. Extra grip there made soft reds fall short.
-  const scale = slip > 0 ? Math.min(1 / 7, normal * .028 / slip) : 0
-  const jx = nx * normal + tx * scale
-  const jy = ny * normal + ty * scale
-  const jz = nz * normal + tz * scale
+  // A sliding contact throws the object ball by at most atan(.01).
+  // Vertical slip also couples spin through the supported ball. Keep the
+  // extra grip seen on a rolling follow, tapering it to zero on a stun.
+  const inverseSlip = slip > 0 ? 1 / slip : 0
+  const scale = Math.min(1 / 7, BALL_FRICTION * normal * inverseSlip)
+  const grip = Math.min(1 / 7 - scale, .018 * Math.min(normal, Math.abs(ty)) * inverseSlip)
+  // Project the vertical term onto the contact plane, including for a
+  // raised striker. Neither tangent can reverse its slip.
+  const vertical = ty * grip
+  const radial = normal - ny * vertical
+  const jx = nx * radial + tx * scale
+  const jy = ny * radial + ty * scale + vertical
+  const jz = nz * radial + tz * scale
   a.vx -= jx
   a.vy -= jy
   a.vz -= jz
@@ -313,6 +354,7 @@ export function splitHit(a: Body, b: Body, all: Body[]) {
 export function cushion(b: Body, nx: number, nz: number, pocket?: number) {
   const speed = -(b.vx * nx + b.vz * nz)
   if (speed <= 0) return 0
+  b.hop = 0
   // The rail nose is above centre. Project the contact patch's slip onto
   // the rail, including running side and the tilted horizontal spin axis.
   const h = .34, l = Math.sqrt(1 - h * h)

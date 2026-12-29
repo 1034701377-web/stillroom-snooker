@@ -1,5 +1,6 @@
 // Outside-red and two-way probes adapted from our userscript. These pace
 // brackets are for Stillroom's cushions and are checked in the live solver.
+import { cueLift, normalLift } from '../game/bridge.ts'
 import type { Frame } from '../game/frame.ts'
 import { BAULK, HALF_LENGTH, HALF_WIDTH } from '../game/table.ts'
 import type { Ball, Point } from '../game/types.ts'
@@ -10,8 +11,8 @@ import type { Candidate, Plan } from './types.ts'
 
 // The white carries farther off the end and side cushions. Convert both
 // ends of the bracket in ball speed, before adding any delivery error.
-function returnPower(power: number, vertical: number) {
-  return powerForSpeed(.985 * cueSpeed(power, vertical), vertical)
+function returnPower(power: number, vertical: number, projection: number) {
+  return powerForSpeed(.985 * projection * cueSpeed(power, vertical), vertical)
 }
 
 export function baulkOptions(frame: Frame, on: Ball[], attacks: Lane[]) {
@@ -23,20 +24,27 @@ export function baulkOptions(frame: Frame, on: Ball[], attacks: Lane[]) {
 
   // Find the exposed edge on each side. A clear path to contact does not
   // guarantee the white can get away without glancing off another red.
-  function edge(thin: number) {
-    let best: { target: number, direction: Point, rank: number } | undefined
+  function edge(fraction: number, sign: number) {
+    let best: { target: number, direction: Point, rank: number, thin: number } | undefined
     for (const b of reds) {
-      const direction = thinLine(frame.balls, cue, b, thin)
+      // Fit to isolated end-then-side returns at a fixed baulk crossing.
+      // Estimate the incoming lateral component including the contact offset.
+      // Move at most half a probe spacing and keep the original cut range.
+      const length = distance(cue, b)
+      const approach = (sign * (b.z - cue.z) + diameter * fraction) / length
+      const change = .863 * approach - .049 * (b.x - 1.1) + .123 * (sign * b.z - .12)
+      const thin = clamp(fraction + clamp(change, -.03, .03), .68, .94)
+      const direction = thinLine(frame.balls, cue, b, sign * thin)
       if (!direction) continue
       const cut = Math.sqrt(1 - thin ** 2)
-      const travel = Math.sqrt(distance(cue, b) ** 2 - (diameter * thin) ** 2) - diameter * cut
+      const travel = Math.sqrt(length ** 2 - (diameter * thin) ** 2) - diameter * cut
       const contact = offset(cue, direction, travel)
       if (railGap(contact) < -.001) continue
       const tangent = offset(direction, unit(contact, b), -cut)
       const exit = offset(contact, tangent, .2)
       const clean = clear(frame.balls, contact, exit, b.i)
-      const rank = Math.sign(thin) * b.z / (2 * HALF_WIDTH) + (clean ? .55 : 0)
-      if (!best || rank > best.rank) best = { target: b.i, direction, rank }
+      const rank = sign * b.z / (2 * HALF_WIDTH) + (clean ? .55 : 0)
+      if (!best || rank > best.rank) best = { target: b.i, direction, rank, thin }
     }
     return best
   }
@@ -45,19 +53,23 @@ export function baulkOptions(frame: Frame, on: Ball[], attacks: Lane[]) {
   // A shorter approach loses less on the cloth. A thin contact leaves
   // more of the incoming speed with the white. Keep each bracket on one
   // contact so its measured displacement can be used for interpolation.
-  for (const [thin, height] of [[.82, 0], [.76, .32], [.88, 0], [.68, .32], [.94, 0]]) {
+  for (const [fraction, height] of [[.82, 0], [.76, .32], [.88, 0], [.68, .32], [.94, 0]]) {
     for (const sign of [-1, 1]) {
-      const line = edge(sign * thin)
+      const line = edge(fraction, sign)
       if (!line) continue
-      const { target, direction } = line
+      const { target, direction, thin } = line
       const distanceToRed = distance(cue, frame.balls[target])
       const pace = .6 + .03 * (distanceToRed - 2.25) - .5 * (thin - .8) - .065 * height
-      const shot = { direction, power: returnPower(pace, height), side: 0, vertical: height, elevation: .035 }
+      const shot = { direction, power: pace, side: 0, vertical: height, elevation: normalLift }
+      shot.elevation = cueLift(frame.balls, shot)
+      // Set both ends of the pace bracket in horizontal ball speed.
+      const projection = Math.cos(normalLift) / Math.cos(shot.elevation)
+      shot.power = returnPower(pace, height, projection)
       const plan: Plan = { target, shot, kind: 'safety', pocket: null }
       plans.push(plan)
       // The white can cross the baulk colours or rebound off the end rail
       // within a small pace window. Sample nearby speeds before interpolating.
-      pairs.push({ ...plan, shot: { ...shot, power: returnPower(pace + .04, height) } })
+      pairs.push({ ...plan, shot: { ...shot, power: returnPower(pace + .04, height, projection) } })
     }
   }
   // A thick cut can use draw. A thin cut can run the white around the

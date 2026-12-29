@@ -536,13 +536,20 @@ async function checkFrame(p) {
 // Use a real break that pots just one red. Locate the blue again after
 // the pack separates, since it need not come to rest on its spot.
 async function openWithRed(p) {
+  // From the D, split the outside of the pack without first aiming at
+  // a particular red. Three wheel notches leave a cut on the blue.
+  await p.locator('#placement').waitFor()
+  await settleView(p)
+  const spot = await project(p, { x: -1.084, z: .128 }, 0)
+  await p.mouse.click(spot.x, spot.y)
+  await p.locator('#placement').waitFor({ state: 'hidden' })
   await p.keyboard.press('w')
   await p.locator('#table').evaluate(table => {
-    table.dispatchEvent(new WheelEvent('wheel', { deltaY: 880 }))
+    for (let i = 0; i < 3; i++) table.dispatchEvent(new WheelEvent('wheel', { deltaY: 120 }))
   })
   await settleView(p)
   const opening = (await picture(p)).shot
-  assert.equal(opening.power, .94)
+  assert.equal(opening.power, .68)
   assert.deepEqual(opening.direction, { x: 1, z: 0 })
   await shoot(p)
   await visible(p, 'nominate')

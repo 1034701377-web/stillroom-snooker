@@ -50,14 +50,18 @@ test('a playable sliver is not graded as a forced escape, while a fully covered 
   }
 })
 
-test('a red that rattles off both jaws still counts as one successful attempt', () => {
-  for (const [cut, hits] of [[.074, 2], [.078, 3]]) {
-    const stroke = take(.34, .48, cut, .4)
-    const profile = observeShot(newProfile(), ...stroke)
-    assert.equal(stroke[2].events.filter(e => e.kind === 'cushion' && e.i === 1).length, hits)
-    assert.equal(stroke[3].last?.score, 1)
-    assert.equal(profile.standard.attempts, 1)
-    assert.equal(profile.global.pots, 1)
+test('a red rattling off both jaws counts once, whether it drops or stays out', () => {
+  // Same 140 mm gap, middle pocket, centre ball. Mirror the observed
+  // pots and the wider contacts that came back onto the bed.
+  for (const [cut, hits, score] of [[.064, 2, 1], [.0686, 3, 1], [.074, 2, 0], [.078, 2, 0]]) {
+    for (const sign of [-1, 1]) {
+      const stroke = take(.34, .48, sign * cut, .4)
+      const profile = observeShot(newProfile(), ...stroke)
+      assert.equal(stroke[2].events.filter(e => e.kind === 'cushion' && e.i === 1).length, hits)
+      assert.equal(stroke[3].last?.score, score)
+      assert.equal(profile.standard.attempts, 1)
+      assert.equal(profile.global.pots, score)
+    }
   }
 })
 
