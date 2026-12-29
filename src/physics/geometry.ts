@@ -72,6 +72,21 @@ rail(A, B, -1, 0, A, 5, 4)
 rail(0, B, -1, 0, A, 4, 3)
 rail(-A, B, 0, -1, 2 * B, 3, 0)
 
+// Project the last point of a facing onto the pocket axis, including
+// the ball-centre offset. The two mirrored ends have the same depth.
+const seams = POCKETS.map((p, i) => {
+  const f = flats.find(face => face.pocket === i)!
+  const start = (f.x - p.x) * p.nx + (f.z - p.z) * p.nz
+  const along = f.nz * p.nx - f.nx * p.nz
+  return { back: start + f.length * Math.max(0, along), offset: f.nx * p.nx + f.nz * p.nz }
+})
+
+// In a corner, short sides join the back semicircle tangentially.
+// In a middle pocket the rubber already reaches past the diameter.
+export function leatherStart(i: number, radius: number) {
+  return Math.min(0, seams[i].back + radius * seams[i].offset)
+}
+
 /** A stationary ball needs slate below its centre and clearance around
  * its equator. The shelf continues past the straight nose between jaws. */
 export function canRest(point: Point, radius: number) {
@@ -160,8 +175,21 @@ export function railDistance(point: Point, direction: Point, radius: number) {
   const speed2 = dx * dx + dz * dz
   if (!speed2) return 0
   let t = traceRail(x, z, dx, dz, radius, 2 * (A + B))
-  for (const p of POCKETS) {
+  for (let i = 0; i < POCKETS.length; i++) {
+    const p = POCKETS[i]
     const u = x - p.x, v = z - p.z
+    // Stop the ball-centre ray on the same short sides as the solver.
+    // A zero-radius ray still measures cue clearance to the actual nose.
+    if (radius > 0) {
+      const across = p.nx * dz - p.nz * dx
+      if (across) {
+        const side = (Math.sign(across) * (p.r - radius) - (p.nx * v - p.nz * u)) / across
+        if (side >= 0 && side < t) {
+          const back = (u + dx * side) * p.nx + (v + dz * side) * p.nz
+          if (back <= 0 && back >= leatherStart(i, radius)) t = side
+        }
+      }
+    }
     const dot = u * dx + v * dz
     const det = dot * dot - speed2 * (u * u + v * v - (p.r - radius) ** 2)
     if (det < 0) continue

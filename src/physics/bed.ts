@@ -1,6 +1,9 @@
 import { HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, RADIUS } from '../game/table.ts'
 import type { Simulation } from '../game/types.ts'
+import { leatherStart } from './geometry.ts'
 import { bounce, clothRestitution, clothThreshold, dampSide, type Body } from './contact.ts'
+
+export const potHeight = .004
 
 const side = POCKETS[1], corner = POCKETS[2]
 const sideReach = side.r + RADIUS
@@ -29,13 +32,56 @@ function leave(b: Body, t: number, sim: Simulation, pocket: number) {
     sim.events.push({ t, kind: 'pot', i: b.i, speed, pocket })
     sim.potted.push(b.i)
     // Below the slate the pocket net takes out the horizontal momentum.
-    b.vx = (POCKETS[pocket].x - b.x) * 5
-    b.vz = (POCKETS[pocket].z - b.z) * 5
+    const x = POCKETS[pocket].x - b.x, z = POCKETS[pocket].z - b.z
+    const distance = Math.hypot(x, z)
+    const drift = distance ? Math.min(5, Math.hypot(b.vx, b.vz) / distance) : 0
+    b.vx = x * drift
+    b.vz = z * drift
   } else {
     sim.events.push({ t, kind: 'off', i: b.i, speed })
     sim.outOfBounds.push(b.i)
   }
   b.active = false
+}
+
+// Beyond the ends of the rubber, two short sides meet a semicircle.
+// Return the incident speed for sound, or undefined if the lining is clear.
+// A sliding contact with zero incidence still supports the ball.
+function lining(b: Body, i: number, x: number, z: number, d: number, back: number) {
+  const p = POCKETS[i], radius = p.r - b.r
+  if (d <= radius || back < leatherStart(i, b.r)) return
+  const side = Math.min(0, back)
+  const dx = x - side * p.nx, dz = z - side * p.nz
+  const distance = back < 0 ? Math.hypot(dx, dz) : d
+  const overlap = distance - radius
+  if (overlap <= 0) return
+  const nx = dx / distance, nz = dz / distance
+  const speed = b.vx * nx + b.vz * nz
+  if (speed <= 0) return
+  b.x -= nx * overlap
+  b.z -= nz * overlap
+  // A straight flight conserves angular momentum about the pocket.
+  // h is the tangential speed at the arc. The outgoing line meets
+  // the short side first if its side intersection is in front of
+  // the diameter, even when the step crossed the join.
+  const h = (x * b.vz - z * b.vx) / radius
+  const forward = b.vx * p.nx + b.vz * p.nz
+  const across = b.vz * p.nx - b.vx * p.nz
+  const impact = forward + Math.sign(across) * h <= 0
+    ? Math.abs(across)
+    : Math.sqrt(Math.max(0, b.vx * b.vx + b.vz * b.vz - h * h))
+  // The full reaction limits shear. Only incidence can bounce or
+  // make a sound, so a continuous tangent slide has no new impacts.
+  const along = b.vz * nx - b.vx * nz
+  const shear = .36 * Math.max(-speed, Math.min(speed, along))
+  const rebound = .24 * impact
+  b.vx += nz * shear - (speed + rebound) * nx
+  b.vz -= nx * shear + (speed + rebound) * nz
+  // A downward deflection cannot consume more than the horizontal
+  // kinetic energy lost here, even if the ball is already falling.
+  const loss = speed * speed - rebound * rebound + shear * (2 * along - shear)
+  b.vy = Math.max(b.vy - .36 * speed, -Math.sqrt(b.vy * b.vy + loss))
+  return impact
 }
 
 /** Contact with a pocket is first a loss of support. The ball can still
@@ -52,25 +98,15 @@ function overPocket(b: Body, i: number, t: number, sim: Simulation) {
   if (b.y > .055) return d < p.r
   if (d >= p.r && (b.pocket !== i || back <= 0)) return false
   b.pocket = i
-  if (b.y < .004) {
+  if (b.y < potHeight) {
     leave(b, t, sim, i)
     return true
   }
-  // The leather at the back of the pocket absorbs a fast runner. Leave
-  // the front open so that a ball skimming a lip is free to escape.
-  const radius = p.r - b.r
-  if (back > .002 && d > radius) {
-    const nx = x / d, nz = z / d
-    const speed = b.vx * nx + b.vz * nz
-    if (speed > 0) {
-      b.x = p.x + nx * radius
-      b.z = p.z + nz * radius
-      b.vx = .64 * b.vx - .88 * speed * nx
-      b.vz = .64 * b.vz - .88 * speed * nz
-      b.vy -= .36 * speed
-      if (speed > .06) sim.events.push({ t, kind: 'leather', i: b.i, speed, pocket: i })
-      return true
-    }
+
+  const impact = lining(b, i, x, z, d, back)
+  if (impact !== undefined) {
+    if (impact > .06) sim.events.push({ t, kind: 'leather', i: b.i, speed: impact, pocket: i })
+    return true
   }
 
   // Cross-section through the cloth edge: the centre rolls along an arc

@@ -1,6 +1,7 @@
 import { HALF_LENGTH as A, HALF_WIDTH as B } from '../game/table.ts'
 import { timeOfContact, traceRail } from './geometry.ts'
 import type { Body } from './contact.ts'
+import { potHeight } from './bed.ts'
 
 const nose = .036
 
@@ -53,8 +54,12 @@ export function nextHit(all: Body[], moving: Body[], limit: number, clearance: n
     const height = Math.max(0, a.y + a.vy * t * .5 - nose)
     if (height >= a.r) continue
     const r = height === 0 ? a.r : Math.sqrt(a.r * a.r - height * height)
-    const dt = traceRail(a.x, a.z, a.vx, a.vz, r, t, normal)
-    if (dt < t) {
+    // The bed records the drop at the end of this substep. A falling
+    // ball clears the jaw at the capture height, even mid-substep.
+    const until = a.pocket >= 0 && a.vy < 0 ? Math.min(t, (potHeight - a.y) / a.vy) : t
+    if (until <= 0) continue
+    const dt = traceRail(a.x, a.z, a.vx, a.vz, r, until, normal)
+    if (dt < until) {
       first = a
       second = undefined
       t = dt
