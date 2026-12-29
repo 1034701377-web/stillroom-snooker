@@ -39,9 +39,9 @@ export interface Placement {
   reproject?(): void
 }
 export interface Picture {
-  /** Director will redraw, or the clock has stopped. Otherwise the
-   * camera alone decides whether this is the final frame. */
-  refresh?: 'next' | 'paused'
+  /** Keep motion detail across drag samples without polling a stationary
+   * mouse. Otherwise the director and the eye decide the final frame. */
+  refresh?: 'next' | 'drag' | 'paused'
   pose: Pose
   balls: readonly Ball[]
   shot: Shot | null

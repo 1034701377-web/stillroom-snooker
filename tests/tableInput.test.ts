@@ -22,6 +22,7 @@ const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-12, `${a} 
 // and paint times. No browser or rendering loop is needed for these sequences.
 function table(t: TestContext, placing = false) {
   let now = 1000
+  let requests = 0
   let draw!: FrameRequestCallback, picture!: Picture
   const elements = new Map<string, EventTarget>()
   const doc = Object.assign(new EventTarget(), {
@@ -34,7 +35,7 @@ function table(t: TestContext, placing = false) {
   const browser = {
     document: doc, window: new EventTarget(), innerWidth: 1280, innerHeight: 720,
     HTMLButtonElement: class {}, HTMLInputElement: class {},
-    requestAnimationFrame(callback: FrameRequestCallback) { draw = callback; return 1 }
+    requestAnimationFrame(callback: FrameRequestCallback) { draw = callback; return ++requests }
   }
   Object.assign(globalThis, browser)
   t.after(() => {
@@ -108,8 +109,24 @@ function table(t: TestContext, placing = false) {
     canvas.dispatchEvent(Object.assign(new Event('wheel'), { deltaY, deltaMode: 0 }))
   }
   return { key, paint, mouse, pointer, wheel, doc, canvas, director, shots, input, frame,
-    get picture() { return picture }, get aim() { return aim } }
+    get requests() { return requests }, get picture() { return picture }, get aim() { return aim } }
 }
+
+test('a two-pixel look keeps motion detail without polling and restores detail on release', t => {
+  const game = table(t)
+  game.paint(1100)
+  game.mouse('pointerdown', 430, 315)
+  game.mouse('pointermove', 432, 315)
+  const requested = game.requests
+  game.paint(1250)
+  assert.equal(game.picture.refresh, 'drag')
+  assert.equal(game.requests, requested)
+  game.mouse('pointerup', 432, 315)
+  assert.equal(game.requests, requested + 1)
+  game.paint(1500)
+  assert.equal(game.picture.refresh, undefined)
+  assert.equal(game.requests, requested + 1)
+})
 
 test('spin hands control back to A/D with either order of key release', t => {
   const game = table(t)

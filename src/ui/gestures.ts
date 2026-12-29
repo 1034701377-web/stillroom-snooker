@@ -13,6 +13,7 @@ interface Handlers {
   orbit: (dx: number, dy: number) => void
   canLook: (button: number) => boolean
   look: (dx: number, dy: number) => void
+  cameraDrag: (held: boolean) => void
   zoom: (factor: number) => void
   wheel: (e: WheelEvent) => void
   spin: (dx: number, dy: number) => void
@@ -105,6 +106,7 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
   let lastMove = 0
   const distance = (a: Screen, b: Screen) => Math.hypot(a.x - b.x, a.y - b.y)
   function cancel() {
+    handlers.cameraDrag(false)
     if (active === 'pull') handlers.releaseCue(true)
     if (active === 'orbit' || pinched) handlers.releasePeek()
     active = 'none'
@@ -172,10 +174,14 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     lastMove = e.timeStamp
     if (pinched) {
       if (points.size !== 2) return
+      handlers.cameraDrag(true)
       const peer = [...points.values()].find(v => v !== p)!
       handlers.orbit(dx / 2, dy / 2)
       handlers.zoom(Math.max(10, distance(p, peer)) / Math.max(10, distance(prev, peer)))
       return
+    }
+    if (!dragged && (active === 'inspect' || active === 'orbit' || active === 'look' || active === 'fine')) {
+      handlers.cameraDrag(true)
     }
     dragged = true
     if (active === 'inspect') handlers.look(dx, dy)
@@ -191,6 +197,7 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     // relative travel first, then commit absolute targets exactly once.
     move(e)
     if (pinched) return release(e)
+    handlers.cameraDrag(false)
     points.delete(e.pointerId)
     const kind = active
     active = 'none'
@@ -210,6 +217,7 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
   canvas.addEventListener('pointercancel', release)
   canvas.addEventListener('lostpointercapture', release)
   return () => {
+    handlers.cameraDrag(false)
     if (active === 'orbit' || pinched) handlers.releasePeek()
     active = 'none'
     pinched = false

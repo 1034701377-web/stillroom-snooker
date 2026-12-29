@@ -2,6 +2,16 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { FrameBudget, cachePixels } from '../src/render/resolution.ts'
 
+test('SwiftShader starts its first lean within budget and keeps full detail at rest', () => {
+  const budget = new FrameBudget(true)
+  const full = 1280 * 720
+  assert.equal(budget.scale(1, full, 'still'), 1)
+  assert.equal(budget.scale(500, full, 'moving'), .5)
+  assert.equal(budget.scale(550, full, 'still'), 1)
+  for (let i = 0; i < 600; i++) budget.scale(600 + i * 16, full, 'moving')
+  assert.equal(budget.limited, false)
+})
+
 test('rest, fine adjustments and isolated slow frames never lower the budget', () => {
   const budget = new FrameBudget()
   let t = 0

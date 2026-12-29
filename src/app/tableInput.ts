@@ -330,6 +330,7 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
         (director.moving ? button === 0 : !editing && !placing && !jump)
     },
     look(dx, dy) { director.look(dx, dy) },
+    cameraDrag(held) { director.cameraDrag(held) },
     releasePeek: () => director.releasePeek(),
     begin(x, y, coarse) {
       const { mode, modal, editing, placing, jump, aim, frame } = read()

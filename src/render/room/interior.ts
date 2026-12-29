@@ -53,7 +53,6 @@ export function interior(plan: Wall) {
     if (rotation) g.rotateX(rotation)
     add(g, x, y, z, colour, finish)
   }
-  add(new THREE.PlaneGeometry(2 * plan.half, height), 0, height / 2, 0, 0, -2)
   const width = plan.half * 2
   box(0, .064, .016, width, .128, .032, dark, polished, .004)
   box(0, height - .144, .052, width, .12, .104, 0x28211f)
@@ -165,6 +164,9 @@ export function interior(plan: Wall) {
     }
   }
 
+  // Furniture is opaque. Submit the backdrop last so the depth test
+  // can skip wall shading behind the windows, panelling and benches.
+  add(new THREE.PlaneGeometry(width, height), 0, height / 2, 0, 0, -2)
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))

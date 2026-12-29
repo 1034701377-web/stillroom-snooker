@@ -190,7 +190,9 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   }
   const frustum = new THREE.Frustum(), vp = new THREE.Matrix4()
   const walls = room.children.slice(1).map(mesh => ({ mesh, bounds: new THREE.Box3().setFromObject(mesh) }))
-  const budget = new FrameBudget()
+  const info = context.getExtension('WEBGL_debug_renderer_info')
+  const swiftShader = !!info && /SwiftShader/i.test(context.getParameter(info.UNMASKED_RENDERER_WEBGL))
+  const budget = new FrameBudget(swiftShader)
   let w = 1, h = 1, ratio = 1, wasMoving = false
   const projected = new THREE.Vector3(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0))
   const ray = new THREE.Raycaster(), pointer = new THREE.Vector2()
@@ -207,7 +209,7 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     draw(picture, now) {
       const moving = setCamera(picture.pose, w, h, now)
       picture.placement?.reproject?.()
-      const next = picture.refresh === 'next' || (moving && picture.refresh !== 'paused')
+      const next = picture.refresh === 'next' || picture.refresh === 'drag' || (moving && picture.refresh !== 'paused')
       vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
       // A last step may change the matrix even when no more camera frames
       // are due. Invalidate first, then allow a fresh cache on that step.

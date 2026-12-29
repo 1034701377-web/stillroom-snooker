@@ -38,6 +38,7 @@ export class Director {
   private aimOffsetYaw = 0
   private aimOffsetPitch = 0
   private frameId = 0
+  private dragging = false
   private pendingStep = false
   private replay?: Replay
   private started = 0
@@ -143,6 +144,13 @@ export class Director {
     this.stanceDuration = undefined
     this.stanceAt = performance.now()
     this.invalidate()
+  }
+
+  // A stationary hand costs no frames. A release must restore the
+  // full-resolution view even after a drag with no residual easing.
+  cameraDrag(held: boolean) {
+    if (this.dragging && !held) this.invalidate()
+    this.dragging = held
   }
 
   look(dx: number, dy: number) {
@@ -410,7 +418,7 @@ export class Director {
       else this.centering = undefined
       display = { ...display, shot: { ...scene.shot, side: side * k, vertical: vertical * k } }
     }
-    display.refresh = this.pausedAt ? 'paused' : this.frameId ? 'next' : undefined
+    display.refresh = this.pausedAt ? 'paused' : this.frameId ? 'next' : this.dragging ? 'drag' : undefined
     if (this.view.draw(display, now - this.pausedMs) && !this.pausedAt) this.invalidate()
   }
 }
