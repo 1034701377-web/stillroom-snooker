@@ -3,9 +3,16 @@
 import type { Frame } from '../game/frame.ts'
 import { BAULK, HALF_LENGTH, HALF_WIDTH } from '../game/table.ts'
 import type { Ball, Point } from '../game/types.ts'
+import { cueSpeed, powerForSpeed } from '../physics/index.ts'
 import { RED } from '../rules/index.ts'
 import { clamp, clear, diameter, distance, offset, railGap, thinLine, unit, type Lane } from './geometry.ts'
 import type { Candidate, Plan } from './types.ts'
+
+// The white carries farther off the end and side cushions. Convert both
+// ends of the bracket in ball speed, before adding any delivery error.
+function returnPower(power: number, vertical: number) {
+  return powerForSpeed(.985 * cueSpeed(power, vertical), vertical)
+}
 
 export function baulkOptions(frame: Frame, on: Ball[], attacks: Lane[]) {
   const plans: Plan[] = []
@@ -45,12 +52,12 @@ export function baulkOptions(frame: Frame, on: Ball[], attacks: Lane[]) {
       const { target, direction } = line
       const distanceToRed = distance(cue, frame.balls[target])
       const pace = .6 + .03 * (distanceToRed - 2.25) - .5 * (thin - .8) - .065 * height
-      const shot = { direction, power: pace, side: 0, vertical: height, elevation: .035 }
+      const shot = { direction, power: returnPower(pace, height), side: 0, vertical: height, elevation: .035 }
       const plan: Plan = { target, shot, kind: 'safety', pocket: null }
       plans.push(plan)
       // The white can cross the baulk colours or rebound off the end rail
       // within a small pace window. Sample nearby speeds before interpolating.
-      pairs.push({ ...plan, shot: { ...shot, power: pace + .04 } })
+      pairs.push({ ...plan, shot: { ...shot, power: returnPower(pace + .04, height) } })
     }
   }
   // A thick cut can use draw. A thin cut can run the white around the

@@ -281,7 +281,7 @@ export function splitHit(a: Body, b: Body, all: Body[]) {
   }
 }
 
-export function cushion(b: Body, nx: number, nz: number) {
+export function cushion(b: Body, nx: number, nz: number, pocket?: number) {
   const speed = -(b.vx * nx + b.vz * nz)
   if (speed <= 0) return 0
   // The rail nose is above centre. Project the contact patch's slip onto
@@ -298,20 +298,31 @@ export function cushion(b: Body, nx: number, nz: number) {
   // A rolling ball loads the rubber above its equator. The added return
   // fades on a light brush, and is absent on a stun or screw shot.
   const support = .024 * rolling * speed * speed / (speed * speed + 1.5)
-  const restitution = .959 + support - .04 * speed / (2 + speed) - .05 * draw - .055 * glance
+  // Gross travel shears the contact patch. Compare it with the
+  // friction scale of the normal impact, preserving the compliant
+  // response at small shear and the same limit on either side.
+  // The short, backed facings have a different response to tangential
+  // load. Do not extrapolate the long rail's sliding fit into a jaw.
+  const facing = pocket !== undefined
+  const grip = facing ? .146 : .148, flex = (grip * speed) ** 2
+  const along2 = travel * travel
+  const slide = facing ? 0 : along2 * along2 / (along2 * along2 + 4 * flex * flex)
+  const square = .959 + support - .04 * speed / (2 + speed)
+  const sliding = .923 + .038 * rolling
+  const brush = facing ? .055 : .006 + .024 * rolling
+  const restitution = square + slide * (sliding - square) - .05 * draw - brush * glance
   const normal = speed * (1 + restitution)
   // Couple the two friction impulses with an elliptical limit. The rubber
   // grips a little more strongly when the ball is still drawing back.
-  const slipT = travel + h * spinNormal + l * b.sy
+  // The net shear acts closer to the equator as the rubber slides.
+  // Use the same effective arm for surface slip and angular impulse.
+  const arm = h * (1 - slide * (1 - .25 * rolling * rolling))
+  const slipT = travel + arm * spinNormal + l * b.sy
   const slipY = b.vy - l * spinAlong
-  // For a nearly square strike the rubber flexes before the contact
-  // patch fully slides. Using full sliding grip here progressively
-  // straightens a long bank. Use surface slip, so running and check
-  // side are measured relative to the cushion, not the ball's heading.
-  const grip = .146
-  const flex = (grip * speed) ** 2
   const partial = flex / (flex + slipT * slipT)
-  const shear = slipT * (.252 - .084 * partial + .165 * draw)
+  const compliant = .252 - .084 * partial
+  const slidingGrip = .283 + .06 * rolling * rolling
+  const shear = slipT * (compliant + slide * (slidingGrip - compliant) + .165 * draw)
   const vertical = slipY / 3.5
   const scale = 1 / Math.max(1, Math.hypot(shear / grip, vertical / .107) / normal)
   const tangential = -shear * scale
@@ -328,7 +339,7 @@ export function cushion(b: Body, nx: number, nz: number) {
     b.vy = Math.min(0, b.vy - lift)
   }
   const turn = 2.5 * l * lift
-  b.sx += 2.5 * h * tangential * nx - turn * nz
-  b.sz += 2.5 * h * tangential * nz + turn * nx
+  b.sx += 2.5 * arm * tangential * nx - turn * nz
+  b.sz += 2.5 * arm * tangential * nz + turn * nx
   return speed
 }

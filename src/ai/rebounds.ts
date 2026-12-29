@@ -29,7 +29,7 @@ function project(objects: Body[], moving: Body[], allowed: Set<number>, shot: Sh
     previous = step
     let left = step
     while (left > 1e-10) {
-      const { first, second, t, nx, nz, gap } = nextHit(objects, moving, left, clearance)
+      const { first, second, t, nx, nz, pocket, gap } = nextHit(objects, moving, left, clearance)
       clearance = gap
       const v = Math.sqrt(b.vx * b.vx + b.vz * b.vz)
       if (v < .03) return
@@ -47,7 +47,7 @@ function project(objects: Body[], moving: Body[], allowed: Set<number>, shot: Sh
       }
       if (++rails > 4) return
       key += nx > .99 ? 'L' : nx < -.99 ? 'R' : nz > .99 ? 'N' : nz < -.99 ? 'S' : 'J'
-      cushion(b, nx, nz)
+      cushion(b, nx, nz, pocket)
     }
     if (b.y < R) {
       b.y = R

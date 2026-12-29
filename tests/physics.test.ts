@@ -449,6 +449,32 @@ test('a near-normal bank preserves length and lateral travel on both sides throu
   }
 })
 
+test('two-rail returns preserve running angle and pace on long and short cushions', () => {
+  // Aim at the same first contact from several angles. Check independently
+  // measured second contacts and stops, including mirrored approaches.
+  for (const sign of [-1, 1]) for (const [short, degrees, power, x2, z2, stopX, stopZ] of [
+    [false, 18, .36, .12242, B - R, .18939, .76313],
+    [false, 34, .46, .50026, B - R, 1.52347, -.18344],
+    [false, 55, .36, A - R, .10660, 1.58173, .21821],
+    [true, 34, .36, .68049, B - R, .22051, .58917],
+    [true, 34, .46, .26042, B - R, -1.69594, .01368],
+    [true, 55, .36, 1.32492, B - R, .79095, .04347]
+  ] as const) {
+    const a = degrees * Math.PI / 180
+    const dx = short ? Math.cos(a) : Math.sin(a)
+    const dz = short ? Math.sin(a) : -Math.cos(a)
+    const x = short ? A - R - dx * .512 : -.64 - dx * .405
+    const z = short ? -.15 - dz * .512 : R - B - dz * .405
+    const contacts: CueContact[] = []
+    const s = simulate([ball(0, x, z * sign)], stroke(power, dx, dz * sign, { elevation: .03502355 }),
+      { record: false, contacts })
+    assert.ok(s.balls[0].active)
+    assert.equal(contacts.length, 2)
+    assert.ok(Math.hypot(contacts[1].x - x2, contacts[1].z - z2 * sign) < .031)
+    assert.ok(Math.hypot(s.balls[0].x - stopX, s.balls[0].z - stopZ * sign) < .08)
+  }
+})
+
 test('an oblique rebound keeps its speed and heading after the initial slide', () => {
   // Measure from the collision, not the nearest video frame. Replaying the
   // whole return catches a plausible contact angle followed by bad roll.

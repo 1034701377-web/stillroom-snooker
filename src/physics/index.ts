@@ -124,7 +124,7 @@ function run(balls: readonly Ball[], shot: Shot, options?: TrialOptions, trace?:
           }
           if (speed > .08) sample(at)
         } else {
-          const speed = cushion(a, nx, nz)
+          const speed = cushion(a, nx, nz, pocket)
           if (speed > .001) sim.events.push({ t: at, kind: 'cushion', i: a.i, speed, pocket })
           if (speed > .08) sample(at)
         }
