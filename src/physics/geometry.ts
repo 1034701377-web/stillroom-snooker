@@ -17,6 +17,17 @@ const corner = shape(.116, .070, 40, .043, .070, 0)
 const middle = shape(.098, .038, 90, .027, .098, 10)
 const maxCut = Math.max(corner.cut, middle.cut)
 
+/** The ball loads a patch of rubber, so the backing of the facing
+ * cannot take over at a single tangent point. Ramp it in over a
+ * quarter radius of centre travel along the shoulder. */
+export function facingWeight(pocket: number, nx: number, nz: number, radius: number) {
+  const side = POCKETS[pocket].x === 0
+  const sine = side ? Math.abs(nx) : Math.min(Math.abs(nx), Math.abs(nz))
+  const shoulder = side ? middle : corner
+  const t = Math.min(1, sine * (shoulder.outer + radius) / (.25 * radius))
+  return t * t * (3 - 2 * t)
+}
+
 export const cushionPaths: Point[][] = []
 export const flats: { x: number, z: number, nx: number, nz: number, length: number, pocket?: number }[] = []
 export const knuckles: { x: number, z: number, r: number, pocket: number, tangent?: Point }[] = []

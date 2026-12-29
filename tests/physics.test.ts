@@ -4,11 +4,11 @@ import { HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, RADIUS as R, rack } from '.
 import type { Ball, Shot } from '../src/game/types.ts'
 import { ballTransfer, collide, cushion } from '../src/physics/contact.ts'
 import { strike } from '../src/physics/delivery.ts'
-import { type Body } from '../src/physics/motion.ts'
+import type { Body } from '../src/physics/motion.ts'
 import { bed } from '../src/physics/bed.ts'
 import { Replay } from '../src/game/replay.ts'
 import { newFrame } from '../src/rules/index.ts'
-import { canRest, cushionPaths, railDistance } from '../src/physics/geometry.ts'
+import { canRest, cushionPaths, flats, railDistance } from '../src/physics/geometry.ts'
 import { cueSpeed, initialDirection, powerForSpeed, rollingDistance, simulate, speedForDistance, SLIDE_DECEL, type CueContact } from '../src/physics/index.ts'
 
 function ball(i: number, x = 0, z = 0): Ball {
@@ -165,6 +165,33 @@ test('both shoulders of each middle pocket turn smoothly and agree with ball pla
       const left = (hit(join) - hit(join - step)) / step
       const right = (hit(join + step) - hit(join)) / step
       assert.ok(Math.abs(left - right) < .0002)
+    }
+  }
+})
+
+test('crossing a straight-to-jaw tangent does not switch rubber response in one step', () => {
+  const rails = flats.filter(f => f.pocket === undefined)
+  assert.equal(rails.length, 6)
+  for (const { x, z, nx, nz, length } of rails) {
+    for (const end of [-1, 1]) for (const [power, degrees] of [[.245, 45], [.44, 60], [.82, 45]]) {
+      const angle = degrees * Math.PI / 180
+      const along = end * Math.sin(angle), normal = -Math.cos(angle)
+      const dx = nz * along + nx * normal, dz = -nx * along + nz * normal
+      // Start 25 cm from impact. Move only the contact point along
+      // the tangent, crossing from a rail event to a numbered jaw.
+      const [rail, jaw] = [-1e-8, 1e-8].map(offset => {
+        const s = (end > 0 ? length : 0) + end * offset
+        const w = ball(0, x + nz * s + nx * R - .25 * dx, z - nx * s + nz * R - .25 * dz)
+        assert.ok(canRest(w, R))
+        return simulate([w], stroke(power, dx, dz, { elevation: .0350236 }), { record: false })
+      })
+      assert.equal(rail.events[0].kind, 'cushion')
+      assert.equal(jaw.events[0].kind, 'cushion')
+      assert.equal(rail.events[0].pocket, undefined)
+      assert.notEqual(jaw.events[0].pocket, undefined)
+      const a = rail.balls[0], b = jaw.balls[0]
+      assert.equal(a.active, b.active)
+      if (a.active) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) < .00002)
     }
   }
 })

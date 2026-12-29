@@ -1,3 +1,4 @@
+import { facingWeight } from './geometry.ts'
 import { bounce, clothRestitution, type Body } from './motion.ts'
 
 /** Tangential impulse per unit of normal impulse in a sliding cut. */
@@ -132,13 +133,14 @@ export function cushion(b: Body, nx: number, nz: number, pocket?: number) {
   // response at small shear and the same limit on either side.
   // The short, backed facings have a different response to tangential
   // load. Do not extrapolate the long rail's sliding fit into a jaw.
-  const facing = pocket !== undefined
-  const grip = facing ? .146 : .148, flex = (grip * speed) ** 2
+  const facing = pocket === undefined ? 0 : facingWeight(pocket, nx, nz, b.r)
+  const rail = 1 - facing
+  const grip = .146 * facing + .148 * rail, flex = (grip * speed) ** 2
   const along2 = travel * travel
-  const slide = facing ? 0 : along2 * along2 / (along2 * along2 + 4 * flex * flex)
+  const slide = rail * along2 * along2 / (along2 * along2 + 4 * flex * flex)
   const square = .959 + support - .04 * speed / (2 + speed)
   const sliding = .923 + .038 * rolling
-  const brush = facing ? .055 : .006 + .024 * rolling
+  const brush = .055 * facing + rail * (.006 + .024 * rolling)
   const restitution = square + slide * (sliding - square) - .05 * draw - brush * glance
   const normal = speed * (1 + restitution)
   // Couple the two friction impulses with an elliptical limit. The rubber
