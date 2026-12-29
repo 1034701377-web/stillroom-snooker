@@ -44,12 +44,11 @@ export function contactOpacity(distance: number) {
   return .04 + .96 * t * t * (3 - 2 * t)
 }
 
-/** A geometric aiming aid only. Spin, throw and rebounds are solved at strike time. */
-export function guide(balls: readonly Ball[], d: Point, cue: Point = balls[0]) {
+function firstObstacle(balls: readonly Ball[], d: Point, cue: Point, skip = 0) {
   let distance = railDistance(cue, d, R)
   let object: Ball | undefined
   for (const other of balls) {
-    if (!other.active || other.i === 0) continue
+    if (!other.active || other.i === 0 || other.i === skip) continue
     const x = other.x - cue.x, z = other.z - cue.z
     const proj = x * d.x + z * d.z
     const size = (R * 2) ** 2 - (x * d.z - z * d.x) ** 2
@@ -60,6 +59,12 @@ export function guide(balls: readonly Ball[], d: Point, cue: Point = balls[0]) {
       object = other
     }
   }
+  return { distance, object }
+}
+
+/** A geometric aiming aid only. Spin, throw and rebounds are solved at strike time. */
+export function guide(balls: readonly Ball[], d: Point, cue: Point = balls[0]) {
+  const { distance, object } = firstObstacle(balls, d, cue)
   const end = { x: cue.x + d.x * distance, z: cue.z + d.z * distance }
   return contact(end, d, object)
 }
@@ -76,7 +81,7 @@ function contact(end: Point, d: Point, object?: Ball) {
 
 /** Shared 3D and plan-view annotation. Never trace after the first cushion
  * or object, and keep the half-table limit in cloth distance. */
-export function sightline(balls: readonly Ball[], shot: Shot) {
+export function sightline(balls: readonly Ball[], shot: Shot, eye?: Point & { y: number }) {
   const flight = firstFlight(balls, shot, HALF_LENGTH)
   const direction = flight?.direction ?? initialDirection(shot)
   const hit = !flight || flight.extend ? guide(balls, direction, flight?.end)
@@ -104,6 +109,25 @@ export function sightline(balls: readonly Ball[], shot: Shot) {
   const cut = hit.object ? Math.atan2(direction.x * dz - direction.z * dx, direction.x * dx + direction.z * dz) : 0
   const angle = Math.atan2(direction.z, direction.x)
   const opacity = hit.object ? contactOpacity(distance) : 0
+  if (hit.object && opacity && hit.target) {
+    const b = hit.object, out = towards(hit.end, b)
+    let reach = Math.hypot(hit.target.x - b.x, hit.target.z - b.z)
+    if (eye) {
+      // Along the sight axis a short mark on the cloth is hidden by the
+      // object ball. Project the departure at ball height. Aim for another
+      // 0.8 visible radii past its silhouette, allowing for foreshortening.
+      const x = b.x - eye.x, y = b.y - eye.y, z = b.z - eye.z
+      const range = Math.hypot(x, y, z)
+      const parallel = x * out.x + z * out.z
+      const perpendicular = Math.hypot(y, x * out.z - z * out.x)
+      const apparent = R * 1.8
+      const length = apparent * range / Math.max(.001, perpendicular - apparent * parallel / range)
+      reach = Math.max(reach, Math.min(length, .90))
+    }
+    const stop = firstObstacle(balls, out, b, b.i)
+    reach = Math.min(reach, stop.distance)
+    hit.target = { x: b.x + out.x * reach, z: b.z + out.z * reach }
+  }
   return { ...hit, path, distance, opacity, angle, cut }
 }
 

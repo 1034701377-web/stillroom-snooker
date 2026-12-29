@@ -127,7 +127,8 @@ export function wool() {
     const strand = at(x - 1, y) + 1.4 * at(x, y) + at(x + 1, y)
     const weft = Math.cos(TAU * y / 4 + phase + .001 * strand)
     const twill = Math.sin((x + 2 * y) * TAU / 8 + phase + .002 * strand)
-    return 128 + .141 * strand + .10 * at(x, y + 1) + 21 * twill * weft + 10 * weft
+    const nap = at(x - 2, y) + at(x + 2, y) - .56 * at(x, y - 1)
+    return 128 + .158 * strand + .044 * nap + .099 * at(x, y + 1) + 11 * twill * weft + 7 * weft
   })
   const map = texture(w, h, (x, y) => 188 + 1.37 * (pile.image.data[4 * (y * w + x)] - 128))
   map.anisotropy = 4

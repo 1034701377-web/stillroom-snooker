@@ -7,14 +7,14 @@ import { BAULK, D_RADIUS, HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, SPOTS } fr
 import { offset, radial, TAU } from './stock.ts'
 import type { Profile, Stock, wool } from './stock.ts'
 
-export const clothColor = new Color().setRGB(.015, .072, .019, LinearSRGBColorSpace)
+export const clothColor = new Color().setRGB(.0141, .076, .0197, LinearSRGBColorSpace)
 export const keyHeight = 2.72
 const repeats = 17
 
 // The luminous centre is surrounded by a darker apron of cloth. The
 // diffuser is longer than it is wide, so the transverse gradient is steeper.
 export function bedIrradiance(x: number, z: number) {
-  const q = (x / 1.94) ** 2 + (z / 1.65) ** 2
+  const q = (x / 1.91) ** 2 + (z / 1.71) ** 2
   return .042 + .958 / (1 + q) ** 2.24
 }
 
@@ -74,7 +74,7 @@ function baize(nap: ReturnType<typeof wool>) {
         // A second, skewed sample at a different scale breaks up the repeating
         // pattern of warp and weft. Both fields are filtered in cloth space.
         float flock = texture2D(map, mat2(.46, -.87, 1.74, .46) * vMapUv * .42).r;
-        float tuft = (pile - .735) + .29 * (flock - .735);
+        float tuft = (pile - .735) + .37 * (flock - .735);
         float width = .00117 + .00035 * tuft;
         px = sqrt(px * px + vec2(.00000484));
         vec2 lines = clamp((vec2(width) - d) / px + .5, vec2(0.), min(vec2(1.), 2. * width / px));

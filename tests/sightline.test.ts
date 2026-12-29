@@ -53,3 +53,25 @@ test('a feather-weight straight aim stays legible while a distant object gets no
   assert.equal(far.opacity, 0)
   assert.equal(far.path.at(-1)!.at, HALF_LENGTH)
 })
+
+test('sighting down a straight red clears its silhouette without drawing through another ball', () => {
+  const balls = layout('straight')
+  const shot = { direction: { x: 0, z: -1 }, power: .5, elevation: .035, side: 0, vertical: 0 }
+  const eye = { x: 0, y: .152, z: balls[0].z + .438 }
+  const top = sightline(balls, shot)
+  const low = sightline(balls, shot, eye)
+  assert.deepEqual(low.end, top.end)
+  assert.equal(low.cut, top.cut)
+  assert.deepEqual(low.path, top.path)
+  const red = balls[1]
+  const radius = Math.asin(RADIUS / Math.hypot(eye.z - red.z, eye.y - RADIUS))
+  const angle = (z: number) => Math.atan2(eye.y - RADIUS, eye.z - z)
+  assert.ok(angle(red.z) - angle(low.target!.z) > 1.5 * radius)
+  const obstacle = { x: 0, z: red.z - .24 }
+  const cutShort = sightline(arrange(balls, 21, obstacle), shot, eye)
+  assert.ok(Math.abs(cutShort.target!.z - obstacle.z - 2 * RADIUS) < 1e-8)
+  assert.deepEqual(cutShort.end, top.end)
+  const fromBaulk = { x: -1.24, y: .155, z: 0 }
+  const longShot = { ...shot, direction: { x: 1, z: 0 } }
+  assert.equal(sightline(thinCut(longShot, 2.2, .7), longShot, fromBaulk).opacity, 0)
+})

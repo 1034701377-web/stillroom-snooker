@@ -34,14 +34,33 @@ const room = /* glsl */ `
     float rim = strip(abs(panel.y) - .494, .014, blur.y) * bank;
     float visible = step(lampT, exitT) * step(.01, ray.y);
     float resolution = 1. - smoothstep(.45, 1.38, max(blur.x, blur.y));
-    vec3 light = vec3(1., .971, .925) * (3.1 * glass + 34. * core + 5.8 * rim)
+    // A bright core, a softer edge and a faint return from the frame.
+    // The transverse ribs disappear into one reflection at table distance.
+    float rib = abs(fract((abs(panel.x) - .80) / .126 + .5) - .5);
+    float fins = (1. - smoothstep(.015, .095, rib)) * smoothstep(.68, .82, abs(panel.x))
+               * (1. - smoothstep(.04, .14, blur.x));
+    vec3 light = vec3(1., .971, .925) * (3.6 * glass + 31. * core + 8.3 * rim) * (1. - .46 * fins)
                * mix(.45, 1., resolution);
     ambience = mix(ambience, vec3(.012), visible * glass) + visible * light;
     vec2 bed = p.xz + ray.xz * max(0., p.y) / max(-ray.y, .0001);
     vec2 border = vec2(${HALF_LENGTH}, ${HALF_WIDTH}) - abs(bed);
     float fabric = smoothstep(-.045, .025, min(border.x, border.y)) * smoothstep(0., .14, -ray.y);
-    // The lower hemisphere sees a strip of wood, then the green playing bed.
-    vec3 baize = vec3(.028, .090, .031) * (.82 - .31 * ray.y);
+    // Reflect the actual bed up to the cushion. The dark band rises in
+    // the lacquer as a ball approaches a rail. Filter it in angle space
+    // so the horizon stays continuous when a distant ball rolls.
+    vec2 rail = vec2(${HALF_LENGTH}, ${HALF_WIDTH});
+    vec2 spans = (rail - p.xz * sign(ray.xz)) / max(abs(ray.xz), vec2(.0001));
+    float distanceToRail = min(spans.x, spans.y);
+    vec2 jaw = abs(p.xz + ray.xz * distanceToRail);
+    float opening = min(length(rail - jaw), length(vec2(0., rail.y) - jaw));
+    float borderAngle = (.041 - p.y) / max(.02, distanceToRail);
+    float angle = ray.y - borderAngle;
+    float blurAngle = clamp(.54 * fwidth(angle), .011, .36);
+    float rubber = (1. - smoothstep(-blurAngle, blurAngle, angle)) * smoothstep(.04,.10,opening);
+    float trim = 1. - smoothstep(.0, .027 + blurAngle, abs(angle));
+    vec3 railImage = vec3(.012,.038,.016) + vec3(.092,.063,.039) * trim;
+    ambience = mix(ambience, railImage, rubber);
+    vec3 baize = vec3(.032, .113, .043) * (.89 - .27 * ray.y);
     return mix(ambience, baize, fabric);
   }
 `
@@ -92,18 +111,22 @@ const gloss = /* glsl */ `
     vec3 L = vec3(float(j) * 1.08, ${glassHeight}, 0.) - p;
     float inv = inversesqrt(dot(L,L));
     float incidence = dot(n,L) * inv;
-    float cosine = .5 * (incidence + sqrt(incidence * incidence + .024));
+    float cosine = .5 * (incidence + sqrt(incidence * incidence + .045));
     direct += cosine * L.y * inv * inv * inv;
   }
-  vec3 fill = vec3(.123,.116,.107) * (1. + .53 * n.y);
+  vec3 fill = vec3(.109,.103,.091) * (1. + .56 * n.y);
   float under = smoothstep(-.05,.7,-n.y);
-  vec3 bounce = vec3(.025,.063,.03) * under;
+  vec3 bounce = vec3(.019,.043,.019) * under;
   vec3 body = diffuseColor.rgb * (vec3(1.,.977,.944) * 1.69 * direct + fill + bounce);
   // Resin transmits a little diffuse light close to the silhouette.
   body += (.032 * bounce + .0048 * vec3(.88,.73,.51)) * (1. - .36 * under);
   float peak = max3(body);
   if (peak > .82) body *= (1.48 - .66 * exp((.82 - peak) / .66)) / peak;
-  vec3 lacquer = .0018 * min(reflection, vec3(2.)) + .0011;
+  // The wall lights pick out fine points on the curved shoulder of
+  // the phenolic shell, particularly on the dark colours.
+  vec3 lacquer = .006 * min(reflection, vec3(2.)) + .0007;
+  float horizon = 1. - smoothstep(.015,.13,abs(ray.y - .062));
+  lacquer += vec3(.0035,.0023,.0014) * horizon * smoothstep(.04,.20,height);
   vec3 outgoingLight = (body * (1.0 - fresnel) + lacquer * (1.0 - coverage)) * ao
                 + fresnel * mix(reflection, neighbour, coverage) * contact;
 `

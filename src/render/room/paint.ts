@@ -7,7 +7,7 @@ export type Wall = {
 }
 export const height = 3.55
 export const lampY = 1.94
-export const glassHeight = 1.325
+export const glassHeight = 1.43
 
 function surface(w: number, h: number, resolution: number) {
   const canvas = document.createElement('canvas')

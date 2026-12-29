@@ -11,7 +11,7 @@ import { cameraRig } from './camera.ts'
 import { stillTable } from './still.ts'
 
 // The guide, target rings and placement ticks share one draw.
-function sight() {
+function sight(camera: THREE.PerspectiveCamera) {
   const sides = 48
   const circle = Array.from({ length: sides + 1 }, (_, i) => {
     const t = 2 * Math.PI * i / sides
@@ -63,6 +63,8 @@ function sight() {
           float fade = 1. - smoothstep(.23, ${HALF_LENGTH}, along);
           coverage = (fill + .47 * edge) * fade * smoothstep(0., .032, along)
                    * (1. - smoothstep(.88 * reach, reach, along));
+        } else if (kind == 3) {
+          coverage *= 1. - smoothstep(.48, 1.0, along);
         } else if (kind == 2) {
           coverage = 1.;
         }
@@ -92,15 +94,14 @@ function sight() {
       vertex(p.x + b[0] * outer, y, p.z + b[1] * outer, ink, alpha)
     }
   }
-  function line(a: Point, b: Point, width: number, ink: THREE.Color, opacity: number, endAlpha = opacity) {
+  function line(a: Point, b: Point, width: number, ink: THREE.Color, opacity: number, y = .00065) {
     const dx = b.x - a.x, dz = b.z - a.z, length = Math.hypot(dx, dz)
     if (length < .002) return
     const x = -dz * width / (2 * length), z = dx * width / (2 * length)
-    const y = .00065
     vertex(a.x - x, y, a.z - z, ink, opacity)
     vertex(a.x + x, y, a.z + z, ink, opacity)
-    vertex(b.x + x, y, b.z + z, ink, endAlpha)
-    vertex(b.x - x, y, b.z - z, ink, endAlpha)
+    vertex(b.x + x, y, b.z + z, ink, opacity, 1)
+    vertex(b.x - x, y, b.z - z, ink, opacity, 1)
   }
   const invalid = new THREE.Color(0xff7052)
   function draw({ balls, movingCue, guides, shot, pose, selected, hoverPoint, hoverLegal }: Picture, width: number) {
@@ -118,7 +119,7 @@ function sight() {
       }
     }
     if (shot && guides && balls[0].active) {
-      const { path, end, object, target, opacity: alpha, angle, cut } = sightline(balls, shot)
+      const { path, end, object, target, opacity: alpha, angle, cut } = sightline(balls, shot, camera.position)
       reach.value = path[path.length - 1].at
       kind = 1
       // Joined strip with the same width in world space through swerve.
@@ -143,7 +144,8 @@ function sight() {
         ring(end, R, neutral, thick * .82, .68 * alpha)
         // The outgoing line and the sector share the impact normal. Give
         // the sector a brighter outer edge to survive a low, oblique view.
-        line(object, target, thick * (2.7 + 3.4 * Math.abs(Math.sin(cut))), amber, .98 * alpha, .04 * alpha)
+        kind = 3
+        line(object, target, thick * (2.45 + 3.12 * Math.abs(Math.sin(cut))), amber, .90 * alpha, R)
         const axis = angle + Math.max(cut, 0)
         const steps = Math.ceil(Math.abs(cut) * 10)
         kind = 2
@@ -183,7 +185,7 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   const key = new THREE.SpotLight(0xfff7e9, 43, 0, Math.PI / 3, .28, 2)
   key.position.set(0, keyHeight, 0)
   scene.add(key, key.target)
-  const equipment = createEquipment(!!context.getContextAttributes()?.antialias), guides = sight()
+  const equipment = createEquipment(!!context.getContextAttributes()?.antialias), guides = sight(camera)
   // The opaque bed hides most of the floor. Draw the interior after the
   // equipment and bed so covered fragments fail the depth test early.
   room.renderOrder = 3

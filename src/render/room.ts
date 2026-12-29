@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { interior } from './room/interior.ts'
 import { height, lampY, glassHeight, paintCeiling, paintFloor, type Wall } from './room/paint.ts'
 
@@ -39,31 +41,54 @@ function diffuser() {
   const lamp = new THREE.Group()
   lamp.name = 'Suspended opal table light'
   lamp.position.y = .84 + glassHeight
-  const black = new THREE.MeshStandardMaterial({ color: 0x141315, roughness: .89, metalness: 1, envMapIntensity: .16 })
-  const lip = new THREE.MeshStandardMaterial({ color: 0x906538, metalness: .87, roughness: .36, envMapIntensity: .18 })
+  const casing: THREE.BufferGeometry[] = []
+  const trim: THREE.BufferGeometry[] = []
+  const black = new THREE.MeshStandardMaterial({ color: 0x342d2b, emissive: 0x171312,
+    roughness: .57, metalness: .48, envMapIntensity: .75 })
+  // The light is recessed. Its spill grazes just the inside of each
+  // louvre, leaving a satin edge visible from a player's eye level.
+  black.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec3 lampPoint;\n' + shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nlampPoint = position;')
+    shader.fragmentShader = 'varying vec3 lampPoint;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+      #include <emissivemap_fragment>
+      vec3 face = inverseTransformDirection(normal, viewMatrix);
+      float edge = (1. - smoothstep(.37, .39, abs(lampPoint.z))) *
+                   (1. - smoothstep(1.42, 1.44, abs(lampPoint.x)));
+      float spill = edge * (1. - smoothstep(.0, .066, abs(lampPoint.y + .026)));
+      totalEmissiveRadiance += vec3(.18,.14,.103) * spill *
+          (1. - abs(face.y)) * smoothstep(.022, .032, -lampPoint.y);
+    `)
+  }
+  const lip = new THREE.MeshStandardMaterial({ color: 0x8b6845, emissive: 0x402b17, metalness: .75,
+    roughness: .41, envMapIntensity: .65 })
   const shell = new THREE.BoxGeometry(3.12, .136, .97)
   const p = shell.attributes.position
   for (let i = 0; i < p.count; i++) {
     if (p.getY(i) > 0) p.setXYZ(i, p.getX(i) * .92, p.getY(i), p.getZ(i) * .61)
   }
   shell.computeVertexNormals()
-  lamp.add(new THREE.Mesh(shell.translate(0, .068, 0), black))
-  lamp.add(new THREE.Mesh(new THREE.BoxGeometry(3.126, .008, .976).translate(0, -.002, 0), lip))
-  lamp.add(new THREE.Mesh(new THREE.BoxGeometry(3.12, .020, .97).translate(0, -.016, 0), black))
+  casing.push(shell.translate(0, .068, 0).toNonIndexed())
+  trim.push(new RoundedBoxGeometry(3.126, .008, .976, 1, .002).translate(0, -.002, 0))
+  casing.push(new THREE.BoxGeometry(3.12, .020, .97).translate(0, -.016, 0).toNonIndexed())
   for (const s of [-1, 1]) {
-    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(3.12, .062, .103).translate(0, -.046, s * .433), black))
-    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(.14, .062, .77).translate(s * 1.49, -.046, 0), black))
+    casing.push(new RoundedBoxGeometry(3.12, .062, .103, 2, .007).translate(0, -.046, s * .433))
+    casing.push(new RoundedBoxGeometry(.14, .062, .77, 2, .007).translate(s * 1.49, -.046, 0))
     const reach = height - .84 - glassHeight - .13
     for (const t of [-1, 1]) {
       const cable = new THREE.CylinderGeometry(.007, .007, reach, 8)
-      lamp.add(new THREE.Mesh(cable.translate(s * 1.12, .13 + reach / 2, t * .22), black))
+      casing.push(cable.translate(s * 1.12, .13 + reach / 2, t * .22).toNonIndexed())
+      trim.push(new THREE.CylinderGeometry(.013, .019, .046, 12).translate(s * 1.12, .155, t * .22).toNonIndexed())
     }
   }
   // A recessed, low-glare diffuser. The fins shade the ends at playing
   // height while leaving the full luminous rectangle visible in the balls.
   for (const s of [-1, 1]) for (let i = 0; i < 5; ++i) {
-    lamp.add(new THREE.Mesh(new THREE.BoxGeometry(.014, .063, .77).translate((.79 + .126*i) * s, -.058, 0), black))
+    casing.push(new RoundedBoxGeometry(.012, .052, .764, 1, .002).translate((.80 + .126*i) * s, -.052, 0))
   }
+  // The fixture is rigid. Submit each finish only once as we walk around it.
+  lamp.add(new THREE.Mesh(mergeGeometries(casing), black))
+  lamp.add(new THREE.Mesh(mergeGeometries(trim), lip))
   const glass = new THREE.PlaneGeometry(2.84, .77).rotateX(Math.PI / 2).translate(0, -.027, 0)
   const opal = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.19, 1.09, .93) })
   opal.onBeforeCompile = shader => {
