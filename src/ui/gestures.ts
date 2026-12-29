@@ -2,13 +2,15 @@ import { RADIUS, TIP_OFFSET } from '../game/table.ts'
 import type { Ball, Shot } from '../game/types.ts'
 import type { View } from '../render/view.ts'
 
-export type Gesture = 'place' | 'edit' | 'aim' | 'fine' | 'orbit' | 'look' | 'pull' | 'none'
+export type Gesture = 'place' | 'edit' | 'aim' | 'fine' | 'inspect' | 'orbit' | 'look' | 'pull' | 'none'
 type Screen = { x: number; y: number }
 interface Handlers {
   begin: (x: number, y: number, coarse: boolean) => Gesture
   point: (action: Gesture, x: number, y: number, tap: boolean, coarse: boolean) => void
   turn: (delta: number) => void
   orbit: (dx: number, dy: number) => void
+  canLook: () => boolean
+  look: (dx: number, dy: number) => void
   zoom: (factor: number) => void
   wheel: (e: WheelEvent) => void
   spin: (dx: number, dy: number) => void
@@ -24,6 +26,10 @@ export function wheelPixels(delta: number, mode: number) {
   if (!Number.isFinite(delta)) return 0
   return mode === 1 ? delta * 40 : mode === 2 ? delta * 120 : delta
 }
+
+// 80 µm at the tip per CSS pixel. Device pixel ratio and the current
+// camera magnification must not change how much side a drag applies.
+export const tipTravel = .00008 / (RADIUS * TIP_OFFSET)
 
 export function dragTurn(dx: number, dt: number, fine: boolean, touch: boolean) {
   if (fine) return dx * .0001
@@ -72,7 +78,6 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
   const points = new Map<number, Screen>()
   let active: Gesture = 'none'
   let start: Screen = { x: 0, y: 0 }
-  let mouse: Screen | undefined
   let dragged = false, pinched = false
   let lastMove = 0
   const distance = (a: Screen, b: Screen) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -82,7 +87,6 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     active = 'none'
   }
   canvas.addEventListener('pointerleave', () => {
-    mouse = undefined
     handlers.hover(null)
   })
   canvas.addEventListener('contextmenu', e => e.preventDefault())
@@ -94,7 +98,6 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     if (e.pointerType === 'mouse' && e.buttons > 4) return
     canvas.setPointerCapture(e.pointerId)
     const p = { x: e.clientX, y: e.clientY }
-    if (e.pointerType === 'mouse') mouse = p
     handlers.hover(null)
     points.set(e.pointerId, p)
     if (points.size > 1) {
@@ -106,24 +109,26 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     lastMove = e.timeStamp
     dragged = pinched = false
     if (e.altKey) active = 'none'
+    else if (e.pointerType === 'mouse' && handlers.canLook()) active = 'inspect'
     else if (e.button) active = 'orbit'
     else active = handlers.begin(p.x, p.y, e.pointerType !== 'mouse')
   })
   canvas.addEventListener('pointermove', e => {
     const p = { x: e.clientX, y: e.clientY }
     const prev = points.get(e.pointerId)
-    if (e.pointerType === 'mouse') {
-      const last = mouse
-      mouse = p
-      if (e.altKey) {
-        cancel()
-        if (last) handlers.spin(p.x - last.x, p.y - last.y)
-        return
-      }
-      if (!prev) handlers.hover(p)
+    if (!prev) {
+      if (e.pointerType === 'mouse' && !e.altKey) handlers.hover(p)
+      return
     }
-    if (!prev) return
-    if (!pinched && !dragged && distance(start, p) < (e.pointerType === 'touch' ? 5 : active === 'fine' ? .5 : 2)) return
+    if (!pinched && e.pointerType === 'mouse' && e.altKey) {
+      // Only a captured drag moves the tip. Lifting the mouse to take a
+      // second pass or reaching for the wheel must leave the spin intact.
+      cancel()
+      points.set(e.pointerId, p)
+      if (e.buttons & 3) handlers.spin(p.x - prev.x, p.y - prev.y)
+      return
+    }
+    if (!pinched && !dragged && distance(start, p) < (e.pointerType === 'touch' ? 5 : active === 'fine' || active === 'inspect' ? .5 : 2)) return
     points.set(e.pointerId, p)
     const dx = p.x - prev.x, dy = p.y - prev.y
     const dt = Math.max(1, e.timeStamp - lastMove)
@@ -136,14 +141,15 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
       return
     }
     dragged = true
-    if (active === 'orbit' || active === 'look') handlers.orbit(dx, dy)
+    if (active === 'inspect') handlers.look(dx, dy)
+    else if (active === 'orbit' || active === 'look') handlers.orbit(dx, dy)
     else if (active === 'place') handlers.place(p, false)
     else if (active === 'fine') handlers.turn(dragTurn(dx, dt, e.shiftKey, e.pointerType !== 'mouse'))
     else handlers.point(active, p.x, p.y, false, e.pointerType !== 'mouse')
   })
   canvas.addEventListener('pointerup', e => {
     if (!points.delete(e.pointerId)) return
-    if (pinched || active === 'orbit' || active === 'none' || (active === 'look' && dragged)) return cancel()
+    if (pinched || active === 'inspect' || active === 'orbit' || active === 'none' || (active === 'look' && dragged)) return cancel()
     if (active === 'place') handlers.place({ x: e.clientX, y: e.clientY }, true)
     else if (active !== 'fine' || (!dragged && e.pointerType !== 'mouse')) {
       handlers.point(active, e.clientX, e.clientY, !dragged, e.pointerType !== 'mouse')
@@ -160,7 +166,6 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
   return () => {
     active = 'none'
     pinched = false
-    mouse = undefined
     for (const id of points.keys()) {
       if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id)
     }

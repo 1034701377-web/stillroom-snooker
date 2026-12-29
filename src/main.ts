@@ -13,11 +13,12 @@ import type { Ball, Point, Shot } from './game/types.ts'
 import { AIM_INTERVAL_MS } from './net/protocol.ts'
 import { RoomClient, type RoomEvent } from './net/room.ts'
 import { initialDirection, simulate } from './physics/index.ts'
-import { Director, heldTurn, openTable } from './render/director.ts'
+import { Director, openTable } from './render/director.ts'
 import { drawGap, readyGap } from './render/stroke.ts'
 import { pick, type CameraMode } from './render/view.ts'
 import { canPlaceCue, concede, inspect, newFrame, nominate, placeCue, respond, settle, targets, validateShot } from './rules/index.ts'
-import { gestures, grabCue, spinPad, wheelPixels } from './ui/gestures.ts'
+import { AimKeys, controlKey, turnSide } from './ui/aimKeys.ts'
+import { gestures, grabCue, spinPad, tipTravel, wheelPixels } from './ui/gestures.ts'
 import { decisionCard, failureReason, labels } from './ui/hud.ts'
 import { basicControls, board, breakAward, button, dialog, editor, icon, levels, shortcuts, toggle,
   type Mode, type Driver, type Preferences, type Sheet } from './ui/markup.ts'
@@ -161,8 +162,9 @@ function announce(text: string) {
   banner.hidden = false
   celebrationTimer = window.setTimeout(() => { banner.hidden = true }, 2500)
 }
-function releaseControls() {
-  stopTurning()
+function releaseControls(keepTurn = false) {
+  if (!keepTurn) stopTurning()
+  director.crouch(false)
   releasePointers()
   activeGesture = null
   pulling = null
@@ -744,9 +746,14 @@ function camera(next?: CameraMode) {
   if (placing && next === 'cue') return finishPlacement(true, 'cue')
   if (!director.view.threeD) return
   if (pulling) aim.power = pulling.power
-  releaseControls()
   if (director.mode !== 'top') previousStance = director.mode
   const stance = next ?? (director.mode === 'table' ? (editing || placing ? 'top' : 'cue') : director.mode === 'cue' ? 'top' : 'table')
+  const keepTurn = mayShoot() && !placing && stance !== 'top' && director.mode !== 'top' && stance !== director.mode
+  if (keepTurn) {
+    const delta = aimingKeys.stance(stance === 'cue', performance.now())
+    if (delta) turn(delta)
+  }
+  releaseControls(keepTurn)
   if (director.mode === 'table' && stance === 'cue' && mayShoot()) turn(0)
   director.camera(stance, true)
   icons()
@@ -948,58 +955,33 @@ function action(id: string) {
   }
 }
 
-const aimingKeys = new Set<string>()
-let turnFrame = 0, turnStart = 0, turnElapsed = 0, turnSign = 0, fineAim = false
+const aimingKeys = new AimKeys()
 
 function stopTurning() {
-  if (turnFrame) cancelAnimationFrame(turnFrame)
-  turnFrame = turnSign = 0
-  aimingKeys.clear()
-}
-
-function advanceTurning(now: number) {
-  const seconds = Math.max(turnElapsed, (now - turnStart) / 1000)
-  const angle = heldTurn(seconds, director.cueView, fineAim) - heldTurn(turnElapsed, director.cueView, fineAim)
-  if (angle) turn(turnSign * angle)
-  turnElapsed = seconds
+  aimingKeys.cancel()
 }
 
 function animateTurning(now: number) {
-  if (!mayShoot() && !editing) return stopTurning()
-  advanceTurning(now)
-  turnFrame = requestAnimationFrame(animateTurning)
+  if (!aimingKeys.active) return false
+  if (!mayShoot() && !editing) stopTurning()
+  const delta = aimingKeys.advance(now)
+  if (delta) turn(delta)
+  return aimingKeys.active
 }
 
 function changeTurning(e: KeyboardEvent) {
-  const key = e.key.toLowerCase(), down = e.type === 'keydown'
-  if (e.repeat || (!down && !aimingKeys.has(key) && key !== 'shift')) return
+  const key = controlKey(e)
+  if (e.repeat || (!turnSide(key) && key !== 'shift')) return
   const now = performance.now()
-  if (turnSign) advanceTurning(now)
-  if (turnSign && fineAim !== e.shiftKey) {
-    turnStart = now
-    turnElapsed = 0
-  }
-  fineAim = e.shiftKey
-  if (key === 'shift') return
-  if (down) aimingKeys.add(key)
-  else aimingKeys.delete(key)
-  const right = aimingKeys.has('d') || aimingKeys.has('arrowright')
-  const left = aimingKeys.has('a') || aimingKeys.has('arrowleft')
-  const sign = Number(right) - Number(left)
-  if (turnSign === sign) return
-  if (turnFrame) cancelAnimationFrame(turnFrame)
-  turnFrame = 0
-  turnSign = sign
-  if (!sign) return
-  turnStart = now
-  turnElapsed = 0
-  if (down) turn(sign * (fineAim ? .0001 : director.cueView ? .00035 : .005))
-  turnFrame = requestAnimationFrame(animateTurning)
+  const at = e.timeStamp > 0 && e.timeStamp <= now ? e.timeStamp : now
+  const delta = aimingKeys.change(key, e.type === 'keydown', e.shiftKey, director.cueView, at)
+  if (delta) turn(delta)
+  if (aimingKeys.active) director.invalidate()
 }
 
 function keyboard(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey || modal) return
-  const key = e.key.toLowerCase()
+  const key = controlKey(e)
   if (!mode) {
     if (!el('home').hidden && (key === 'arrowdown' || key === 'arrowup')) {
       e.preventDefault()
@@ -1017,7 +999,7 @@ function keyboard(e: KeyboardEvent) {
   if (e.target instanceof HTMLButtonElement && (e.key === 'Enter' || e.key === ' ')) return
   if (e.target instanceof HTMLInputElement && key.startsWith('arrow')) return
   if (key === 'shift') return changeTurning(e)
-  if (e.repeat && !key.startsWith('arrow')) return
+  if (e.repeat && !(key.startsWith('arrow') && document.activeElement === el('tip'))) return
   switch (key) {
     case 'escape':
       if (!el('more').hidden) action('more')
@@ -1031,7 +1013,7 @@ function keyboard(e: KeyboardEvent) {
     case 'c': if (mayShoot()) setSpin(0, 0); break
     case 'w': camera('cue'); break
     case 'x':
-      if (!placing && !editing) director.crouch()
+      if (!placing && !editing) director.crouch(true)
       break
     case 's': camera('table'); break
     case 'a': case 'd':
@@ -1056,12 +1038,13 @@ function keyboard(e: KeyboardEvent) {
       break
     case ' ':
       if (director.canSkip) director.skip()
-      else strike()
+      else if (director.mode !== 'table' || placing) strike()
+      else if (mayShoot()) notify('Press W to aim', 900)
       break
     case 'enter':
       if (editing) finishEditing(true)
       else if (placing) finishPlacement(true)
-      else strike()
+      else if (director.mode !== 'table') strike()
       break
     case 'arrowup': case 'arrowdown': case 'arrowleft': case 'arrowright': {
       if (!mayShoot()) return
@@ -1070,6 +1053,7 @@ function keyboard(e: KeyboardEvent) {
       if (document.activeElement === el('tip')) {
         setSpin(aim.side + (horizontal ? sign * .04 : 0), aim.vertical + (horizontal ? 0 : sign * .04))
       } else if (horizontal) changeTurning(e)
+      else if (director.view.threeD) camera(sign > 0 ? 'cue' : 'table')
       else updatePower(aim.power * 100 + sign * (e.shiftKey ? .1 : .5))
       break
     }
@@ -1146,7 +1130,10 @@ function bind(canvas: HTMLCanvasElement) {
   document.addEventListener('pointerdown', unlock, true)
   document.addEventListener('keydown', unlock, true)
   document.addEventListener('keydown', keyboard)
-  document.addEventListener('keyup', changeTurning)
+  document.addEventListener('keyup', e => {
+    if (controlKey(e) === 'x') director.crouch(false)
+    else changeTurning(e)
+  })
   window.addEventListener('blur', () => {
     const original = pulling?.power
     releaseControls()
@@ -1202,10 +1189,11 @@ function bind(canvas: HTMLCanvasElement) {
       }
       if (!cursor || !mayShoot()) return director.hover(null)
       if (placing) return placeAt(cursor, false)
-      if (director.mode !== 'table') return
-      const p = view.point(cursor.x, cursor.y, 0)
-      director.hover(p && Math.abs(p.x) <= HALF_LENGTH && Math.abs(p.z) <= HALF_WIDTH ? p : null)
+      director.hover(null)
     },
+    canLook: () => !!mode && !modal && !editing && !placing && !jump && !director.moving &&
+      view.threeD && (director.mode === 'table' || director.cueView),
+    look(dx, dy) { director.look(dx, dy) },
     releasePeek: () => director.releasePeek(),
     begin(x, y, coarse) {
       activeGesture = null
@@ -1264,7 +1252,7 @@ function bind(canvas: HTMLCanvasElement) {
       if (!mode || modal || !delta) return
       el('turn').hidden = true
       const pixels = wheelPixels(delta, e.deltaMode) * (e.shiftKey ? .1 : 1)
-      if (mayShoot() && e.altKey) {
+      if (mayShoot() && e.altKey && (director.cueView || !view.threeD)) {
         // The requested angle can reach zero. The shaft still clears the rail
         // and any intervening balls, as on the touch elevation slider.
         manualLift = clamp((pixels < 0 ? aim.elevation : manualLift) - pixels * .0002, 0, Math.PI / 4)
@@ -1272,10 +1260,12 @@ function bind(canvas: HTMLCanvasElement) {
         flash('readout', el('lift-value').textContent!, 850)
       } else if (mayShoot() && (director.cueView || !view.threeD)) {
         updatePower(aim.power * 100 + pixels * .05)
-      } else director.magnify(Math.exp(-pixels * .001))
+      } else if (editing || director.mode === 'top' || director.moving) {
+        director.magnify(Math.exp(-pixels * .001))
+      }
     },
     spin(dx, dy) {
-      if (mayShoot() && !placing && (director.cueView || !view.threeD) && (dx || dy)) setSpin(aim.side + dx / 120, aim.vertical - dy / 120)
+      if (mayShoot() && !placing && (director.cueView || !view.threeD) && (dx || dy)) setSpin(aim.side + dx * tipTravel, aim.vertical - dy * tipTravel)
     },
     releaseCue(cancel) {
       if (!pulling) return
@@ -1302,7 +1292,7 @@ function bind(canvas: HTMLCanvasElement) {
 async function boot() {
   const canvas = el<HTMLCanvasElement>('table')
   const view = await openTable(canvas)
-  director = new Director(view, foley, icons)
+  director = new Director(view, foley, icons, animateTurning)
   foley.setEnabled(prefs.audio)
   bind(canvas)
   home()

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { Foley } from '../src/audio/foley.ts'
 import { firstAim } from '../src/game/aim.ts'
 import { simulate } from '../src/physics/index.ts'
-import { Director, heldTurn } from '../src/render/director.ts'
+import { Director } from '../src/render/director.ts'
 import { contactMs, cueMotion, deliveryMs, drawGap, drawMs, holdMs, riseMs, standMs } from '../src/render/stroke.ts'
 import type { Picture, View } from '../src/render/view.ts'
 import { newFrame, settle, targets } from '../src/rules/index.ts'
@@ -100,22 +100,4 @@ test('backswing, follow-through and recovery respect real cue speed and clearanc
   Object.assign(f.balls[1], { x: white.x + 2 * white.r + .003, z: white.z })
   const constrained = cueMotion(f.balls, shot)
   assert.ok(Math.abs(constrained(.07)) < .003)
-})
-
-test('held aim leaves taps alone, accelerates smoothly and clamps to precision speed', () => {
-  for (const cue of [false, true]) {
-    const turn = (time: number) => heldTurn(time, cue, false)
-    const speed = (time: number) => (turn(time + .00001) - turn(time)) / .00001
-    assert.equal(turn(.08), 0)
-    assert.ok(Math.abs(speed(.08) - (cue ? .005 : .096)) < .00001)
-    assert.ok(speed(.15) < speed(.35) && speed(.35) < speed(.60))
-    assert.ok(Math.abs(speed(1.12) - (cue ? .557 : 1.616)) < .00001)
-    assert.ok(heldTurn(1.08, cue, true) < .007)
-    if (cue) assert.ok(turn(.2) < .0011, 'short adjustments stay within the potting margin')
-    for (const hz of [24, 60, 90, 144]) {
-      let delta = 0
-      for (let i = 1; i <= hz; ++i) delta += turn(i / hz) - turn((i - 1) / hz)
-      assert.ok(Math.abs(delta - turn(1)) < 1e-10)
-    }
-  }
 })

@@ -220,7 +220,7 @@ th { width: 44%; font-weight: 500; text-transform: uppercase; font-size: 15px; c
 .points td { font-size: 30px; font-weight: 700 }
 .winner-0 tr:nth-child(-n+2) td:first-child, .winner-1 tr:nth-child(-n+2) td:last-child { color: var(--pc-amber) }
 @keyframes appear { from { opacity: 0; transform: translateY(5px) } }
-@media (pointer: coarse), (any-pointer: coarse) and (max-width: 900px) {
+@media (pointer: coarse) {
   :root { --target: 44px }
 }
 @media (max-width: 580px) {

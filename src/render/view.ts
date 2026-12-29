@@ -12,6 +12,9 @@ export interface Pose {
   zoom: number
   follow?: Point
   peek?: number
+  /** Desktop head rotation. Independent of the stance and actual shot. */
+  lookYaw?: number
+  lookPitch?: number
   anchor?: Point
   editing?: boolean
   /** Low standing inspection crouch without showing the cue stick. */

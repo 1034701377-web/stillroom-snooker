@@ -52,6 +52,50 @@ test('a change of stance can reverse from the current eye and then settle with z
   }
 })
 
+test('mouse inspection changes the view without moving the eye or steering the cue', () => {
+  for (const mode of ['table', 'cue'] as const) for (const [w, h] of sizes.slice(0, 4)) {
+    const eye = new PerspectiveCamera(42, 1, .012, 52)
+    const rig = cameraRig(eye)
+    const initial = { ...pose(), mode, tilt: mode === 'cue' ? .188 : .47 }
+    const target = () => new Vector3(0, initial.cue.r, 0).project(eye)
+    rig(initial, w, h, 1)
+    const before = target(), position = eye.position.clone()
+    const looking = { ...initial, lookYaw: .12, lookPitch: .034 }
+    assert.ok(rig(looking, w, h, 10))
+    for (let t = 26; t < 610; t += 16) rig(looking, w, h, t)
+    assert.equal(rig(looking, w, h, 620), false)
+    assert.ok(position.distanceTo(eye.position) < 1e-8)
+    assert.ok(target().x > before.x + .06)
+    assert.ok(target().y < before.y)
+    assert.deepEqual(looking.direction, heading(0))
+    for (let t = 636; t < 1220; t += 16) rig(initial, w, h, t)
+    assert.equal(rig(initial, w, h, 1230), false)
+    assert.ok(before.distanceTo(target()) < 1e-8)
+  }
+})
+
+test('X centres the line from the white, including from a cushion or a corner', () => {
+  const camera = new PerspectiveCamera(42, 1, .012, 52)
+  for (const [w, h] of sizes) for (let deg = 0; deg < 360; deg += 10) {
+    const standing = pose(deg * Math.PI / 180)
+    for (const [x, z] of [[-A + .065, B - .042], [A - .05, -.26], [-.308, -B + .05], [-1.03, .146]]) {
+      const cue = { ...standing.cue, x, z }
+      cameraRig(camera)({ ...standing, cue, crouchInspect: true }, w, h, 0)
+      const d = standing.direction
+      for (const step of [0, .18]) {
+        const centre = new Vector3(x + step * d.x, cue.r, z + step * d.z).project(camera)
+        assert.ok(Math.abs(centre.x) < 1e-6 && Math.abs(centre.y) < .04)
+      }
+      assert.ok(camera.position.y < .125)
+      assert.ok(Math.abs(camera.position.x) < 4.7 && Math.abs(camera.position.z) < 3.75)
+      for (const cx of [-A - .05, A + .05]) for (const cz of [-B - .05, B + .05]) {
+        const corner = new Vector3(cx, .041, cz).project(camera)
+        assert.ok(Math.abs(corner.x) < 1 && Math.abs(corner.y) < 1)
+      }
+    }
+  }
+})
+
 test('all six pockets fit at normal zoom through a full revolution on wide, square and portrait displays', () => {
   const camera = new PerspectiveCamera(42, 1, .012, 52)
   const point = new Vector3()

@@ -25,26 +25,29 @@ const paths: Record<string, string> = {
 export const icon = (key: string) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}" ${key === 'pause' || key === 'replay' ? 'fill="currentColor" fill-rule="evenodd" stroke="none"' : ''}/></svg>`
 function mouse(kind: 'spin' | 'wheel' | 'drag' | 'click') {
   const spin = kind === 'spin', wheel = kind === 'wheel'
-  return `<svg class="mouse" role="img" aria-label="${spin ? 'Move mouse' : wheel ? 'Mouse wheel' : kind === 'drag' ? 'Left drag' : 'Left click'}"
+  return `<svg class="mouse" role="img" aria-label="${spin ? 'Drag for spin' : wheel ? 'Mouse wheel' : kind === 'drag' ? 'Left drag' : 'Left click'}"
       viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8">
     <rect x="9" y="6" width="14" height="20" rx="7"/>
     ${wheel ? '<rect x="14.5" y="9" width="3" height="7" rx="1.5" fill="currentColor" stroke="none"/><path d="M27 9v13m-3-10 3-3 3 3m-6 7 3 3 3-3"/>'
       : '<path d="M9 15h14M16 6v9"/>'}
     ${spin || kind === 'drag' ? '<path d="M6 13l-3 3 3 3m20-6 3 3-3 3"/>' : ''}
     ${spin ? '<path d="M13 4l3-3 3 3m-6 24 3 3 3-3"/>' : ''}
-    ${!spin && !wheel ? '<path d="M10 14v-1a6 6 0 0 1 5-6v7z" stroke="none" fill="currentColor"/>' : ''}
+    ${!wheel ? '<path d="M10 14v-1a6 6 0 0 1 5-6v7z" stroke="none" fill="currentColor"/>' : ''}
   </svg>`
 }
 
 export function shortcuts(stance: string, placing: boolean) {
   const key = (text: string) => `<kbd>${text}</kbd>`
   const hints = stance === 'cue'
-    ? [[key('S'), 'Stand'], [key('Space'), 'Strike'], [mouse('wheel'), 'Power'],
+    ? [[key('A') + key('D'), 'Aim'], [key('S'), 'Stand'], [key('Space'), 'Strike'], [mouse('wheel'), 'Power'],
       [key('Alt') + mouse('spin'), 'Spin'], [key('C'), 'Centre'], [key('Alt') + mouse('wheel'), 'Lift']]
     : placing ? [[key('W'), 'Aim'], [key('Esc'), 'Cancel']]
     : stance === 'top' ? [[key('W'), 'Aim'], [key('S'), 'Stand'], [key('T'), 'Return'], [mouse('click'), 'Target']]
-    : [[key('W'), 'Aim'], [key('X'), 'Crouch'], [key('T'), 'Top'], [mouse('drag'), 'Look'], [key('R'), 'Reset']]
-  return hints.map(([input, label]) => `<span>${input} ${label}</span>`).join('')
+    : [[key('A') + key('D'), 'Move'], [key('W'), 'Aim'], [key('X'), 'Hold low'],
+      [mouse('drag'), 'Look'], [key('R'), 'Reset'], [key('T'), 'Top']]
+  const keys = hints.map(([input, label]) => `<span>${input} ${label}</span>`)
+  if (stance === 'cue') return `<div>${keys.slice(0, 3).join('')}</div><div>${keys.slice(3).join('')}</div>`
+  return keys.join('')
 }
 
 export const button = (act: string, text: string, cls = '') => `<button data-do="${act}" class="${cls}">${text}</button>`
@@ -125,7 +128,7 @@ export function basicControls() {
   return `<div class="basic">
     <div class="cap">Your first shot</div>
     <div class="hint"><kbd>W</kbd><span>Aim</span></div>
-    <div class="hint"><kbd>A</kbd><kbd>D</kbd><span>Turn</span></div>
+    <div class="hint"><kbd>A</kbd><kbd>D</kbd><span>Turn left or right</span></div>
     <div class="hint">${mouse('wheel')}<span>Scroll for power</span></div>
     <div class="hint"><kbd>Space</kbd><span>Strike</span></div>
     <button data-do="dismiss-help" class="icon" aria-label="Dismiss tips">${icon('close')}</button>
@@ -135,26 +138,25 @@ export function basicControls() {
 export function controls(threeD: boolean) {
   const row = (label: string, action: string) => `<div><dt>${label}</dt><dd>${action}</dd></div>`
   const desk = `<section><h3>At the table</h3><dl>
-    ${threeD ? row('<kbd>W</kbd> / <kbd>S</kbd>', 'Aim / stand') +
-      row(mouse('drag'), 'Drag to look. Click a ball to line up.') +
-      row('<kbd>X</kbd> / <kbd>R</kbd>', 'Crouch / reset view') +
-      row('<kbd>T</kbd> / <kbd>V</kbd>', 'Overhead / cycle views') +
-      row(mouse('wheel'), 'Zoom while standing') :
+    ${threeD ? row('<kbd>W</kbd> / <kbd>S</kbd>', 'Aim or stand. ↑ and ↓ work too.') +
+      row(mouse('drag'), 'Look around without turning the cue.') +
+      row('<kbd>X</kbd> / <kbd>R</kbd>', 'Hold X to crouch. R resets your view.') +
+      row('<kbd>T</kbd> / <kbd>V</kbd>', 'Overhead or cycle views') +
+      row(mouse('click'), 'Click a target in overhead view to line up.') :
       row(mouse('click'), 'Click or drag on the cloth to line up.')}
     ${row('<kbd>P</kbd>', 'Move the white in the D. Click to place, Esc to cancel.')}
     ${row('<kbd>G</kbd> / <kbd>M</kbd>', 'Guide / sound')}
     ${row('<kbd>Backspace</kbd>', 'Retry a shot where allowed. Shift + R also works.')}
   </dl></section>
   <section><h3>While aiming</h3><dl>
-    ${row('<kbd>A</kbd> / <kbd>D</kbd>', 'Turn left or right. Tap to nudge, hold to accelerate.')}
+    ${row('<kbd>A</kbd> / <kbd>D</kbd>', 'Move left or right around the white. Tap for a nudge, hold to turn.')}
     ${row(mouse('wheel'), 'Scroll up for less power, down for more.')}
-    ${row('Arrow keys', 'Left and right to aim. Up adds power, down reduces it.')}
+    ${row('Arrow keys', threeD ? '← and → work like A and D.' : '← and → aim. ↑ and ↓ adjust power.')}
     ${row('<kbd>Shift</kbd>', 'Fine aim or power adjustment')}
-    ${row('<kbd>Alt</kbd> + ' + mouse('spin'), 'Move the tip for spin')}
+    ${row('<kbd>Alt</kbd> + ' + mouse('spin'), 'Drag to move the tip for spin.')}
     ${row('<kbd>C</kbd>', 'Centre the tip')}
     ${row('<kbd>Alt</kbd> + ' + mouse('wheel'), 'Raise or lower the cue')}
-    ${threeD ? row('Right drag', 'Lean to inspect the angle') : ''}
-    ${row('<kbd>Space</kbd>', threeD ? 'Strike, or pull and release the cue. Press again to skip play.' : 'Strike or skip play')}
+    ${row('<kbd>Space</kbd>', threeD ? 'Strike from the aiming stance. Press again to skip play.' : 'Strike or skip play')}
   </dl></section>`
   const touch = `<section><h3>Touch controls</h3><dl>
     ${row('Target', 'Tap a ball to line up. Tap inside the D to place the white.')}
@@ -163,7 +165,7 @@ export function controls(threeD: boolean) {
     ${row('Spin', 'Tap the white ball by the power bar. Drag the dot and set elevation.')}
     ${row('Strike', 'Adjust the power slider, then tap Strike.')}
   </dl></section>`
-  const coarse = matchMedia('(pointer: coarse), (any-pointer: coarse) and (max-width: 900px)').matches
+  const coarse = matchMedia('(pointer: coarse)').matches
   return sheet('Basic Controls', `<div class="manual">${coarse ? touch : desk}</div>`)
 }
 

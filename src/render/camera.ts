@@ -64,6 +64,8 @@ function openingFrame(w: number, h: number, tall: boolean) {
 export function cameraRig(camera: THREE.PerspectiveCamera) {
   const focus = new THREE.Vector3(), goal = new THREE.Vector3()
   let yaw = 0, pitch = 0, distance = 0, ox = 0, oy = 0, previous = 0
+  const up = new THREE.Vector3(0, 1, 0)
+  let lookYaw = 0, lookPitch = 0
   let last = '', width = 0, height = 0
   let transition: {
     start: number, duration: number, yaw: number, pitch: number, span: number,
@@ -142,11 +144,14 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       az += pose.azimuth
       const anchor = pose.anchor ?? cue
       const orbit = clamp(Math.abs(pose.azimuth) / 1.45, 0, 1)
-      const bias = (1 - orbit) * ((pose.anchor ? 0 : .55) + .35 * clamp(zoom - 1, 0, 1))
+      const bias = pose.crouchInspect ? 1 :
+        (1 - orbit) * ((pose.anchor ? 0 : .55) + .35 * clamp(zoom - 1, 0, 1))
       goal.set(anchor.x * bias, R, anchor.z * bias)
       // At normal magnification the player stands on the centre line of
       // the table. A white near either long cushion must not crop a pocket.
-      const lateral = (goal.z * d.x - goal.x * d.z) * clamp(2 - zoom, 0, 1)
+      // At cloth level sight directly along the proposed shot. A player
+      // looking across the spots should see whether the white clears a ball.
+      const lateral = pose.crouchInspect ? 0 : (goal.z * d.x - goal.x * d.z) * clamp(2 - zoom, 0, 1)
       goal.x += lateral * d.z
       goal.z -= lateral * d.x
       fov = tall ? 68 : 44
@@ -155,22 +160,27 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       const cos = Math.cos(az), sin = Math.sin(az)
       // A portrait screen can run out of room behind the player. Widen
       // the lens only as much as needed to stay inside the near wall.
-      const limit = Math.min((5.04 - Math.sign(cos) * goal.x) / Math.abs(cos),
-        (4.08 - Math.sign(sin) * goal.z) / Math.abs(sin))
+      const end = pose.crouchInspect ? 4.61 : 5.04
+      const side = pose.crouchInspect ? 3.66 : 4.08
+      const limit = Math.min((end - Math.sign(cos) * goal.x) / Math.abs(cos),
+        (side - Math.sign(sin) * goal.z) / Math.abs(sin))
       const halfWidth = Math.tan(fov * radians / 2) * aspect * .96
+      // At eye level the full horizontal span is projected. From a
+      // standing position the downward tilt shortens the near edge.
+      const shortening = pose.crouchInspect ? 0 : tall ? .16 : .246
       let depth = 0, required = 0
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
         const dx = sx * (HALF_LENGTH + .134) - goal.x, dz = sz * (HALF_WIDTH + .134) - goal.z
         const across = Math.abs(dz * cos - dx * sin)
         const near = dx * cos + dz * sin
-        depth = Math.max(depth, near + Math.max(tall ? .94 : 1.08, across / halfWidth - (tall ? .16 : .246)))
+        depth = Math.max(depth, near + Math.max(tall ? .94 : 1.08, across / halfWidth - shortening))
         required = Math.max(required, across / (limit - near))
       }
       if (depth > limit) {
         depth = limit
         fov = Math.max(fov, 2 * Math.atan(required / (.96 * aspect)) / radians)
       }
-      const base = Math.atan2((pose.crouchInspect ? .25 : .778 + .185 * sin * sin) - R, depth)
+      const base = Math.atan2((pose.crouchInspect ? .105 : .778 + .185 * sin * sin) - R, depth)
       tilt = pose.crouchInspect ? base : clamp(base + (tilt - .47) * 1.19, .061, 1.43)
       const high = clamp((tilt - base) / .44, 0, 1)
       const compact = clamp((660 - h) / 220, 0, 1)
@@ -226,11 +236,22 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       oy += (y - oy) * k
       camera.fov += (fov - camera.fov) * k
     }
+    // Turn the head at a fixed eye position. Looking around must not
+    // orbit the white, change the line of the shaft or alter a replay.
+    const dy = (pose.lookYaw ?? 0) - lookYaw, dp = (pose.lookPitch ?? 0) - lookPitch
+    const tracking = !resized && Math.abs(dy) + Math.abs(dp) > .00004
+    const dt = previous ? clamp(now - previous, 0, 100) : 16
+    const response = tracking ? 1 - Math.exp(-dt / 46) : 1
+    lookYaw += dy * response
+    lookPitch += dp * response
+    moving ||= tracking
     previous = moving ? now : 0
     const depth = Math.cos(pitch) * distance
     camera.position.set(focus.x + Math.cos(yaw) * depth, focus.y + distance * Math.sin(pitch),
       focus.z + Math.sin(yaw) * depth)
     camera.lookAt(focus)
+    if (lookYaw) camera.rotateOnWorldAxis(up, lookYaw)
+    if (lookPitch) camera.rotateX(lookPitch)
     camera.near = clamp(camera.position.y * .075, .012, .8)
     camera.setViewOffset(w, h, ox * w, oy * h, w, h)
     if (camera.position.y < glassHeight - .03) camera.layers.enable(1)

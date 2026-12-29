@@ -14,19 +14,6 @@ export async function openTable(canvas: HTMLCanvasElement): Promise<View> {
   return createScene(canvas, context)
 }
 
-// Integrate two continuous velocity ramps. A nudge must stay smaller than
-// a pot's margin at distance. A sustained hold must still cross the table.
-export function heldTurn(seconds: number, crouched: boolean, fine: boolean) {
-  const t = Math.max(0, seconds - .08)
-  function ramp(start: number, duration: number) {
-    const local = Math.max(0, t - start), u = Math.min(1, local / duration)
-    return duration * u ** 3 * (1 - u / 2) + Math.max(0, local - duration)
-  }
-  if (fine) return .0025 * t + .0045 * ramp(.12, .55)
-  if (crouched) return .005 * t + .042 * ramp(.035, .32) + .51 * ramp(.26, .66)
-  return .096 * t + .4 * ramp(.03, .3) + 1.12 * ramp(.19, .49)
-}
-
 /** One draw per visible change. The idle table and menus never poll the renderer. */
 export class Director {
   mode: CameraMode = 'home'
@@ -43,6 +30,8 @@ export class Director {
   private fromCue = false
   private pausedMs = 0
   private centering?: { start: number, side: number, vertical: number }
+  private lookYaw = 0
+  private lookPitch = 0
   private aimOffsetYaw = 0
   private aimOffsetPitch = 0
   private frameId = 0
@@ -55,7 +44,8 @@ export class Director {
   private angleShot?: Shot
   private picture!: Picture
 
-  constructor(readonly view: View, private readonly sound: Foley, private readonly changed: () => void) {
+  constructor(readonly view: View, private readonly sound: Foley, private readonly changed: () => void,
+    private readonly beforeDraw?: (now: number) => boolean) {
     view.resize()
     window.addEventListener('resize', () => {
       view.resize()
@@ -76,6 +66,7 @@ export class Director {
     this.zoom = 1
     this.returning = 0
     this.crouchInspect = false
+    this.lookYaw = this.lookPitch = 0
     this.aimOffsetYaw = this.aimOffsetPitch = 0
     if (reset) {
       this.azimuth = 0
@@ -84,10 +75,17 @@ export class Director {
     this.invalidate()
   }
 
-  crouch() {
-    if (this.mode !== 'table' || this.moving) return
-    this.crouchInspect = !this.crouchInspect
+  crouch(down: boolean) {
+    if (this.mode !== 'table' || this.moving || down === this.crouchInspect) return
+    this.crouchInspect = down
     this.stanceAt = performance.now()
+    this.invalidate()
+  }
+
+  look(dx: number, dy: number) {
+    if (!this.view.threeD || this.moving || this.mode === 'top') return
+    this.lookYaw = clamp(this.lookYaw + dx * .001225, -1.35, 1.35)
+    this.lookPitch = clamp(this.lookPitch + dy * .00072, -.68, .47)
     this.invalidate()
   }
 
@@ -209,7 +207,11 @@ export class Director {
   }
 
   private draw = (now: number) => {
+    // Sample live input before consuming the picture. Any invalidate()
+    // during that update is already covered by this frame.
+    const keepTurning = this.beforeDraw?.(now)
     this.frameId = 0
+    if (keepTurning) this.invalidate()
     if (!this.picture) return
     if (this.pausedAt) now = this.pausedAt
     const scene = this.picture
@@ -265,6 +267,8 @@ export class Director {
     pose.zoom = this.zoom
     pose.azimuth = this.azimuth
     pose.peek = this.aimOffsetYaw
+    pose.lookYaw = this.lookYaw
+    pose.lookPitch = this.lookPitch
     pose.crouchInspect = this.crouchInspect
     const lift = this.angleShot?.elevation ?? 0
     pose.tilt = this.cueView ? Math.max(.188 + this.aimOffsetPitch, lift + .085)
