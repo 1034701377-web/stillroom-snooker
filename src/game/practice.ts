@@ -30,7 +30,7 @@ export function layout(kind: Layout): Ball[] {
     if (kind === 'half-ball') pair(.32, -.37 + RADIUS, .84, -.37)
     if (kind === 'weight') pair(.049, .67 + 2 * RADIUS - HALF_WIDTH, .049, .43 - HALF_WIDTH)
     if (kind === 'double') pair(-1.07, -.4, -.95, 0)
-    if (kind === 'pace') Object.assign(balls[0], { x: -1.04, z: -.145 })
+    if (kind === 'pace') Object.assign(balls[0], { x: -1.04, z: .145 })
   }
   return balls
 }
@@ -66,9 +66,9 @@ export class LayoutEditor {
       editor.opening = { direction, power: kind === 'weight' ? .32 : .5, vertical: 0, side: 0, elevation: normalLift }
     }
     if (kind === 'pace') {
-      // Slightly off square so the returning cue ball misses its own
-      // line. A single detent either side of 50% changes the return.
-      const angle = -.067732486
+      // Stand on the yellow side of baulk. In this right-handed scene
+      // positive Z is the player's right when facing down the table.
+      const angle = .067732486
       editor.opening = { direction: { x: Math.cos(angle), z: Math.sin(angle) },
         power: .5, vertical: 0, side: 0, elevation: normalLift }
     }

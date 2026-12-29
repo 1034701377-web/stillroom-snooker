@@ -601,8 +601,8 @@ async function checkPaceLink() {
       await settleView(p)
       const initial = await picture(p)
       near(initial.balls[0].x, -1.04)
-      near(initial.balls[0].z, -.145)
-      near(angle(initial), -.067732486)
+      near(initial.balls[0].z, .145)
+      near(angle(initial), .067732486)
       near(initial.shot.elevation, .03502355, 1e-7)
       // Input is a lift above the bridge. The natural angle survives a
       // detent in either direction, even when the player also holds Shift.
@@ -625,7 +625,7 @@ async function checkPaceLink() {
       const white = (await picture(p)).balls[0]
       // Measured stop after the second rail, including the return leg.
       near(white.x, -1.416, .015)
-      near(white.z, -.71494, .015)
+      near(white.z, .71494, .015)
     }
     await p.keyboard.press('Backspace')
     await p.keyboard.press('w')
@@ -634,7 +634,7 @@ async function checkPaceLink() {
     await p.waitForFunction(() => document.querySelector('#power').value === '50')
     if (!offline) {
       await settleView(p)
-      near(angle(await picture(p)), -.067732486)
+      near(angle(await picture(p)), .067732486)
     }
   } finally {
     await p.close()

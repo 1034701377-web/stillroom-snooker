@@ -27,11 +27,13 @@ test('the pace drill brackets one and two cushions with a single wheel step', ()
   assert.ok(opening)
   assert.equal(opening.power, .5)
   assert.equal(balls.filter(b => b.active).length, 1)
+  assert.ok(balls[0].z > 0 && opening.direction.z > 0)
   assert.ok(opening.elevation >= cueLift(balls, opening))
   for (const power of [.44, .45, .5, .55, .56]) {
     const sim = simulate(balls, { ...opening, power }, { record: false })
     assert.equal(sim.events.filter(e => e.kind === 'cushion').length, power > .5 ? 2 : 1)
     assert.ok(sim.balls[0].active)
+    assert.ok(sim.balls[0].z > balls[0].z)
   }
   assert.ok(setup.position(0, { x: 0, z: 0 }))
   assert.equal(setup.opening, undefined)
