@@ -2,113 +2,161 @@ import * as THREE from 'three'
 import { HALF_LENGTH, HALF_WIDTH } from '../../game/table.ts'
 import { glassHeight, height } from '../room/paint.ts'
 
-// The PMREM is captured at the bed origin. Sample the point where the
-// reflected world ray leaves the room box, with the lamp and cloth inside.
+// Keep the glass and the bottom of the louvres aligned with room.ts.
+const diffuserY = glassHeight - .027
+
+// The PMREM is captured at the bed origin. Project walls back to that
+// probe and resolve the nearer lamp, cloth and balls in world space.
 const room = /* glsl */ `
+  // Integral of a compact, smooth filter over a strip. The two edges
+  // overlap continuously when its entire image fits in one pixel.
   float strip(float x, float radius, float blur) {
-    return clamp((radius + blur - abs(x)) / (2.0 * blur), 0.0, min(radius / blur, 1.0));
+    vec2 t = clamp(.5 + .5 * (vec2(radius, -radius) - abs(x)) / blur, 0., 1.);
+    t = t * t * (3. - 2. * t);
+    return t.x - t.y;
   }
 
-  // Project the real diffuser onto a convex mirror. Keep the projection
-  // homogeneous across the horizon so the filter never divides by a grazing ray.
   struct Footprint {
     float pixel;
-    float spread;
+    vec2 cone;
     float railBlur;
-    vec2 panel;
-    vec2 blur;
   };
 
-  // Derivatives must be evaluated across a complete 2x2 pixel quad,
-  // including the helper fragments just outside the ball's silhouette.
-  Footprint footprint(vec3 p, vec3 ray, vec3 closest) {
-    float h = ${glassHeight - .027} - p.y;
-    vec2 q = p.xz * ray.y + ray.xz * h;
-    vec2 halfPixel = .49 * fwidth(q);
-    return Footprint(
-      max(length(dFdx(closest)), length(dFdy(closest))),
-      .008 + .46 * max(length(dFdx(ray)), length(dFdy(ray))),
-      clamp(.54 * fwidth(ray.y), .011, .36), q,
-      sqrt(halfPixel * halfPixel + vec2(.00032, .00025)));
+  Footprint footprint(vec3 closest, vec3 n, vec3 ray, float mu) {
+    vec3 dx = dFdx(closest), dy = dFdy(closest);
+    float pixel = sqrt(max(dot(dx, dx), dot(dy, dy)));
+    // Radial and tangential half widths of the reflected pixel, with
+    // a small floor for the polish. Cap the slope at the last pixel.
+    float mu2 = max(mu * mu, .52 * pixel);
+    vec2 cone = sqrt(1.56 * pixel * pixel * vec2(1. / mu2, mu2) + .000144);
+    float y = n.y - mu * ray.y;
+    float vertical = mu2 * (1. - ray.y * ray.y) + (1. + 1. / mu2) * y * y;
+    return Footprint(pixel, cone, clamp(1.25 * pixel * sqrt(max(0., vertical)), .012, .36));
   }
 
-  vec3 panelReflection(vec3 ray, Footprint fp) {
-    if (ray.y <= .0) return vec3(.0);
-    float k = ray.y;
-    vec2 q = fp.panel, blur = fp.blur;
-    float bank = strip(q.x, 1.414 * k, blur.x);
-    float glass = bank * strip(q.y, .378 * k, blur.y);
-    vec2 panel = abs(q) / max(.035, k);
-    // Core of the opal glass, its penumbra and the two polished lips are
-    // resolved separately. Only the last few louvres interrupt each end.
-    float core = strip(q.y, .151 * k, blur.y + .081) * strip(q.x, 1.212 * k, blur.x + .163);
-    float falloff = 1. - smoothstep(.0, .373 * k + blur.y, abs(q.y));
-    float edge = strip(abs(q.y) - .507 * k, .015 * k, blur.y) * bank;
-    float ends = strip(abs(q.x) - 1.504 * k, .013 * k, blur.x) * strip(q.y, .45 * k, blur.y);
-    float pitch = .126 * k;
-    float slot = abs(fract((panel.x - .80) / .126 + .5) - .5) * pitch;
-    float fins = strip(slot, .009 * k, min(.5 * pitch + .0001, blur.x))
-                * smoothstep(.71, .81, panel.x) * (1. - smoothstep(.08, .20, blur.x));
-    float opal = glass * (.52 + 4.1 * falloff) + 106. * core;
-    opal *= (1. - .57 * fins) * (1. - .36 * smoothstep(.38, 1.35, panel.x));
-    float polar = smoothstep(.019, .60, abs(ray.z));
-    float seam = 1. - smoothstep(.12, .43, panel.y);
-    float glint = strip(abs(q.y) - .326 * k, .016 * k, blur.y) * strip(slot, .023 * k, blur.x);
-    float frame = 15. * edge * (.033 + polar * (.37 + .63 * smoothstep(.28, .94, panel.x)))
-                + 1.55 * ends * seam + 13. * glint * smoothstep(.72, .82, panel.x)
-                  * (1. - smoothstep(1.3, 1.48, panel.x));
-    // A broader, weaker lobe in the resin softens the shoulder beyond
-    // the glass. Unlike the clear surface it cannot resolve the louvres.
-    vec2 d = vec2(max(0., panel.x - .75) * .91, panel.y * 1.57);
-    float halo = exp2(-2.9 * dot(d,d));
-    // Integrating a tiny HDR source before filmic compression otherwise
-    // produces a row of equally white blocks on a distant pack.
-    float resolved = 1. / (1. + 126. * fp.pixel * fp.pixel);
-    return vec3(1., .979, .968) * smoothstep(.0, .19, k)
-           * (resolved * (opal + frame) + 1.60 * halo);
+  // Project the glass and the bottom of the louvres 51 mm below it
+  // separately. At low angles the same fins cover more of the glass.
+  vec3 panelReflection(vec3 p, vec3 ray, vec3 n, float mu, float pixel) {
+    if (ray.y < .24) return vec3(0.);
+    float h = ${diffuserY} - p.y;
+    vec2 slope = ray.xz / ray.y;
+    vec2 glass = p.xz + h * slope;
+    vec2 edge = glass - .051 * slope;
+    vec2 panel = abs(glass);
+
+    // On a convex mirror the reflected direction changes by 2/mu in
+    // the radial direction but only 2*mu across it. Project this ellipse
+    // onto the light plane. Unlike derivatives of a hit point this works
+    // even if the next pixel misses the ball or looks below the lamp.
+    float mu2 = max(mu * mu, .52 * pixel);
+    vec2 g = n.xz - slope * n.y;
+    vec2 oblique = 1. + slope * slope;
+    vec2 variance = mu2 * oblique + (1. + 1. / mu2) * g * g;
+    vec2 blur = (h / ray.y) * sqrt(1.69 * pixel * pixel * variance + .00018 * oblique);
+    vec2 soft = sqrt(blur * blur + vec2(.0784, .0100));
+    float width = .254 - .054 * smoothstep(.35, 1.2, panel.x);
+    float core = strip(glass.y, width, soft.y) * strip(glass.x, 1.142, soft.x);
+
+    // Five 12 mm fins start at 800 mm on a 126 mm pitch at each end.
+    // Integrate across the pixel so the row merges into a steady shade.
+    float x = abs(.5 * (glass.x + edge.x));
+    float fin = min(.5, (.006 + .0255 * abs(slope.x)) / .126);
+    vec2 t = clamp((x - .737 + vec2(-blur.x, blur.x)) / .126, 0., 5.);
+    vec2 integral = 2. * fin * floor(t) + clamp(fract(t) - .5 + fin, 0., 2. * fin);
+    float covered = (integral.y - integral.x) * .063 / blur.x;
+    float rolloff = 1. - .40 * smoothstep(.54, 1.26, panel.x);
+    float opal = core * mix(.14, 1., core) * 151. * rolloff * (1. - .94 * covered);
+
+    // The rounded edge catches a streak on the side facing the glass.
+    float side = strip(abs(edge.y) - .472, .009, sqrt(blur.y * blur.y + .00065))
+               * strip(edge.x, 1.404, soft.x);
+    float bevel = smoothstep(-.08, .61, ray.z * sign(edge.y));
+    float lip = side * (.68 + 9.4 * bevel) * (.48 + .82 * smoothstep(.45, 1.25, x) + 1.05 * covered);
+    // The second, wide lobe integrates an angular neighbourhood of the
+    // diffuser. It cannot resolve the grille or the sharp cut of the lip.
+    vec2 d = max(panel - vec2(.86, .116), 0.) * ray.y / h;
+    d.x *= .68;
+    float shoulder = 1. / (1. + 50. * dot(d, d));
+    float haze = 1. / (1. + 8. * dot(d, d));
+    float resolved = 1. / (1. + 64. * pixel * pixel);
+    return smoothstep(.24, .4, ray.y) * (vec3(1., .982, .967) * ((opal + lip) * resolved)
+           + vec3(1., .959, .942) * (4.5 * shoulder * shoulder + 1.10 * haze * haze));
   }
 
-  // Second reflection, evaluated only at the first sphere along the ray.
-  // Its much smaller image can resolve the diffuser, but not its individual
-  // louvres. Propagate the cone through both curved surfaces analytically.
-  vec3 reflectedBall(vec3 p, vec3 ray, float distanceInRadii, float spread,
+  // Filter the unresolved image in ball radii. Adding the pixel variance
+  // to both axes distributes its projected area over the covered pixels.
+  float lampCoverage(float pixel) {
+    vec2 diag = lampImage.xy + .34 * pixel * pixel;
+    float crossTerm = lampImage.z;
+    float det = max(1.e-9, diag.x * diag.y - crossTerm * crossTerm);
+    vec2 d = lampOffset;
+    float q = dot(diag.yx, d * d) - 2. * crossTerm * d.x * d.y;
+    // Soften the peak as it crosses a pixel boundary.
+    float amplitude = lampImage.w * inversesqrt(det);
+    float density = amplitude * exp(-.5 * q / det);
+    float response = 1. / (1. + density * (.52 + .35 * amplitude));
+    return 1. - response * response;
+  }
+
+  // Integrate the positive cosine over the width of a light sample.
+  // The quadratic joins the lit and unlit sides with a continuous slope.
+  float irradiance(vec3 n) {
+    vec3 c = n * lampDirections;
+    vec3 t = max(vec3(.27) - abs(c), 0.);
+    // Less light enters the pigment at grazing incidence. Apply the
+    // loss to each part of the emitter before adding their returns.
+    vec3 projected = max(c, 0.) + t * t / 1.08;
+    vec3 grazing = 1. - projected;
+    return dot(lampWeights, projected * (1. - .85 * grazing * grazing));
+  }
+
+  // Only the first visible neighbour resolves a second reflection. A
+  // second curved surface expands the cone, especially at a tangent.
+  vec3 reflectedBall(vec3 ray, vec3 normal, float travel, Footprint fp,
                      vec4 other, vec3 pigment) {
-    vec3 hit = p + ray * (distanceInRadii * other.w);
-    vec3 normal = normalize(hit - other.xyz);
+    vec3 hit = other.xyz + normal * other.w;
     vec3 bounce = reflect(ray, normal);
-    float h = ${glassHeight - .027} - hit.y;
+    float h = ${diffuserY} - hit.y;
     vec2 q = hit.xz * bounce.y + bounce.xz * h;
-    float cone = spread * (1. + 2. * distanceInRadii) / max(.38, -dot(ray, normal));
-    float blur = .048 + cone * h;
+    float spread = sqrt(fp.cone.x * fp.cone.y);
+    float cone = (spread * (1. + 2. * travel) + 1.25 * fp.pixel) / max(.36, -dot(ray, normal));
+    float blur = .052 + cone * h;
     float k = max(0., bounce.y);
-    float lamp = strip(q.x, 1.27 * k, blur + .11) * strip(q.y, .208 * k, blur);
+    float lamp = strip(q.x, 1.12 * k, blur + .125) * strip(q.y, .222 * k, blur);
     vec3 light = normalize(vec3(-.46 * hit.x, h, -hit.z));
     float diffuse = max(0., dot(normal, light));
-    return pigment * (.056 + .84 * diffuse) + vec3(3.18, 3.08, 3.) * lamp;
+    return pigment * (.074 + 1.16 * diffuse) + vec3(2.25, 2.15, 2.09) * lamp;
   }
 
-  vec3 roomReflection(vec3 p, vec3 ray, Footprint fp) {
-    vec3 bounds = mix(vec3(-5.2, -.84, -4.2), vec3(5.2, ${height - .84 - .075}, 4.2), step(vec3(0.), ray));
-    vec3 travel = abs(bounds - p) / max(abs(ray), vec3(.00001));
-    vec3 wall = p + ray * min(travel.x, min(travel.y, travel.z));
-    vec3 lookup = normalize(wall);
-    vec3 ambience = vec3(.04,.035,.03);
-    #ifdef ENVMAP_TYPE_CUBE_UV
-      // Sample the same interior as the rails, including the illuminated
-      // slats and both ends of each sconce. Filter for the projected ball.
-      float roughness = clamp(.027 + 1.20 * fp.pixel, .039, .39);
-      vec3 club = textureCubeUV(envMap, envMapRotation * lookup, roughness).rgb;
-      float walls = 1. - smoothstep(.398, .59, abs(lookup.y));
-      ambience += club * (3.0 * walls);
-    #endif
-    ambience += panelReflection(ray, fp);
-    vec2 bed = p.xz + ray.xz * max(0., p.y) / max(-ray.y, .0001);
-    vec2 border = vec2(${HALF_LENGTH}, ${HALF_WIDTH}) - abs(bed);
-    float fabric = smoothstep(-.045, .025, min(border.x, border.y)) * smoothstep(0., .14, -ray.y);
-    // Reflect the actual bed up to the cushion. The dark band rises in
-    // the lacquer as a ball approaches a rail. Filter it in angle space
-    // so the horizon stays continuous when a distant ball rolls.
+  vec3 roomReflection(vec3 p, vec3 ray, vec4 ball, Footprint fp) {
     vec2 rail = vec2(${HALF_LENGTH}, ${HALF_WIDTH});
+    vec2 bed = p.xz + ray.xz * max(0., p.y) / max(-ray.y, .0001);
+    vec2 border = rail - abs(bed);
+    float fabric = smoothstep(-.045, .025, min(border.x, border.y)) * smoothstep(0., .14, -ray.y);
+    // The shadow is anchored under the centre, including when seen in
+    // the bottom of the ball. A bed hit never needs to sample the room.
+    float shadow = (1. - smoothstep(.26, 1.92, length(bed - ball.xz) / ball.w))
+                 * saturate(2. - ball.y / ball.w);
+    vec3 baize = vec3(.036, .158, .044) * (.16 + .89 * pool) * (1. - .62 * shadow);
+    if (fabric >= 1.) return baize;
+
+    vec3 ambience = vec3(.04, .035, .03);
+    #ifdef ENVMAP_TYPE_CUBE_UV
+      vec3 bounds = mix(vec3(-5.2, -.84, -4.2), vec3(5.2, ${height - .84 - .075}, 4.2), step(vec3(0.), ray));
+      vec3 travel = abs(bounds - p) / max(abs(ray), vec3(.00001));
+      vec3 wall = p + ray * min(travel.x, min(travel.y, travel.z));
+      vec3 lookup = normalize(wall);
+      // Use the rail probe for the walls only. The light in that probe
+      // was captured at the origin and has the wrong parallax elsewhere.
+      float walls = 1. - smoothstep(.398, .59, abs(lookup.y));
+      if (walls > 0.) {
+        float roughness = min(.39, sqrt(.0065 + .35 * fp.cone.x));
+        vec3 club = textureCubeUV(envMap, envMapRotation * lookup, roughness).rgb;
+        ambience += club * (2.7 * walls);
+      }
+    #endif
+    // The dark band rises as a ball approaches the rubber. Filter the
+    // cushion in angle space to keep the horizon stable as it rolls.
     vec2 spans = (rail - p.xz * sign(ray.xz)) / max(abs(ray.xz), vec2(.0001));
     float distanceToRail = min(spans.x, spans.y);
     vec2 jaw = abs(p.xz + ray.xz * distanceToRail);
@@ -118,83 +166,100 @@ const room = /* glsl */ `
     float blurAngle = fp.railBlur;
     float rubber = (1. - smoothstep(-blurAngle, blurAngle, angle)) * smoothstep(.04,.10,opening);
     float trim = 1. - smoothstep(.0, .027 + blurAngle, abs(angle));
-    vec3 railImage = vec3(.011,.03,.015) + vec3(.18,.11,.07) * trim;
+    vec3 railImage = vec3(.011,.03,.015) + vec3(.14,.09,.055) * trim;
     ambience = mix(ambience, railImage, rubber);
-    // A little darkening in the reflected patch directly below the ball.
-    float shadow = 1. - smoothstep(.006, .074, length(bed - p.xz));
-    vec3 baize = vec3(.039, .111, .047) * (.95 - .52 * shadow);
     return mix(ambience, baize, fabric);
   }
 `
 
 const gloss = /* glsl */ `
-  vec3 eye = -dir;
-  vec3 reflection = roomReflection(p, ray, fp);
+  vec3 reflection = roomReflection(p, ray, ball, fp);
 
-  // Trace a reflected cone to the other balls. A neighbour smaller than a
-  // pixel contributes its projected area, including when it rolls away.
-  float blocked = 0.0;
-  float nearest = 1e4;
-  float coverage = 0.0;
-  vec3 neighbour = vec3(0.0);
-  int neighbourIndex = -1;
-  for (int i = 0; i < ballCount; ++i) {
-    if (i == ballIndex) continue;
-    vec4 other = ballCentres[i];
-    vec3 delta = (other.xyz - p) / other.w;
-    float d2 = max(dot(delta, delta), 1.0);
-    if (d2 < 144.) {
-      float invD = inversesqrt(d2);
-      blocked += max(dot(n, delta), 0.) * invD * invD * invD * (1. - smoothstep(36., 144., d2));
+  // Reject rays outside the vertical range of all the other balls.
+  // Test in metres first. Only silhouette candidates need the projection
+  // into the tangent plane and an estimate of their subpixel coverage.
+  float blocked = 0.;
+  float coverage = 0.;
+  vec3 neighbour = vec3(0.);
+  if (abs(ray.y) < reachY + fp.cone.x + .63 * fp.pixel) {
+    float pad = .625 * fp.pixel * ball.w;
+    float nearest = 1.e4;
+    // Beyond this distance even a central hit covers under 1.5% of a pixel.
+    float limit = 6.8 * ball.w / fp.pixel;
+    vec3 otherNormal = vec3(0.);
+    int neighbourIndex = -1;
+    for (int i = 0; i < ballCount; ++i) {
+      if (i == ballIndex) continue;
+      vec4 other = ballCentres[i];
+      vec3 delta = other.xyz - p;
+      float d2 = dot(delta, delta);
+      float r2 = other.w * other.w;
+      if (d2 < 16. * r2) {
+        float inv = inversesqrt(max(d2, r2));
+        blocked += max(dot(n, delta), 0.) * inv * inv * inv * r2 * (1. - smoothstep(6. * r2, 16. * r2, d2));
+      }
+      float along = dot(ray, delta);
+      float bound = other.w + pad + along * fp.cone.x;
+      if (along <= 0. || along > limit || d2 - along * along >= bound * bound) continue;
+
+      // Project onto the silhouette normal. A circular filter would
+      // fatten the long, narrow images near the rim.
+      vec2 spread = pad + along * fp.cone;
+      vec3 side = along * ray - delta;
+      float miss2 = dot(side, side);
+      float radial = dot(side, n);
+      float axis = saturate(radial * radial / max(1.e-11, (1. - mu * mu) * miss2));
+      float blur = sqrt(mix(spread.y * spread.y, spread.x * spread.x, axis));
+      float miss = sqrt(miss2);
+      vec2 widths = max(spread, vec2(other.w));
+      float area = r2 / (widths.x * widths.y);
+      float weight = area * (1. - smoothstep(max(0., other.w - blur), other.w + blur, miss));
+      // Use the centre of the covered interval, including for a ray that
+      // misses the sphere but whose footprint still overlaps its edge.
+      float chord = .5 * (max(-other.w, miss - blur) + min(other.w, miss + blur));
+      float facing = sqrt(max(0., r2 - chord * chord));
+      float hit = max(0., along - facing);
+      // A very faint foreground image cannot hide a stronger one behind.
+      bool behind = hit >= nearest;
+      if (behind ? weight * (1. - coverage) <= coverage : weight <= coverage * (1. - weight)) continue;
+      nearest = hit;
+      coverage = weight;
+      if (weight >= .5) limit = hit + other.w;
+      neighbourIndex = i;
+      otherNormal = side * (chord / max(miss, 1.e-6)) - facing * ray;
     }
-    float along = dot(ray, delta);
-    if (along <= 0. || along > nearest + 1.) continue;
-    float blur = along * fp.spread;
-    float miss2 = max(0., d2 - along * along);
-    if (blur > 8. || miss2 >= (1. + blur) * (1. + blur)) continue;
-    float hit = along - sqrt(max(0., 1. - miss2));
-    if (hit >= nearest) continue;
-    nearest = hit;
-    float size = min(1., 1. / (blur * blur));
-    coverage = size * (1. - smoothstep(max(0., 1. - blur), 1. + blur, sqrt(miss2)));
-    neighbourIndex = i;
-  }
-  if (neighbourIndex >= 0) {
-    neighbour = reflectedBall(p, ray, nearest, fp.spread, ballCentres[neighbourIndex], ballColours[neighbourIndex]);
+    if (neighbourIndex >= 0) {
+      vec4 other = ballCentres[neighbourIndex];
+      neighbour = reflectedBall(ray, otherNormal / other.w, nearest / other.w, fp, other, ballColours[neighbourIndex]);
+    }
   }
 
-  float height = p.y / ball.w;
-  float contact = .038 + .962 * smoothstep(.0, .69, height);
-  float ao = contact * (1.0 - 0.88 * min(blocked, 1.0));
-  float rim = 1.0 - clamp(dot(eye, n), 0.0, 1.0);
-  float fresnel = 0.04 + 0.96 * pow(rim, 5.0) * smoothstep(.03, .97, height);
-  // Integrate a long area emitter with three longitudinal samples. A soft
-  // cosine across its short axis avoids a hard line around the equator.
-  float direct = 0.;
-  for (int j = -1; j <= 1; j++) {
-    vec3 L = vec3(float(j) * 1.08, ${glassHeight}, 0.) - p;
-    float inv = inversesqrt(dot(L,L));
-    float incidence = dot(n,L) * inv;
-    float cosine = .5 * (incidence + sqrt(incidence * incidence + .045));
-    direct += cosine * L.y * inv * inv * inv;
-  }
-  float sky = smoothstep(.299, .97, n.y);
-  float backlit = smoothstep(.08, 1.16, dot(n.xz, p.xz));
-  // The unlit side sees the baize, not the ceiling. Preserve the cool,
-  // dim underside even as the warm direct light moves around the sphere.
-  // The lower hemisphere sees the cloth, then the warm wooden perimeter.
-  // Let that transition follow the surface normal even in deep shadow.
-  float horizon = smoothstep(-.86, .37, n.y);
-  vec3 fill = mix(vec3(.029,.044,.021), vec3(.106,.084,.052), horizon);
-  fill = mix(fill, vec3(.136,.11,.084), sky);
-  float facing = (1. - .755 * backlit * (1. - sky)) * (1.25 - .184 * backlit);
-  vec3 body = diffuseColor.rgb * (vec3(1.,.951,.882) * (1.96 * facing * direct) + fill);
-  body += mix(vec3(.0068,.0087,.0045), vec3(.0055,.0046,.0031), sky);
+  float height = max(p.y / ball.w, 0.);
+  float contact = .135 + .865 * height / (height + .067);
+  float ao = contact * (1. - .83 * min(blocked, 1.));
+  float rim = 1. - max(mu, sqrt(.43 * fp.pixel));
+  float fresnel = .044 + .956 * pow(saturate(rim), 5.);
+
+  // A broad return from the lit cloth reaches well up the side. Its
+  // strength follows the same light as the pigment, even at the rails.
+  float sky = smoothstep(-.49, .83, n.y);
+  float returnLight = (.52 + .75 * pool) * (.77 + .38 * smoothstep(.03, 1., height));
+  vec3 bounce = vec3(.056, .085, .037) * returnLight;
+  vec3 fill = mix(bounce, vec3(.093, .074, .054), sky);
+  vec3 pigment = diffuseColor.rgb;
+  // Shorter paths through the resin carry a lighter tint.
+  vec3 tint = mix(pigment, sqrt(pigment), .23 * (1. - sky));
+  vec3 body = pigment * vec3(1., .927, .798) * (2.43 * irradiance(n)) + tint * fill;
+  body += mix(vec3(.0107, .0138, .0076), vec3(.0043, .0037, .0032), sky);
   float peak = max3(body);
   if (peak > 1.) body *= (2.64 - 1.64 * exp((1. - peak) / 1.64)) / peak;
-  vec3 lacquer = .007 * min(reflection, vec3(1.8)) + .00046;
-  vec3 outgoingLight = (body * (1. - fresnel) + lacquer * (1. - coverage)) * ao
-                     + fresnel * mix(reflection, neighbour, coverage) * contact;
+  vec3 surface = body * (1. - fresnel) * ao
+               + fresnel * mix(reflection, neighbour, coverage) * contact;
+  float visible = contact * (1. - coverage);
+  // Crossfade from resolved glass to its area over roughly 22 to 9 px of radius.
+  float distant = smoothstep(.046, .116, fp.pixel);
+  vec3 outgoingLight = surface;
+  if (distant < 1.) outgoingLight += visible * fresnel * panelReflection(p, ray, n, mu, fp.pixel);
 `
 
 export function ballMaterial(centres: THREE.Vector4[], colours: THREE.Color[], count: { value: number },
@@ -209,21 +274,68 @@ export function ballMaterial(centres: THREE.Vector4[], colours: THREE.Color[], c
     shader.uniforms.ballCount = count
     shader.uniforms.cueDots = dots
     shader.vertexShader = /* glsl */ `
+      uniform vec4 ballCentres[${centres.length}];
+      uniform int ballCount;
       flat out int ballIndex;
       flat out mat3 worldToBall;
       flat out vec2 depthTerms;
+      flat out mat3 lampDirections;
+      flat out vec3 lampWeights;
+      flat out float pool, reachY;
+      flat out vec4 lampImage;
+      varying vec2 lampOffset;
       varying vec3 eyeRay;
       void main() {
         ballIndex = gl_InstanceID;
         vec3 centre = instanceMatrix[3].xyz;
         float r = length(instanceMatrix[0].xyz);
         worldToBall = transpose(mat3(instanceMatrix)) / r;
+        reachY = 0.;
+        for (int i = 0; i < ballCount; ++i) {
+          if (i == ballIndex) continue;
+          vec4 other = ballCentres[i];
+          vec3 separation = centre - other.xyz;
+          float gap = length(separation) - r;
+          // Nearby balls can also cast ambient occlusion in any direction.
+          if (gap < 4. * other.w) {
+            reachY = 1.;
+            break;
+          }
+          reachY = max(reachY, (abs(separation.y) + r + other.w) / gap);
+        }
+        // The lamp is much farther away than one radius. Share its
+        // directions and projected solid angles across the entire sphere.
+        vec3 toLamp = vec3(-centre.x, ${diffuserY} - centre.y, -centre.z);
+        for (int j = 0; j < 3; j++) {
+          vec3 L = toLamp + vec3(float(j - 1) * .965, 0., 0.);
+          float inv = inversesqrt(dot(L, L));
+          lampDirections[j] = L * inv;
+          lampWeights[j] = L.y * inv * inv * inv;
+        }
+        lampWeights *= vec3(.75, 1.08, .75);
+        pool = dot(lampWeights, vec3(lampDirections[0].y, lampDirections[1].y, lampDirections[2].y));
         vec3 offset = centre - cameraPosition;
         vec3 n = normalize(offset);
         vec3 axis = abs(n.y) > .96 ? vec3(0.,0.,1.) : vec3(0.,1.,0.);
         vec3 u = normalize(cross(n, axis)), v = cross(u, n);
+        // Project the half vectors onto the tangent disk. The two axes
+        // need not be perpendicular, particularly looking across the D.
+        mat2x3 basis = mat2x3(u, v);
+        vec2 left = normalize(lampDirections[0] - n) * basis;
+        vec2 mid = normalize(lampDirections[1] - n) * basis;
+        vec2 right = normalize(lampDirections[2] - n) * basis;
+        vec3 across = vec3(0., 0., .274);
+        vec2 back = normalize(normalize(toLamp - across) - n) * basis;
+        vec2 front = normalize(normalize(toLamp + across) - n) * basis;
+        // Include the shoulder around the opal core. lampImage stores
+        // covariance xx, yy, xy and the projected area factor for the filter.
+        vec2 a = .63 * (right - left), b = .526 * (front - back);
+        vec2 disk = position.xy * 1.09;
+        lampOffset = disk - mix(mid, .5 * (left + right), .44);
+        lampImage = vec4((a * a + b * b) / 3., (a.x * a.y + b.x * b.y) / 3.,
+                         .735 * abs(a.x * b.y - a.y * b.x));
         float extent = r * inversesqrt(max(.01, 1. - r*r / dot(offset, offset)));
-        eyeRay = offset + (u * position.x + v * position.y) * extent * 1.09;
+        eyeRay = offset + (u * disk.x + v * disk.y) * extent;
         depthTerms = vec2(.5 - .5 * projectionMatrix[2][2], .5 * projectionMatrix[3][2]);
         gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * eyeRay, 1.);
       }
@@ -235,6 +347,11 @@ export function ballMaterial(centres: THREE.Vector4[], colours: THREE.Color[], c
       flat in int ballIndex;
       flat in mat3 worldToBall;
       flat in vec2 depthTerms;
+      flat in mat3 lampDirections;
+      flat in vec3 lampWeights;
+      flat in float pool, reachY;
+      flat in vec4 lampImage;
+      varying vec2 lampOffset;
       varying vec3 eyeRay;
       uniform bool cueDots;
       uniform vec4 ballCentres[${centres.length}];
@@ -252,7 +369,8 @@ export function ballMaterial(centres: THREE.Vector4[], colours: THREE.Color[], c
         vec3 n = normalize(closest - dir * sqrt(max(0., 1. - rr)));
         vec3 p = ball.xyz + n * ball.w;
         vec3 ray = reflect(dir, n);
-        Footprint fp = footprint(p, ray, closest);
+        float mu = saturate(dot(-dir, n));
+        Footprint fp = footprint(closest, n, ray, mu);
         vec4 diffuseColor = vec4(ballColours[ballIndex], 1.);
         if (ballIndex == 0 && cueDots) {
           vec3 axis = worldToBall * n;
@@ -273,6 +391,20 @@ export function ballMaterial(centres: THREE.Vector4[], colours: THREE.Color[], c
         ${gloss}
         gl_FragColor = vec4(outgoingLight, alpha);
         #include <tonemapping_fragment>
+        // Resolve an HDR image smaller than a few pixels in display
+        // linear light. Its coverage must not be tone mapped a second time.
+        if (distant > 0.) {
+          vec3 under = gl_FragColor.rgb;
+          if (distant < 1.) {
+            under = surface;
+            #ifdef TONE_MAPPING
+              under = toneMapping(under);
+            #endif
+          }
+          vec3 peakWhite = max(under, vec3(.974, .963, .951));
+          vec3 filtered = mix(under, peakWhite, lampCoverage(fp.pixel) * visible);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, filtered, distant);
+        }
         #include <colorspace_fragment>
       }
     `
