@@ -105,8 +105,10 @@ function slip(b: Motion, limit: number) {
 
 export function kick(b: Body, dt: number) {
   if (!b.active || b.y !== b.r || b.vy !== 0 || b.pocket >= 0) {
-    if (!b.active || b.pocket >= 0) b.hop = 0
-    b.vy -= (G + (b.hop ?? 0) * (hopGravity - G)) * dt
+    if (!b.active || b.pocket >= 0) {
+      b.hop = 0
+      b.vy -= pocketGravity(b) * dt
+    } else b.vy -= (G + (b.hop ?? 0) * (hopGravity - G)) * dt
     return
   }
   // At high rates of spin the cloth resists the developing roll. Apply
@@ -150,6 +152,16 @@ export const clothThreshold = .30, clothRestitution = .435
 // settled landing hands motion back to ordinary play.
 const hopGravity = 19
 const hopGrip = SLIDE_DECEL / hopGravity
+
+// Free drops measured in middle wells have the same curvature as
+// shallow hops. Use speed squared over a radius to ease off the shelf.
+// The rolling inertia factor sets an empirical scale for the transition.
+function pocketGravity(b: Body) {
+  if (b.y > b.r || b.pocket < 0) return G
+  if (!b.active) return hopGravity
+  const speed2 = b.vx * b.vx + b.vz * b.vz
+  return Math.max(G, Math.min(hopGravity, speed2 / (1.4 * b.r)))
+}
 
 export function bounce(b: Motion, incoming: number, free = 1) {
   const hop = b.hop ?? 0

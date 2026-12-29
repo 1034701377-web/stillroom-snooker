@@ -50,10 +50,10 @@ test('a playable sliver is not graded as a forced escape, while a fully covered 
   }
 })
 
-test('a red rattling off both jaws counts once, whether it drops or stays out', () => {
+test('a red catching one or both middle jaws counts once, whether it drops or stays out', () => {
   // Same 140 mm gap, middle pocket, centre ball. Mirror the observed
   // pots and the wider contacts that came back onto the bed.
-  for (const [cut, hits, score] of [[.064, 2, 1], [.0686, 3, 1], [.074, 2, 0], [.078, 2, 0]]) {
+  for (const [cut, hits, score] of [[.064, 1, 1], [.0686, 2, 1], [.074, 2, 0], [.078, 2, 0]]) {
     for (const sign of [-1, 1]) {
       const stroke = take(.34, .48, sign * cut, .4)
       const profile = observeShot(newProfile(), ...stroke)
