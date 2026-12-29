@@ -81,8 +81,9 @@ export class Director {
 
   // Keep a player-selected line of sight when the next turn is prepared.
   // The cue, prediction, AI and network still use the recorded shot.
-  private keepStation() {
-    if (!this.canWatch || this.station) return
+  private keepStation(observer = false) {
+    if (this.station || !this.picture || !this.view.threeD || this.mode === 'home') return
+    if (!observer && !this.canWatch) return
     const { cue, direction } = this.picture.pose
     this.station = { cue, direction }
   }
@@ -123,12 +124,12 @@ export class Director {
   }
 
   align(delta = 0) {
-    // A nudge after watching moves both bearings by the same increment.
+    // Keep walking after the white settles without steering an unseen cue.
     // W or a table pick explicitly returns to the new shot's sight line.
     if (this.station && delta) {
       this.azimuth += delta
       this.invalidate()
-      return delta
+      return 0
     }
     const angle = this.station ? 0 : this.azimuth
     this.station = undefined
@@ -184,10 +185,13 @@ export class Director {
   }
 
   show(balls: Ball[], direction: Shot, pullback: number, visible: boolean, guides: boolean,
-    { anchor, selected = null, showPower3D = false, editing = false }: {
-      anchor?: Ball, selected?: number | null, showPower3D?: boolean, editing?: boolean
+    { anchor, selected = null, showPower3D = false, editing = false, observing = false }: {
+      anchor?: Ball, selected?: number | null, showPower3D?: boolean, editing?: boolean, observing?: boolean
     } = {}) {
     if (this.replay) return
+    // The opponent can move the shaft without swinging the viewer around
+    // the table. A player explicitly in cue view can follow the sight line.
+    if (observing && !this.cueView) this.keepStation(true)
     const previous = this.picture?.shot
     if (!visible || !showPower3D || direction.side || direction.vertical) this.centering = undefined
     else if (previous && (previous.side || previous.vertical)) {
@@ -210,7 +214,8 @@ export class Director {
     this.lifting = undefined
     this.fromCue = this.cueView
     this.cueMotion = cueMotion(stroke.before.balls, stroke.shot)
-    this.show(stroke.before.balls, stroke.shot, readyGap(stroke.shot.power), this.fromCue || !this.view.threeD, false)
+    if (!this.fromCue) this.lookYaw = this.lookPitch = 0
+    this.show(stroke.before.balls, stroke.shot, readyGap(stroke.shot.power), true, false, { observing: !this.fromCue })
     this.replay = new Replay(stroke)
     this.finish = done
     this.struck = false
@@ -298,8 +303,12 @@ export class Director {
         scene.balls = replay.balls
         scene.rotations = replay.rotations
         if (sinceRise >= 0 && this.cueView) this.rise(this.started + contactMs + riseMs)
-        if (this.fromCue) scene.carry = smooth(sinceRise / 350)
-        if (this.fromCue ? sinceRise >= 350 : ms >= 150) scene.shot = null
+        if (this.view.threeD) {
+          // The observer sees the same delivery and withdrawal without
+          // being made to stand up along with the player.
+          scene.carry = this.fromCue ? smooth(sinceRise / 350) : smooth((ms - 150) / 490)
+          if (scene.carry === 1) scene.shot = null
+        } else if (ms >= 150) scene.shot = null
         if (t >= sim.duration) return this.skip(true)
         if (t >= .8 && !this.skippable) {
           this.skippable = true

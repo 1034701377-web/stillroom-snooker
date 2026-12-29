@@ -938,6 +938,7 @@ async function checkRoom(host) {
     await host.keyboard.press('w')
     await host.keyboard.press('Shift+d')
     await guest.locator('#game[data-preview]').waitFor({ state: 'attached' })
+    await guest.waitForFunction(() => window.picture.pose.mode === 'table' && window.picture.shot && !window.picture.guides)
     await action(guest, 'cue').tap()
     await guest.waitForFunction(() => !!window.picture.shot)
     await host.keyboard.press('d')

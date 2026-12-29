@@ -294,11 +294,12 @@ function updatePosition() {
   if (el('lift-value').textContent !== degrees) el('lift-value').textContent = degrees
   const ready = mine() && frame.winner === null && !jump && !editing &&
     (!frame.actions.length || frame.actions.includes('play-on'))
-  const pullback = pulling ? drawGap(aim.power) : readyGap(aim.power)
   const preview = mode === 'online' && room.peerOnline && !mine() ? remoteAim : null
+  const pullback = pulling ? drawGap(aim.power) : readyGap(preview?.power ?? aim.power)
   el('game').toggleAttribute('data-preview', !!preview)
-  const showCue = (director.cueView || !director.view.threeD) && !placing && (ready || !!preview)
+  const showCue = !placing && (!!preview || (ready && (director.cueView || !director.view.threeD)))
   director.show(editing?.balls ?? placing?.balls ?? frame.balls, preview ?? aim, pullback, showCue, showCue && ready && prefs.guides, {
+    observing: !!preview,
     editing: !!editing,
     anchor: ready && placing ? frame.balls[0] : undefined,
     selected: editing ? editing.selected : frame.freeBallNominee,
@@ -756,7 +757,10 @@ function adjust(direction: Point) {
 function turn(delta: number) {
   if (director.moving) return director.walk(delta)
   if (editing) return director.orbit(-delta / .006, 0)
-  if (director.mode === 'table' && mayShoot()) delta = director.align(delta)
+  if (director.mode === 'table' && mayShoot()) {
+    delta = director.align(delta)
+    if (!delta) return
+  }
   const d = aim.direction
   adjust(heading(Math.atan2(d.z, d.x) + delta))
 }

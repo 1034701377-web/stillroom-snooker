@@ -126,11 +126,29 @@ test('delivery, pause, stand-up, delayed skip and short shots use the same impac
   const nextPose = advance(16).pose
   assert.deepEqual(nextPose.station?.direction, red.direction)
   assert.deepEqual(nextPose.direction, next.direction)
-  assert.equal(director.align(.00029), .00029)
+  assert.equal(director.align(.00029), 0)
   assert.ok(Math.abs(advance(16).pose.azimuth - .11029) < 1e-8)
   assert.deepEqual(picture.pose.direction, next.direction)
   assert.equal(director.align(), 0)
   assert.equal(advance(16).pose.station, undefined)
+
+  // An opponent's pre-shot changes only the visible cue. Replays and
+  // AI shots must have a shaft even from the standing camera.
+  director.show(before.balls, shot, .02, true, false, { observing: true })
+  assert.deepEqual(advance(12).pose.station?.direction, next.direction)
+  assert.deepEqual(picture.shot, shot)
+  assert.equal(picture.guides, false)
+  director.look(230, -12)
+  director.start(stroke, () => finished++)
+  assert.equal(advance(drawMs).pullback, drawGap(shot.power))
+  assert.equal(picture.shot, shot)
+  assert.equal(picture.pose.lookYaw, 0)
+  assert.equal(picture.pose.mode, 'table')
+  assert.ok(!picture.guides && !picture.showPower3D)
+  assert.ok(advance(contactMs - drawMs + 300).carry! > 0)
+  assert.equal(advance(410).shot, null)
+  director.skip()
+  assert.equal(finished, 4)
 })
 
 test('backswing, follow-through and recovery respect real cue speed and clearance', () => {
