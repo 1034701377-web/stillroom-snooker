@@ -23,6 +23,15 @@ test('cue and natural-roll inverse functions agree over pocket and break speeds'
     assert.ok(Math.abs(powerForSpeed(v) - power) < 1e-9)
     assert.ok(Math.abs(speedForDistance(rollingDistance(v)) - v) < 1e-9)
   }
+  for (const [spin, side] of [[0, 1], [.5, -.75], [-1, .4]]) {
+    let last = -1
+    for (let i = 0; i <= 1000; i++) {
+      const p = i / 1000
+      const v = cueSpeed(p, spin, side)
+      assert.ok(v > last && Math.abs(powerForSpeed(v, spin, side) - p) < 1e-12)
+      last = v
+    }
+  }
   assert.equal(powerForSpeed(12), 1)
   assert.equal(powerForSpeed(-1), 0)
 })
@@ -58,13 +67,15 @@ test('running side changes the rebound and the reflected stroke is symmetric', (
     const s = simulate([ball(0, 1.3)], stroke(powerForSpeed(1.05), 1, 0, { side }))
     assert.equal(s.events[0].kind, 'cushion')
     const end = s.balls[0]
-    // On a softer cushion this stroke finishes short of the starting line.
-    assert.ok(A - R - end.x > .35 && end.x > 1.3)
+    // At this weight the plain white just crosses its start line. A full
+    // tip of side trades some of the return distance for lateral travel.
+    const distance = A - R - end.x
+    assert.ok(side ? distance > .37 && distance < .42 : distance > .47 && distance < .51)
     return end
   })
   assert.ok(ends[1].x < ends[2].x)
   assert.equal(ends[1].z, 0)
-  assert.ok(ends[2].z > .12)
+  assert.ok(ends[2].z > .055 && ends[2].z < .08)
   assert.ok(Math.abs(ends[0].z + ends[2].z) < 1e-7)
   assert.ok(Math.abs(ends[0].x - ends[2].x) < 1e-7)
 })
@@ -86,8 +97,10 @@ test('the rail ray reaches the pocket leather through a real gap', () => {
   assert.equal(cushionPaths.length, 6)
   const straight = { x: 0, z: 1 }
   assert.ok(Math.abs(railDistance(ball(0, .4), straight, R) - B + R) < 1e-9)
-  const jaw = railDistance(ball(0, .04), straight, R)
+  const jaw = railDistance(ball(0, .056), straight, R)
   assert.ok(jaw > B - R && jaw < B)
+  const inside = railDistance(ball(0, .04), straight, R)
+  assert.ok(inside > B && inside < B + R)
   assert.ok(Math.abs(railDistance(ball(0), straight, R) - POCKETS[4].z - POCKETS[4].r + R) < 1e-9)
   assert.ok(Math.abs(railDistance(ball(0), { x: 1, z: 0 }, 0) - A) < 1e-9)
 })
@@ -117,11 +130,42 @@ test('small weight changes at the side-pocket lip separate a hanger from a drop'
   assert.ok(short.balls[0].active && short.balls[0].z > .87)
   assert.deepEqual(over.potted, [0])
   assert.ok(over.duration > short.duration)
-  const rattle = simulate([ball(0, .04, .55)], stroke(powerForSpeed(.9), 0, 1))
+  const rattle = simulate([ball(0, .056, .55)], stroke(powerForSpeed(.9), 0, 1))
   assert.deepEqual(rattle.events.map(e => e.kind), ['cushion', 'cushion', 'pot'])
-  const wide = simulate([ball(0, .043, .55)], stroke(powerForSpeed(.9), 0, 1))
+  const wide = simulate([ball(0, .057, .55)], stroke(powerForSpeed(.9), 0, 1))
   assert.equal(wide.events[0].kind, 'cushion')
   assert.ok(wide.balls[0].active && wide.balls[0].z < B - R)
+})
+
+test('pocket weight, running along a cushion and hitting the far jaw give different outcomes', () => {
+  // The first two lines rattle in at pocket weight, and stay up if forced.
+  // The last line runs down the rail into the far jaw of the corner.
+  for (const [corner, degrees, offset, firmPot] of [
+    [false, 0, .048, false], [true, 73, -.020, false], [true, 73, .056, true]
+  ] as const) for (const sign of [-1, 1]) for (const power of [.34, .5]) {
+    const angle = degrees * Math.PI / 180
+    const dx = Math.sin(angle), dz = Math.cos(angle)
+    const x = (corner ? A : 0) + dz * offset - dx * .59, z = B - dx * offset - dz * .59
+    const s = simulate([ball(0, x, sign * z)], stroke(power, dx, sign * dz, { elevation: .035 }))
+    assert.equal(s.events[0].kind, 'cushion')
+    assert.deepEqual(s.outOfBounds, [])
+    assert.equal(s.potted.includes(0), power === .34 || firmPot)
+    assert.ok(s.duration < 10)
+  }
+})
+
+test('a pocket rattle at break speed does not catapult a level strike over a cushion', () => {
+  for (const [corner, angle, offset] of [[false, 23, .1 / 3], [true, 58, .16 / 3]] as const) {
+    const dx = Math.sin(angle * Math.PI / 180), dz = Math.cos(angle * Math.PI / 180)
+    const x = (corner ? A : 0) + dz * offset - dx * .575, z = B - dx * offset - dz * .575
+    const input = [ball(0, x, z)]
+    const shot = stroke(.95, dx, dz, { elevation: .035 })
+    const result = simulate(input, shot)
+    assert.deepEqual(result.outOfBounds, [])
+    assert.ok(result.events.filter(e => e.kind === 'cushion').length >= 2)
+    assert.ok(result.frames.every(f => f.xyz[1] < .066))
+    assert.deepEqual(result.events, simulate(input, shot, { record: false }).events)
+  }
 })
 
 test('a high-speed grazing contact narrower than one integration step is preserved', () => {
@@ -217,7 +261,7 @@ test('normal restitution softens with impact and a spinning contact widens or ch
     cushion(b, -1, 0)
     return -b.vx / speed
   })
-  assert.ok(ratios.every((e, i) => e >= .78 && e <= .86 && (!i || e < ratios[i - 1])))
+  assert.ok(ratios.every((e, i) => e >= .92 && e <= .96 && (!i || e < ratios[i - 1])))
   const [check, plain, running] = [-1.6, 0, 1.6].map(sy => {
     const b = { ...body(), vx: 2, vz: .8, sy }
     cushion(b, -1, 0)
@@ -229,6 +273,40 @@ test('normal restitution softens with impact and a spinning contact widens or ch
     const b = { ...body(), vx: 2, sz }
     cushion(b, -1, 0)
     assert.ok(b.sz * sz > 0 && Math.abs(b.sz) < 2)
+  }
+})
+
+test('the rail cannot add energy to rolling, sliding or airborne balls', () => {
+  const energy = (b: Body) => b.vx ** 2 + b.vy ** 2 + b.vz ** 2 + .4 * (b.sx ** 2 + b.sy ** 2 + b.sz ** 2)
+  for (const vx of [.05, .7, 3, 8]) for (const vz of [-2, 0, 3]) {
+    for (const vy of [-.08, 0, .9]) for (const sx of [-2, 0, 1]) {
+      for (const sz of [-vx, 0, vx, .03]) for (const sy of [-1, 0, 1]) {
+        const b = { ...body(), vx, vy, vz, sx, sy, sz, y: vy ? R + .005 : R }
+        const before = energy(b)
+        cushion(b, -1, 0)
+        assert.ok(energy(b) <= before && b.vx < 0)
+        if (!vy) assert.equal(b.vy, 0)
+      }
+    }
+  }
+})
+
+test('an oblique rebound keeps its speed and heading after the initial slide', () => {
+  // Measure from the collision, not the nearest video frame. Replaying the
+  // whole return catches a plausible contact angle followed by bad roll.
+  for (const [angle, distance, bearing] of [[0, .394, 0], [30, .388, 33], [45, .399, 52], [72, .474, 80]]) {
+    const a = angle * Math.PI / 180, x = Math.sin(a), z = Math.cos(a)
+    const start = ball(0, .76 - x * .74, B - R - z * .74)
+    const s = simulate([start], stroke(.42, x, z, { elevation: .035 }))
+    const at = s.events[0].t
+    assert.equal(s.events[0].kind, 'cushion')
+    const j = s.frames.findIndex(f => f.t >= at + .3)
+    const prev = s.frames[j - 1], next = s.frames[j]
+    const k = (at + .3 - prev.t) / (next.t - prev.t)
+    const value = (i: number) => prev.xyz[i] + (next.xyz[i] - prev.xyz[i]) * k
+    const dx = value(0) - .76, dz = B - R - value(2)
+    assert.ok(Math.abs(Math.hypot(dx, dz) - distance) < .013)
+    assert.ok(Math.abs(Math.atan2(dx, dz) * 180 / Math.PI - bearing) < 1)
   }
 })
 

@@ -35,15 +35,20 @@ export function baulkOptions(frame: Frame, on: Ball[], attacks: Lane[]) {
   }
 
   const pairs: Plan[] = []
-  for (const [thin, pace, extra] of [[.82, .655, .062], [.89, .62, .068], [.945, .58, .06], [.75, .725, 0]]) {
+  // A shorter approach loses less on the cloth. A thin contact leaves
+  // more of the incoming speed with the white. Keep each bracket on one
+  // contact so its measured displacement can be used for interpolation.
+  for (const [thin, height] of [[.82, 0], [.76, .32], [.88, 0], [.68, .32], [.94, 0]]) {
     for (const sign of [-1, 1]) {
       const line = edge(sign * thin)
       if (!line) continue
       const { target, direction } = line
-      const shot = { direction, power: pace, side: 0, vertical: 0, elevation: .035 }
+      const distanceToRed = distance(cue, frame.balls[target])
+      const pace = .6 + .03 * (distanceToRed - 2.25) - .5 * (thin - .8) - .065 * height
+      const shot = { direction, power: pace, side: 0, vertical: height, elevation: .035 }
       const plan: Plan = { target, shot, kind: 'safety', pocket: null }
       plans.push(plan)
-      if (extra) pairs.push({ ...plan, shot: { ...shot, power: pace + extra } })
+      pairs.push({ ...plan, shot: { ...shot, power: pace + .054 } })
     }
   }
   // A thick cut can use draw. A thin cut can run the white around the
@@ -61,16 +66,22 @@ export function baulkOptions(frame: Frame, on: Ball[], attacks: Lane[]) {
 // extrapolate from different contacts, fouls, or a turn back up the table.
 export function returnPace(lines: Map<Point, Candidate>, c: Candidate): Plan | undefined {
   const { shot, predicted, target } = c
-  if (c.kind !== 'safety' || shot.side || shot.vertical || shot.power < .55 ||
+  if (c.kind !== 'safety' || shot.side || shot.power < .48 ||
     predicted.score !== 0 || !predicted.cue || predicted.firstHits[0] !== target) return
   const lo = lines.get(shot.direction)
   if (!lo) {
     lines.set(shot.direction, c)
     return
   }
+  if (lo.target !== target || lo.shot.vertical !== shot.vertical || shot.power <= lo.shot.power) return
   const x = lo.predicted.cue!.x, y = predicted.cue.x
+  if (x <= BAULK && y <= BAULK && shot.power - lo.shot.power > .035) {
+    // Both shots travelled home. Probe the centre of that pace window:
+    // either extreme may have kissed the end cushion or the baulk colours.
+    return { target, kind: 'safety', pocket: null, shot: { ...shot, power: (shot.power + lo.shot.power) / 2 } }
+  }
   const goal = BAULK - .32
-  if (x < goal || x - y < .28 || y > .43 || shot.power <= lo.shot.power) return
+  if (x < goal || x - y < .28 || y > .43) return
   const estimate = lo.shot.power + (shot.power - lo.shot.power) * (x - goal) / (x - y)
   const power = clamp(estimate, lo.shot.power, Math.min(.79, shot.power + .085))
   if (Math.min(Math.abs(power - shot.power), Math.abs(power - lo.shot.power)) < .012) return

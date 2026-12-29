@@ -16,8 +16,8 @@ export const SPOTS: Record<number, Point> = {
   7: { x: HALF_LENGTH - .324, z: 0 }
 }
 export const POCKETS = [-1, 1].flatMap(s => [-1, 0, 1].map(t => ({
-  x: t * (HALF_LENGTH + .021), z: s * (HALF_WIDTH + (t === 0 ? .037 : .021)),
-  r: t === 0 ? .053 : .060
+  x: t * (HALF_LENGTH + .021), z: s * (HALF_WIDTH + (t === 0 ? .047 : .021)),
+  r: t === 0 ? .063 : .060
 })))
 export const BOUNDS = { minX: -HALF_LENGTH, maxX: HALF_LENGTH, minZ: -HALF_WIDTH, maxZ: HALF_WIDTH }
 

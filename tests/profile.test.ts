@@ -45,8 +45,17 @@ test('a playable sliver is not graded as a forced escape, while a fully covered 
   }
 })
 
+test('a red that rattles off both jaws still counts as one successful attempt', () => {
+  const stroke = take(.34, .48, .078, .4)
+  const profile = observeShot(newProfile(), ...stroke)
+  assert.equal(stroke[2].events.filter(e => e.kind === 'cushion' && e.i === 1).length, 2)
+  assert.equal(stroke[3].last?.score, 1)
+  assert.equal(profile.standard.attempts, 1)
+  assert.equal(profile.global.pots, 1)
+})
+
 test('routine successes and unexpected failures contribute different amounts of evidence', () => {
-  const routine = take(.34, .48, 0, .4), miss = take(.34, .48, .078, .4)
+  const routine = take(.33, .48, 0, .4), miss = take(.33, .48, .078, .4)
   assert.equal(routine[3].last?.score, 1)
   assert.equal(miss[3].last?.score, 0)
   let made = newProfile(), missed = newProfile()

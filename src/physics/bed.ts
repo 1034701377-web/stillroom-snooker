@@ -1,6 +1,27 @@
-import { HALF_LENGTH as A, HALF_WIDTH as B, POCKETS } from '../game/table.ts'
+import { HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, RADIUS } from '../game/table.ts'
 import type { Simulation } from '../game/types.ts'
-import { bounce, type Body } from './contact.ts'
+import { bounce, clothRestitution, clothThreshold, dampSide, type Body } from './contact.ts'
+
+const side = POCKETS[1], corner = POCKETS[2]
+const sideReach = side.r + RADIUS
+const cornerReach = corner.r + RADIUS - (Math.abs(corner.x) - A)
+const pocketReach = Math.max(sideReach - (Math.abs(side.z) - B), cornerReach)
+
+/** Keep the lip's curved support resolved even at break speed. An ordinary
+ * shot can travel more than a radius between cloth samples. Only refine
+ * steps in which a moving centre could reach a pocket. */
+export function pocketSteps(moving: Body[], dt: number) {
+  let steps = 1
+  for (const b of moving) {
+    if (!b.active) continue
+    const span = dt * (Math.abs(b.vx) + Math.abs(b.vz))
+    if (span <= .004 || Math.abs(b.z) + span < B - pocketReach) continue
+    const x = Math.abs(b.x)
+    if (x - span > sideReach && x + span < A - cornerReach) continue
+    steps = Math.max(steps, Math.ceil(span / .004))
+  }
+  return steps
+}
 
 function leave(b: Body, t: number, sim: Simulation, pocket: number) {
   const speed = Math.sqrt(b.vx ** 2 + b.vy ** 2 + b.vz ** 2)
@@ -62,6 +83,9 @@ function overPocket(b: Body, i: number, t: number, sim: Simulation) {
     b.vx += nx * impulse
     b.vy += ny * impulse
     b.vz += nz * impulse
+    // A cloth-wrapped edge yields under a fast impact. Let a slow
+    // hanger roll back up, but dissipate the shock on a hard rattle.
+    if (impulse > clothThreshold && b.vy > 0) b.vy *= clothRestitution
     b.x += nx * (b.r - len)
     b.y += ny * (b.r - len)
     b.z += nz * (b.r - len)
@@ -71,19 +95,21 @@ function overPocket(b: Body, i: number, t: number, sim: Simulation) {
 
 export function bed(b: Body, t: number, sim: Simulation, dt = 1 / 240) {
   if (!b.active) return
-  // Torsional drag continues after the centre stops. The finite contact
-  // patch damps fast spin more strongly and brings the tail to exact rest.
-  if (b.sy && b.y === b.r && !b.vy && b.pocket < 0) {
-    const loss = (.22 + .36 * Math.abs(b.sy)) * dt
-    b.sy = Math.sign(b.sy) * Math.max(0, Math.abs(b.sy) - loss)
-  }
+  if (b.sy && b.y === b.r && !b.vy && b.pocket < 0) dampSide(b, dt)
   const ax = Math.abs(b.x), az = Math.abs(b.z)
-  if (az > B - .041 && (ax < .054 || ax > A - .041 || b.pocket >= 0)) {
-    const index = (b.z < 0 ? 0 : 3) + (ax < .1 ? 1 : b.x < 0 ? 0 : 2)
+  let onSlate = ax <= A && az <= B
+  if (az > B - pocketReach && (ax < sideReach || ax > A - cornerReach || b.pocket >= 0)) {
+    const index = (b.z < 0 ? 0 : 3) + (ax < sideReach ? 1 : b.x < 0 ? 0 : 2)
     if (overPocket(b, index, t, sim)) return
+    // A ball can be past the line of the straight cushion but still
+    // supported by the shelf between the jaws and the slate cut-out.
+    if (!onSlate && b.y <= .055) {
+      const p = POCKETS[index]
+      onSlate = (b.x - p.x) ** 2 + (b.z - p.z) ** 2 < (p.r + b.r) ** 2
+    }
   }
   b.pocket = -1
-  if (ax > A || az > B) {
+  if (!onSlate) {
     leave(b, t, sim, -1)
   } else if (b.y < b.r || (b.y === b.r && b.vy < 0)) {
     const incoming = Math.max(0, -b.vy)

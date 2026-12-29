@@ -265,6 +265,11 @@ export function chooseTurn(request: TurnRequest): TurnDecision {
     const second = safety.find(({ candidate: c }) => c.kind === 'safety' && (c.predicted.cue?.x ?? 0) < -.7 &&
       (c.target !== first?.target || distance(c.shot.direction, first.shot.direction) > .001))
     if (second) defences.push(second)
+    // A white under a colour can have a very narrow pace window. Preserve
+    // a deep return as well, so that it faces the same delivery errors.
+    const deep = safety.find(t => !defences.includes(t) && t.candidate.kind === 'safety' &&
+      (t.candidate.predicted.cue?.x ?? 0) < -.9 * HALF_LENGTH)
+    if (deep) defences.push(deep)
   }
   const pool = [...new Set([...ranked.slice(0, 2), ...centred.values(), ...defences, ...lanes])].slice(0, 6)
   // Each new sample has its opposite. A partial round cannot promote a

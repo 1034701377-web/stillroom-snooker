@@ -3,11 +3,12 @@
 import type { Frame } from '../game/frame.ts'
 import { BAULK, POCKETS } from '../game/table.ts'
 import type { Ball, Point, Shot } from '../game/types.ts'
-import { cueSpeed, initialDirection, powerForSpeed, rollingDistance, SLIDE_DECEL, speedForDistance, VERTICAL_SPIN_GAIN } from '../physics/index.ts'
+import { cueSpeed, initialDirection, powerForSpeed, rollingDistance, SIDE_SPIN_GAIN, SLIDE_DECEL, speedForDistance, VERTICAL_SPIN_GAIN } from '../physics/index.ts'
 import { canPlaceCue, COLOURS, inspect, nominate, placeCue, RED } from '../rules/index.ts'
 import { banks, doubles } from './cushions.ts'
 import { baulkOptions } from './safety.ts'
 import { escapeLines } from './escapes.ts'
+import { bankFan } from './rebounds.ts'
 import { handSpots } from '../rules/geometry.ts'
 import { clamp, cross, diameter, distance, dot, lanes, offset, options, pocketLine,
   rotate, thinLine, unit, worth } from './geometry.ts'
@@ -21,13 +22,14 @@ function stroke(direction: Point, power: number, vertical = 0): Shot {
 /** Correct squirt first. On a direct pot, also estimate the lateral
  * displacement accumulated as the tilted spin axis brings the ball to roll. */
 export function withSide(plan: Plan, side: number, travel = 0): Plan {
-  const shot = { ...plan.shot, side }
+  const v = cueSpeed(plan.shot.power, plan.shot.vertical, plan.shot.side)
+  const shot = { ...plan.shot, side, power: powerForSpeed(v, plan.shot.vertical, side) }
   const tangent = initialDirection(shot)
   const squirt = Math.atan2(cross(tangent, shot.direction), dot(tangent, shot.direction))
   let curve = 0
   if (travel > 0 && shot.vertical * VERTICAL_SPIN_GAIN < 1) {
-    const v = cueSpeed(shot.power), top = VERTICAL_SPIN_GAIN * shot.vertical
-    const lateral = side * Math.sin(shot.elevation) + top * Math.sin(squirt)
+    const top = VERTICAL_SPIN_GAIN * shot.vertical
+    const lateral = SIDE_SPIN_GAIN * side * Math.sin(shot.elevation) + top * Math.sin(squirt)
     const rollSpeed = v * (2.5 + top) / 3.5
     const slide = Math.min(travel, (v * v - rollSpeed ** 2) / (2 * SLIDE_DECEL))
     const endSpeed = Math.sqrt(v * v - 2 * SLIDE_DECEL * slide)
@@ -132,7 +134,7 @@ type Route = Lane & Setup
 export function attack(route: Route, extra = .5, vertical = 0): Plan {
   const { target, pocket, cut, cueLength, direction, length, kind } = route
   const impact = initialSpeed(length + extra) / (.986 * cut)
-  const power = powerForSpeed(initialSpeed(cueLength, impact, vertical))
+  const power = powerForSpeed(initialSpeed(cueLength, impact, vertical), vertical)
   const { placement, freeBall, nomination } = route
   return { placement, freeBall, nomination, target: target.i, pocket, kind, shot: stroke(direction, power, vertical) }
 }
@@ -197,6 +199,9 @@ export function escapePlans(frame: Frame, on = options(frame), placement = place
       travelPower(Math.min(19, effort + .75)) + (firm ? .115 : 0))
     return { ...setupFor(frame, target, placement), target: target.i, kind: 'escape', pocket: null, shot }
   })
+  const projected = bankFan(frame.balls, cue, on).map(({ shot, target }): Plan => ({
+    ...setupFor(frame, target, placement), target: target.i, kind: 'escape', pocket: null, shot
+  }))
   const regular = sweep(false), firm = sweep(true)
   const mirrored: Plan[][] = []
   for (const depth of [1, 2, 3]) {
@@ -212,7 +217,7 @@ export function escapePlans(frame: Frame, on = options(frame), placement = place
     mirrored.push([...paths.slice(0, 2), ...variants, ...paths.slice(2)])
   }
   // Do not let the first cushion or the first speed consume the budget.
-  const routes = [regular, mirrored[0], firm, mirrored[1], mirrored[2]]
+  const routes = [projected, regular, mirrored[0], firm, mirrored[1], mirrored[2]]
   for (let i = 0; i < Math.max(...routes.map(r => r.length)); i++) {
     for (const group of routes) if (group[i]) plans.push(group[i])
   }

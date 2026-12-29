@@ -3,8 +3,10 @@ import type { Point } from '../game/types.ts'
 
 // One construction for the rendered cloth and the analytic collision surfaces.
 // Each pocket facing is tangent to a circular knuckle, then to the long rail.
-const corner = { cut: .0865, radius: .055, angle: Math.PI / 4, facing: .042 }
-const middle = { cut: .081, radius: .035, angle: Math.PI / 2, facing: .018 }
+const corner = { cut: .116, radius: .070, angle: 40 * Math.PI / 180, facing: .043 }
+const middle = { cut: .098, radius: .038, angle: Math.PI / 2, facing: .027 }
+
+const maxCut = Math.max(corner.cut, middle.cut)
 
 export const cushionPaths: Point[][] = []
 export const flats: { x: number, z: number, nx: number, nz: number, length: number }[] = []
@@ -81,7 +83,7 @@ export function traceRail(px: number, pz: number, vx: number, vz: number, r: num
   }
   const ax = Math.abs(px), az = Math.abs(pz)
   const reach = r + t * (Math.abs(vx) + Math.abs(vz))
-  if (az + reach < B - .09 || (ax - reach > .09 && ax + reach < A - .09)) return t
+  if (az + reach < B - maxCut || (ax - reach > middle.cut && ax + reach < A - corner.cut)) return t
   for (let j = 0; j < knuckles.length; j++) {
     const k = knuckles[j]
     const x = px - k.x, z = pz - k.z

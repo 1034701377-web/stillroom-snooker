@@ -1,11 +1,11 @@
 import type { Ball, Point, Shot, Simulation } from '../game/types.ts'
 import { bodies, dt, emptySimulation, hz, SightTrace } from './flight.ts'
-import { bed } from './bed.ts'
+import { bed, pocketSteps } from './bed.ts'
 import { collide, cushion, kick, splitHit, strike, type Body } from './contact.ts'
 import { observe } from './stroke.ts'
 import { nextHit } from './sweep.ts'
 
-export { cueSpeed, initialDirection, powerForSpeed, rollingDistance, speedForDistance, SLIDE_DECEL, VERTICAL_SPIN_GAIN } from './contact.ts'
+export { cueSpeed, initialDirection, powerForSpeed, rollingDistance, speedForDistance, SLIDE_DECEL, SIDE_SPIN_GAIN, VERTICAL_SPIN_GAIN } from './contact.ts'
 
 export function rotationsFor(balls: readonly Ball[]) {
   const q = new Float32Array(4 * balls.length)
@@ -86,12 +86,13 @@ function run(balls: readonly Ball[], shot: Shot, options?: TrialOptions, trace?:
     const stroke = observe(cue, live, tip, sim)
     wake(cue)
     let clearance = 0
-    // Kicks are centred between trajectory samples. Within each interval
-    // resolve time-of-impact order, including chains through the packed reds.
-    for (let tick = 0; moving.length && tick < 40 * hz; tick++) {
-      for (const b of moving) kick(b, tick ? dt : dt * .5)
-      let left = dt
-      const end = (tick + 1) / hz
+    let previousStep = 0
+    const advance = (start: number, end: number, step: number) => {
+      // Kicks are centred between neighbouring trajectory samples, also
+      // when the solver changes resolution at a pocket.
+      for (const b of moving) kick(b, (previousStep + step) * .5)
+      previousStep = step
+      let left = step
       while (left > 1e-12) {
         const { t, first: a, second: b, nx, nz, gap } = nextHit(live, moving, left, clearance)
         clearance = gap
@@ -103,9 +104,9 @@ function run(balls: readonly Ball[], shot: Shot, options?: TrialOptions, trace?:
           body.z += body.vz * t
         }
         left -= t
-        if (trace?.advance(cue, a, b, end - left)) return sim
+        if (trace?.advance(cue, a, b, end - left)) return true
         if (!a) break
-        const at = Math.max(tick / hz, end - left)
+        const at = Math.max(start, end - left)
         if (options?.contacts && !sim.firstHits.length && (a === cue || b === cue)) {
           options.contacts.push({ kind: b ? 'ball' : 'cushion', x: cue.x, z: cue.z })
         }
@@ -130,7 +131,7 @@ function run(balls: readonly Ball[], shot: Shot, options?: TrialOptions, trace?:
       }
       for (let i = moving.length - 1; i >= 0; i--) {
         const b = moving[i]
-        bed(b, end, sim, dt)
+        bed(b, end, sim, step)
         if (b.pocket >= 0) clearance = 0
         if (b.active ? b.vx || b.vy || b.vz || b.sx || b.sy || b.sz || b.pocket >= 0 : b.y > -.15) continue
         b.restedAt = end
@@ -138,6 +139,15 @@ function run(balls: readonly Ball[], shot: Shot, options?: TrialOptions, trace?:
         moving.splice(i, 1)
       }
       stroke.tick(end)
+      return false
+    }
+    for (let tick = 0; moving.length && tick < 40 * hz; tick++) {
+      const end = (tick + 1) / hz
+      const steps = pocketSteps(moving, dt)
+      const step = dt / steps
+      for (let j = 0; j < steps && moving.length; j++) {
+        if (advance((tick + j / steps) / hz, (tick + (j + 1) / steps) / hz, step)) return sim
+      }
       sim.duration = end
       // Keep the arc below a half-turn even on hard screws and breaks.
       if (rotation && ((tick + 1) % 4 === 0 || moving.some(b =>

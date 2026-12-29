@@ -1,3 +1,4 @@
+import { HALF_LENGTH } from '../../game/table.ts'
 import { cushionPaths } from '../../physics/geometry.ts'
 import type { Point } from '../../game/types.ts'
 import { mix, offset, outside, TAU, unit } from './stock.ts'
@@ -54,7 +55,7 @@ export function rails(stock: Stock) {
     const left = path.length / 2 - 1, right = left + 1
     const t = unit(path[left], path[right])
     const n = outside(t)
-    const setback = (point: Point) => Math.abs(point.x) < .1 ? 0 : .019
+    const setback = (point: Point) => Math.abs(point.x) < HALF_LENGTH / 2 ? 0 : .019
     const a = offset(path[left], t, -setback(path[left]))
     const b = offset(path[right], t, setback(path[right]))
     const length = Math.hypot(a.x - b.x, a.z - b.z)

@@ -129,8 +129,10 @@ export function bed(group: Group, materials: Stock, nap: ReturnType<typeof wool>
   // Triangulate each pocket locally. Slivers running between opposing jaws
   // can fall below raster precision when the player's eye is near the bed.
   const points: Vector2[] = [], faces: number[] = []
-  const xs = [-A - .096, -A + .10, -.105, .105, A - .10, A + .096]
-  const zs = [-B - .096, -B + .105, B - .105, B + .096]
+  // Leave slate behind the back leather, including the deeper middle wells.
+  const apron = Math.max(...POCKETS.map(p => Math.abs(p.z) - B + p.r)) + .006
+  const xs = [-A - apron, -A + .10, -.105, .105, A - .10, A + apron]
+  const zs = [-B - apron, -B + .105, B - .105, B + apron]
   for (let i = 1; i < xs.length; i++) {
     for (let j = 1; j < zs.length; j++) {
       const x0 = xs[i - 1], x1 = xs[i], z0 = zs[j - 1], z1 = zs[j]
@@ -143,7 +145,7 @@ export function bed(group: Group, materials: Stock, nap: ReturnType<typeof wool>
         }
         for (let k = 0; k <= 12; k++) {
           const n = radial((side + k / 12) * Math.PI / 2)
-          perimeter.push(new Vector2(x + (n.x - Math.sign(x)) * .075, z + (n.z - Math.sign(z)) * .075))
+          perimeter.push(new Vector2(x + (n.x - Math.sign(x)) * (apron - .021), z + (n.z - Math.sign(z)) * (apron - .021)))
         }
       })
       const hole = POCKETS.findIndex(p => p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1)

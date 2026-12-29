@@ -20,18 +20,37 @@ export const SLIDE_DECEL = 2.85
 /** Ratio R*omega/speed at maximum follow. The cue tip's geometric reach
  * exceeds the effective lever once tip compression and slip are included. */
 export const VERTICAL_SPIN_GAIN = 1
+export const SIDE_SPIN_GAIN = 1.18
 const roll = .105
 const drag = .172
 
-/** Progressive stroke response with finer control around pocket weight. */
-export function cueSpeed(power: number) {
-  const p = Math.min(1, Math.max(0, power))
-  return p * (4.1 + 4.9 * p)
+// The soft-stroke and break ranges meet with the same value and slope.
+// Taper the offset below pocket weight so a feather touch tends to zero.
+const knee = .16, offset = .12
+const drive = 3.47, acceleration = 5.99
+const softDrive = drive + 2 * offset / knee
+const softAcceleration = acceleration - offset / (knee * knee)
+
+// Off-centre strikes divert some of the impulse into rotation. Share the
+// same transfer with the inverse used for position play.
+function transfer(vertical: number, side: number) {
+  return 1 - .12 * TIP_OFFSET ** 2 * Math.min(1, vertical * vertical + side * side)
 }
 
-export function powerForSpeed(speed: number) {
-  const v = Math.max(0, Math.min(9, speed))
-  return 2 * v / (4.1 + Math.sqrt(4.1 ** 2 + 19.6 * v))
+export function cueSpeed(power: number, vertical = 0, side = 0) {
+  const p = Math.min(1, Math.max(0, power))
+  const speed = p < knee ? p * (softDrive + softAcceleration * p) : offset + p * (drive + acceleration * p)
+  return speed * transfer(vertical, side)
+}
+
+export function powerForSpeed(speed: number, vertical = 0, side = 0) {
+  speed /= transfer(vertical, side)
+  if (speed >= cueSpeed(1)) return 1
+  const soft = speed < cueSpeed(knee)
+  const v = Math.max(0, soft ? speed : speed - offset)
+  const a = soft ? softAcceleration : acceleration
+  const b = soft ? softDrive : drive
+  return 2 * v / (b + Math.sqrt(b * b + 4 * a * v))
 }
 
 /** Travel in natural roll under dv/dt = -roll - drag*v. */
@@ -84,26 +103,35 @@ export function kick(b: Body, dt: number) {
   b.sz = -b.vx
 }
 
+// Torsional drag remains after the centre stops. A finite contact patch
+// damps fast spin more strongly and brings the tail to exact rest.
+export function dampSide(b: Motion, dt: number) {
+  const loss = (.22 + .36 * Math.abs(b.sy)) * dt
+  b.sy = Math.sign(b.sy) * Math.max(0, Math.abs(b.sy) - loss)
+}
+
+export const clothThreshold = .30, clothRestitution = .435
+
 export function bounce(b: Motion, incoming: number) {
-  const up = incoming > .30 ? incoming * .435 : 0
+  const up = incoming > clothThreshold ? incoming * clothRestitution : 0
   // Short vertical impulses below the rebound threshold stay in the nap.
   slip(b, .115 * (incoming + up))
   b.vy = up
 }
 
 function launch(b: Motion, shot: Shot) {
-  const speed = cueSpeed(shot.power)
   const d = shot.direction, len = Math.sqrt(d.x * d.x + d.z * d.z)
   const x = d.x / len, z = d.z / len
   const elevation = Math.min(Math.PI / 3, Math.max(0, shot.elevation))
   const c = Math.cos(elevation), s = Math.sin(elevation)
   const scale = 1 / Math.max(1, Math.sqrt(shot.side ** 2 + shot.vertical ** 2))
   const side = shot.side * scale * TIP_OFFSET, follow = shot.vertical * scale * TIP_OFFSET
+  const speed = cueSpeed(shot.power, shot.vertical, shot.side)
   const forwardSpin = speed * VERTICAL_SPIN_GAIN * shot.vertical * scale
-  const sideSpin = speed * shot.side * scale
+  const sideSpin = SIDE_SPIN_GAIN * speed * shot.side * scale
   // Squirt is opposite to tip offset. With an elevated cue, the horizontal
   // spin component subsequently curves the path back across the initial line.
-  const squirt = side * .06
+  const squirt = side * (.115 - .037 * side * side)
   const v = speed * c / Math.sqrt(1 + squirt * squirt)
   b.vx = v * (x + squirt * z)
   b.vz = v * (z - squirt * x)
@@ -214,28 +242,40 @@ export function splitHit(a: Body, b: Body, all: Body[], at: number) {
 export function cushion(b: Body, nx: number, nz: number) {
   const speed = -(b.vx * nx + b.vz * nz)
   if (speed <= 0) return 0
-  // A firm impact compresses more rubber and loses more normal velocity.
-  const restitution = .86 - .08 * speed / (1.5 + speed)
-  const normal = speed * (1 + restitution)
   // The rail nose is above centre. Project the contact patch's slip onto
   // the rail, including running side and the tilted horizontal spin axis.
   const h = .34, l = Math.sqrt(1 - h * h)
   const travel = -b.vx * nz + b.vz * nx
   const spinNormal = b.sx * nx + b.sz * nz
   const spinAlong = -b.sx * nz + b.sz * nx
-  // Horizontal and vertical slip share one Coulomb friction budget. The
-  // slate constrains vertical motion, leaving a torque about the rail.
+  // A hard normal impact, backspin and a shallow brush each reduce
+  // restitution. Use dimensionless local ratios on curved jaws as well.
+  const draw = Math.min(1, Math.max(0, -spinAlong / speed))
+  const glance = travel * travel / (travel * travel + 4 * speed * speed)
+  const restitution = .959 - .04 * speed / (2 + speed) - .05 * draw - .055 * glance
+  const normal = speed * (1 + restitution)
+  // Couple the two friction impulses with an elliptical limit. The rubber
+  // grips a little more strongly when the ball is still drawing back.
   const slipT = travel + h * spinNormal + l * b.sy
   const slipY = b.vy - l * spinAlong
-  const friction = .19 * normal
-  const scale = Math.min(1 / 3.5, friction / (Math.hypot(slipT, slipY) || 1))
-  const tangential = -slipT * scale
+  const shear = slipT * (.252 + .165 * draw)
+  const vertical = slipY / 3.5
+  const scale = 1 / Math.max(1, Math.hypot(shear / .146, vertical / .107) / normal)
+  const tangential = -shear * scale
   b.vx += normal * nx - tangential * nz
   b.vz += normal * nz + tangential * nx
   b.sy += 2.5 * l * tangential
-  const turn = 2.5 * l * slipY * scale
+  // The bed supports a grounded ball. In flight the same impulse must
+  // change the vertical velocity as well as spin, even on descent.
+  const lift = vertical * Math.min(1, 1.28 * scale)
+  if (b.y > b.r || b.vy > 0) b.vy -= lift
+  else if (b.y < b.r || b.vy < 0) {
+    // Below the lip the nose bears down on the ball. Friction can slow a
+    // fall, but cannot flick the ball back up through the overhanging jaw.
+    b.vy = Math.min(0, b.vy - lift)
+  }
+  const turn = 2.5 * l * lift
   b.sx += 2.5 * h * tangential * nx - turn * nz
   b.sz += 2.5 * h * tangential * nz + turn * nx
-  if (b.y > b.r) b.vy -= Math.min(speed * .12, .18)
   return speed
 }

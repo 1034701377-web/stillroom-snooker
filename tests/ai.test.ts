@@ -4,11 +4,12 @@ import { chooseTurn, executeCandidate, loadProfile, newProfile, observeShot, rec
 import { lanes } from '../src/ai/geometry.ts'
 import { deliver, execution } from '../src/ai/profile.ts'
 import { attack, seeds } from '../src/ai/seeds.ts'
-import { cueLift, firstAim } from '../src/game/aim.ts'
+import { cueLift } from '../src/game/aim.ts'
+import { HALF_LENGTH, RADIUS } from '../src/game/table.ts'
 import type { Frame } from '../src/game/frame.ts'
 import type { Shot } from '../src/game/types.ts'
 import { simulate } from '../src/physics/index.ts'
-import { canPlaceCue, newFrame, nominate, placeCue, settle, targets, validateShot } from '../src/rules/index.ts'
+import { canPlaceCue, newFrame, nominate, placeCue, settle, validateShot } from '../src/rules/index.ts'
 
 function position(ballOn: number, ...balls: [number, number, number][]) {
   const f = newFrame(0, 1872)
@@ -49,10 +50,9 @@ test('break-off trials leave the live rack intact and the stroke clips an outsid
 })
 
 test('rail-side candidate predictions replay at their reported elevation', () => {
-  const rack = newFrame(0, 1)
-  const opening = { direction: firstAim(rack.balls, targets(rack), true),
-    power: .41, side: 0, vertical: 0, elevation: .035 }
-  const frame = settle(rack, opening, simulate(rack.balls, opening, { record: false }))
+  // Place the white 3 mm off the rail. A break-off is not guaranteed to
+  // finish there when the cushion or pack response changes.
+  const frame = position(2, [0, -HALF_LENGTH + RADIUS + .003, .12], [1, -.8, .06], [21, 1.46, 0])
   const request = { frame, difficulty: 'matched' as const, seed: 1, budgetMs: 15_000 }
   const decision = chooseTurn(request)
   assert.ok(decision.shot && decision.shot.elevation > .2)

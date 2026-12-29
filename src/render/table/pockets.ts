@@ -1,4 +1,4 @@
-import { POCKETS } from '../../game/table.ts'
+import { HALF_WIDTH, POCKETS } from '../../game/table.ts'
 import type { Point } from '../../game/types.ts'
 import { mix, offset, radial, TAU } from './stock.ts'
 import type { Profile, Stock } from './stock.ts'
@@ -15,6 +15,7 @@ export function pocket(stock: Stock, a: RailEnd, b: RailEnd) {
   const distance = (p: Point) => Math.hypot(a.jaw.x - p.x, a.jaw.z - p.z)
   const p = POCKETS.reduce((best, q) => distance(best) < distance(q) ? best : q)
   const middle = p.x === 0
+  const back = HALF_WIDTH + .134 - Math.abs(p.z)
   const count = middle ? 28 : 40
   const opening = sweep(p, a.jaw, b.jaw)
   const iron = sweep(p, a.edge, b.edge)
@@ -24,10 +25,10 @@ export function pocket(stock: Stock, a: RailEnd, b: RailEnd) {
     const da = n.x * a.normal.x + n.z * a.normal.z, db = n.x * b.normal.x + n.z * b.normal.z
     // The outer casting is tangent to both straight rails. The smaller
     // inner contour meets the exact endpoints of the two rubber facings.
-    const r = middle ? .097 / da + .002 * Math.sin(Math.PI * t)
-      : .113 / (Math.min(da, db) >= 0 ? 1 : Math.max(da, db))
+    const r = middle ? back / da + .002 * Math.sin(Math.PI * t)
+      : back / (Math.min(da, db) >= 0 ? 1 : Math.max(da, db))
     const edge = offset(p, n, r)
-    const jaw = offset(p, opening(t), distance(p) + (.05 - distance(p)) * Math.sin(Math.PI * t))
+    const jaw = offset(p, opening(t), distance(p) + (p.r - distance(p)) * Math.sin(Math.PI * t))
     const end = t < .5 ? a : b
     const ease = Math.min(1, Math.min(t, 1 - t) * 5)
     const crown = mix(end.crown, mix(jaw, edge, .29), ease)

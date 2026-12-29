@@ -29,6 +29,7 @@ const challenge = { seed: 487, budgetMs: 15_000, maxTrials: 96, difficulty: 'cha
 test('multi-cushion escapes handle a narrow gap, a rail and a triangle on both sides of the table', () => {
   const drills: Layout[] = [
     { 0: [-.82, .18], 1: [1.32, -.12], 16: [-.76, .17], 17: [-.82, .24], 18: [-.88, .18], 19: [.39, -.65] },
+    { 0: [.832, .195], 1: [-1.341, -.218], 16: [.776, .18], 17: [.833, .258], 18: [.89, .2], 19: [-.373, -.641] },
     { 0: [-.8, .84], 1: [1.29, .04], 16: [-.738, .811], 17: [-.84, .752], 18: [-.78, .748], 19: [-.95, .818] },
     { 0: [.8, -.18], 1: [-.79, .6], 16: [.72, -.14], 17: [.775, -.25], 18: [.87, -.18], 19: [.9, .4] }
   ]
@@ -51,6 +52,22 @@ test('multi-cushion escapes handle a narrow gap, a rail and a triangle on both s
     assert.equal(contacts.at(-1)?.kind, 'ball')
     assert.deepEqual(sim.firstHits, [1])
   }
+})
+
+test('a candidate out of a three-ball trap must survive cue clearance and the full collision solver', () => {
+  const frame = position({ 0: [.794, .188], 1: [-1.498, .049], 16: [.74, .182],
+    17: [.797, .249], 18: [.849, .188], 19: [-.413, -.637] })
+  assert.ok(snooker(frame.balls, frame.ballOn, frame.balls[0]).snookered)
+  const decision = chooseTurn({ ...challenge, frame })
+  const best = decision.shortlist[0]
+  assert.equal(best.predicted.foulCode, 0)
+  assert.ok(decision.shot && decision.trials <= challenge.maxTrials)
+  // Test the chosen line before injecting the player's execution errors.
+  const contacts: CueContact[] = []
+  const sim = simulate(frame.balls, best.shot, { contacts, record: false })
+  assert.equal(settle(frame, best.shot, sim).last!.foulCode, 0)
+  assert.deepEqual(sim.firstHits, [1])
+  assert.ok(contacts.filter(c => c.kind === 'cushion').length >= 2)
 })
 
 test('a boxed-in player attempts a stroke, with the normal foul and referee response', () => {
@@ -123,6 +140,16 @@ test('a return line cannot supplant an open red, or infer pace from different co
     predicted: { ...candidate.predicted, cue: { x: -.63, z: .31 } } }
   assert.equal(returnPace(lines, { ...stronger, predicted: { ...stronger.predicted, firstHits: [0] } }), undefined)
   assert.equal(returnPace(lines, { ...stronger, shot: { ...stronger.shot, direction: lanes[1].shot.direction } }), undefined)
+  assert.equal(returnPace(lines, { ...stronger, shot: { ...stronger.shot, vertical: .32 } }), undefined)
+  const other = stronger.target === 1 ? 2 : 1
+  assert.equal(returnPace(lines, { ...stronger, target: other,
+    predicted: { ...stronger.predicted, firstHits: [other] } }), undefined)
   const refined = returnPace(lines, stronger)
   assert.ok(refined && refined.shot.power > stronger.shot.power && refined.shot.power <= .79)
+
+  lines.clear()
+  const home = { ...candidate.predicted, cue: { x: BAULK - .3, z: .14 } }
+  assert.equal(returnPace(lines, { ...candidate, predicted: home }), undefined)
+  const window = returnPace(lines, { ...stronger, predicted: { ...home, cue: { x: BAULK - .1, z: .12 } } })
+  assert.equal(window?.shot.power, (candidate.shot.power + stronger.shot.power) / 2)
 })
