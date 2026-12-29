@@ -24,8 +24,8 @@
   --pc-foul: #c00;
   --pc-danger: #ff6e6e;
   --pc-warn: #f93;
-  --pc-info: #2eb4fc;
-  --pc-ok: #093;
+  --pc-info: #d2dce9;
+  --pc-ok: #dfbd84;
   --left: max(20px, env(safe-area-inset-left));
   --right: max(20px, env(safe-area-inset-right));
   --top: max(10px, env(safe-area-inset-top));
@@ -69,23 +69,79 @@ button svg { display: block; flex: none }
 button.icon svg { width: 24px; height: 24px }
 button.key { font-weight: 700; box-shadow: inset 0 1px #fffc, inset 0 -2px #a29e92 }
 a { color: var(--pc-amber) }
-#menu { position: absolute; left: 0; top: 50%; transform: translateY(-50%); display: grid; gap: 4px }
+#home {
+  --inset: max(var(--left), clamp(32px, 6vw, 128px));
+  --gilt: #e4be82;
+  position: absolute; inset: 0;
+  background:
+    linear-gradient(90deg, #0b0909ed, #0b0909a8 21%, #100b091e 50%, transparent 68%),
+    linear-gradient(0deg, #0a080879, transparent 21%, transparent 83%, #0a08084d);
+}
+.foyer {
+  position: absolute; left: var(--inset); top: 48%; transform: translateY(-50%);
+  display: grid; justify-items: start; gap: clamp(34px, 7.3vh, 104px);
+}
+.foyer h1 {
+  margin: 0; font-weight: 700; line-height: 1; color: #f2eadc; text-transform: uppercase;
+  font-size: clamp(52px, min(6.85vw, 12vh), 136px); letter-spacing: .042em;
+  text-shadow: 0 4px 18px #0006;
+}
+.foyer h1 span {
+  display: flex; color: var(--gilt); margin: .55em .22em 0 .1em; gap: .95em; align-items: center;
+  font-size: max(15px, .245em); font-weight: 600; letter-spacing: .46em;
+}
+.foyer h1 span::before, .foyer h1 span::after {
+  content: ''; height: 1px; background: currentColor; opacity: .63; flex: 1;
+}
+.foyer h1 span::after { margin-left: -.46em }
+#menu { display: grid; justify-items: start; margin-left: -.08em }
 #menu button {
-  justify-content: flex-start; padding-left: clamp(24px, 4vw, 80px); border-radius: 0 2px 2px 0;
-  width: clamp(236px, 23vw, 408px); height: clamp(44px, 8.25vh, 84px); background: rgba(15,13,5,.84);
-  font-size: clamp(24px, 2.3vw, 42px); font-weight: 700; letter-spacing: .08em;
-  transition: background-color .18s, color .18s, padding-left .18s;
+  position: relative; justify-content: flex-start;
+  min-width: clamp(183px, 17vw, 360px); height: clamp(46px, 8vh, 82px); padding: 0;
+  font-weight: 600; font-size: clamp(24px, min(2.23vw, 4.6vh), 42px); letter-spacing: .075em;
+  background: transparent; color: #eee9df; text-shadow: 0 2px 6px #000c;
+  transition: padding .19s ease-out, color .19s;
 }
-#menu button:hover, #menu button:focus-visible {
-  padding-left: clamp(32px, 5vw, 96px); background: var(--pc-slab-solid); color: var(--pc-amber);
+#menu button::before {
+  content: ''; width: .32em; height: .32em; border-radius: 50%; background: var(--gilt);
+  position: absolute; left: 0; top: calc(50% - .16em); box-shadow: 0 0 .48em #ffb85a45;
+  opacity: 0; transform: translateX(-.45em); transition: transform .19s, opacity .19s;
 }
-.home-tools { position: absolute; top: var(--top); right: var(--right); display: flex; gap: 2px }
-.home-tools button { background: var(--pc-slab) }
-#record { position: absolute; bottom: var(--bottom); left: var(--left); padding: 0; background: none; box-shadow: none;
-  font-size: 16px; color: var(--pc-soft); letter-spacing: .1em; text-shadow: 0 1px 4px black }
-#record i { width: 7px; height: 7px; background: var(--pc-muted); border-radius: 50% }
-#record[aria-pressed=true] i { background: var(--pc-amber) }
-#record:hover { color: white }
+#menu button:is(:hover,:focus-visible) { color: var(--gilt); padding-left: .92em; outline: none }
+#menu button:is(:hover,:focus-visible)::before { opacity: 1; transform: none }
+.home-tools { position: absolute; top: max(var(--top), 2.2vh); right: max(var(--right), 2.1vw); display: flex; gap: 3px }
+.home-tools button { background: #0a080868; color: #e6e0d7; text-shadow: 0 2px #0009 }
+.home-tools button.icon svg { width: 22px; height: 22px; filter: drop-shadow(0 1px 2px #0005) }
+.home-tools button:hover { background: #211913cf; color: var(--gilt) }
+.home-foot {
+  left: var(--inset); bottom: max(var(--bottom), 3vh); position: absolute;
+  display: flex; align-items: center; gap: clamp(16px, 1.7vw, 38px);
+}
+.home-foot button, #record { padding: 0; background: none; box-shadow: none; gap: .56em; color: #c1b9ad;
+  font-size: clamp(15px, 1.18vw, 22px); letter-spacing: .105em; text-shadow: 0 1px 4px black }
+.home-foot button + button::before { content: ''; height: 1em; width: 1px; background: #fff2dc47; margin-right: .48em }
+#record i { width: .44em; height: .44em; box-shadow: inset 0 0 0 1px #ccc; border-radius: 50% }
+#record span { color: #9e9489 }
+#record[aria-pressed=true] i { background: var(--gilt); box-shadow: 0 0 .4em #f8c06744 }
+#record[aria-pressed=true] span { color: var(--gilt) }
+#record:hover, .home-foot button:hover { color: white; background: none }
+@media (max-aspect-ratio: 92/100) {
+  #home {
+    --inset: max(var(--left), 8vw);
+    background: linear-gradient(155deg, #0e0a09b5, #0e0a0900 58%), linear-gradient(0deg, #070505bc, transparent 15%);
+  }
+  .foyer { top: max(calc(var(--top) + 68px), 13vh); gap: clamp(19px, 4vh, 66px); transform: none }
+  .foyer h1 { font-size: min(14vw, 8.1vh) }
+  #menu button { height: clamp(42px, 5.65vh, 68px); font-size: clamp(21px, 2.9vh, 34px) }
+}
+@media (max-height: 510px) {
+  .foyer { top: 45%; gap: clamp(14px, 5vh, 28px); transform: translateY(-50%) }
+  .foyer h1 { font-size: clamp(35px, 11.5vh, 53px) }
+  .foyer h1 span { font-size: 13px; margin-top: .27em }
+  #menu button { min-height: 0; height: clamp(32px, 11vh, 46px); font-size: 21px }
+  .home-foot { bottom: var(--bottom) }
+  .home-foot button, #record { min-height: 32px; font-size: 14px }
+}
 dialog {
   width: min(400px, 94vw); max-height: 94dvh; overflow: auto; overscroll-behavior: contain;
   border: none; padding: 24px; border-radius: 3px; box-shadow: var(--shadow);
@@ -121,9 +177,9 @@ dialog > .key { min-width: 112px }
 .split button { flex: 1 }
 .level { text-align: left; justify-content: space-between; font-size: 24px; padding: 9px 16px; line-height: 1.16 }
 .level small { display: block; text-transform: none; letter-spacing: .04em; font-size: 17px; font-weight: 400; color: var(--pc-soft) }
-.easy { --level: #8ea31a }
-.matched { --level: #b69530 }
-.challenge { --level: #843424 }
+.easy { --level: #c7aa86 }
+.matched { --level: #dda854 }
+.challenge { --level: #d47a51 }
 .level:has(.rating) { box-shadow: inset 3px 0 var(--level) }
 .rating { display: inline-flex; flex: none; align-items: center; gap: 4px }
 .rating i { width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(to right, var(--level) var(--fill), var(--pc-line-soft) var(--fill)) }
@@ -150,7 +206,6 @@ th { width: 44%; font-weight: 500; text-transform: uppercase; font-size: 15px; c
 }
 @media (max-width: 580px) {
   :root { --left: max(9px, env(safe-area-inset-left)); --right: max(9px, env(safe-area-inset-right)) }
-  #menu button { width: 196px; height: 52px }
   dialog { padding: 18px 14px }
   .rating { gap: 3px }
   .rating i { width: 7px; height: 7px }
@@ -158,7 +213,6 @@ th { width: 44%; font-weight: 500; text-transform: uppercase; font-size: 15px; c
 @media (max-height: 510px) {
   dialog { padding-block: 14px }
   h2 { margin-bottom: 10px }
-  #menu button { font-size: 23px; width: 214px }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important }

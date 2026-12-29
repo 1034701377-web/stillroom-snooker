@@ -14,6 +14,19 @@ function pose(angle = 0): Pose {
 const sizes = [[1280, 800], [1280, 720], [1680, 720], [1024, 768], [834, 1112],
   [390, 844], [844, 390], [360, 780], [320, 568], [1440, 900]]
 
+test('the home composition leaves the rail clear of the menu and tools', () => {
+  for (const [w, h] of [...sizes, [630, 600], [768, 1024], [2560, 1080]]) {
+    const camera = new PerspectiveCamera(42, 1, .012, 52)
+    cameraRig(camera)({ ...pose(), mode: 'home' }, w, h, 1)
+    for (const x of [-A - .14, A + .14]) for (const z of [-B - .14, B + .14]) {
+      const p = new Vector3(x, .04, z).project(camera)
+      assert.ok(Math.abs(p.x) < .97 && Math.abs(p.y) < .95)
+      if (w / h < .92) assert.ok(p.y < .1 && p.y > -.8)
+      else assert.ok(p.x > -.6)
+    }
+  }
+})
+
 test('a change of stance can reverse from the current eye and then settle with zero fine-aim lag', () => {
   for (const [w, h] of sizes) {
     const eye = new PerspectiveCamera(42, 1, .012, 52)

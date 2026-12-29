@@ -81,11 +81,11 @@ function setup(panel: Panel, prefs: Preferences, driver: Driver) {
     </select></label>`
   switch (panel) {
     case 'duo':
-      return sheet('Duo Play', `<section>
+      return sheet('Two Players', `<section>
         <label class="choice">Seat 1<input id="first" value="Player 1" maxlength="18"></label>
         <label class="choice">Seat 2<input id="second" value="Player 2" maxlength="18"></label>
         <label class="choice">Allow retry<input type="checkbox" id="allow-retry"></label>
-        ${format}${clock}</section><div class="split">${cancel}${button('start-duo', 'Start match', 'primary')}</div>`, 'Local hotseat', false)
+        ${format}${clock}</section><div class="split">${cancel}${button('start-duo', 'Start match', 'primary')}</div>`, 'One device', false)
     case 'single': {
       const subtitles = ['Room for error', 'Adapts to your game', 'Tight safety and long pots']
       const rows = Object.entries(levels).map(([id, name], i) => {
@@ -94,7 +94,7 @@ function setup(panel: Panel, prefs: Preferences, driver: Driver) {
         return button('level-' + id, `<span>${name}<small>${subtitles[i]}</small></span><span class="rating" aria-hidden="true">${dots}</span>`, 'level ' + id)
       })
       return sheet('Select level', `<section>${rows.join('')}${format}${clock}</section>${cancel}`,
-        driver === 'local' ? 'Single Play' : driver === 'demo' ? 'Simulated LLM' : 'LLM opponent', false)
+        driver === 'local' ? 'Single Player' : driver === 'demo' ? 'Simulated LLM' : 'LLM opponent', false)
     }
     case 'practice':
       return sheet('Practice', `<section>
@@ -153,7 +153,7 @@ export function settings(p: Preferences) {
     ${toggle('record', 'Record shots', p.record)}
     ${toggle('dots', 'Cue ball dots', p.dots)}
     ${button('opponent', 'AI Opponent / LLM')}
-    </section><p>Single Play uses your shot statistics to adjust the opponent. They stay on this device.</p>`)
+    </section><p>With recording on, the AI learns from your shots in Single Player. Your statistics stay on this device.</p>`)
 }
 
 export function about() {
@@ -241,7 +241,7 @@ interface SheetState {
 
 export function dialog(page: Sheet, state: SheetState) {
   const { mode, frame, match, players, prefs, threeD, canReplay, canRetry, canConcede, driver, verdict } = state
-  const title = mode === 'single' ? 'Single Play' : mode === 'duo' ? 'Duo Play' : mode === 'online' ? 'Private Room' : 'Practice'
+  const title = mode === 'single' ? 'Single Player' : mode === 'duo' ? 'Two Players' : mode === 'online' ? 'Private Room' : 'Practice'
   const close = cancel
   let html = ''
   switch (page) {
@@ -296,7 +296,7 @@ export function dialog(page: Sheet, state: SheetState) {
           <label>Model<input id="model" autocomplete="off"></label>
           <label>API key<input id="secret" type="password" autocomplete="off"></label>
           <label>System prompt<textarea id="prompt" rows="2"></textarea></label>
-          <small>Single Play sends the table and chat to this endpoint on the opponent’s turn. The key stays in this tab.</small>
+          <small>Single Player sends the table and chat to this endpoint on the opponent’s turn. The key stays in this tab.</small>
         </div>
         <div id="connection" role="status">${driver === 'local' ? 'Local play' : driver === 'demo' ? 'Demo active' : 'Endpoint configured'}</div>
         </section><div class="split">${button('close', 'Back', 'key')}

@@ -258,6 +258,7 @@ function icons() {
   full.hidden = !document.fullscreenEnabled
   full.innerHTML = icon(document.fullscreenElement ? 'exit' : 'fullscreen')
   full.setAttribute('aria-label', document.fullscreenElement ? 'Exit full screen' : 'Full screen')
+  for (const tool of document.querySelectorAll<HTMLButtonElement>('.home-tools button')) tool.title = tool.ariaLabel ?? ''
   el('record').setAttribute('aria-pressed', String(prefs.record))
   el('record').querySelector('span')!.textContent = prefs.record ? 'On' : 'Off'
   director.cueDots = prefs.dots
@@ -991,8 +992,18 @@ function changeTurning(e: KeyboardEvent) {
 }
 
 function keyboard(e: KeyboardEvent) {
-  if (e.ctrlKey || e.metaKey || e.altKey || modal || !mode) return
+  if (e.ctrlKey || e.metaKey || e.altKey || modal) return
   const key = e.key.toLowerCase()
+  if (!mode) {
+    if (!el('home').hidden && (key === 'arrowdown' || key === 'arrowup')) {
+      e.preventDefault()
+      const choices = Array.from(el('menu').querySelectorAll('button'))
+      const i = choices.findIndex(b => b === document.activeElement)
+      const next = key === 'arrowdown' ? i + 1 : i < 0 ? choices.length - 1 : i - 1
+      choices[(next + choices.length) % choices.length].focus()
+    }
+    return
+  }
   if (e.target === el('words')) {
     if (key === 'escape') action('chat')
     return

@@ -29,6 +29,36 @@ function fit(az: number, tilt: number, aspect: number, fov: number, top: number,
   return required
 }
 
+// Place the four outer rail corners inside the title composition. Framing
+// in projected coordinates keeps the nearest pocket clear of the menu even
+// when the window changes from a phone in portrait to an ultrawide monitor.
+function openingFrame(w: number, h: number, tall: boolean) {
+  const aspect = w / h, square = clamp((1.56 - aspect) / .64, 0, 1)
+  const px = tall ? -3.75 : -3.57, pz = tall ? .97 : 1.58 - .46 * square
+  const rise = tall ? 1.6 : 1.39 + .43 * square
+  const az = Math.atan2(pz, px), flat = Math.hypot(px, pz)
+  const length = Math.hypot(flat, rise), tilt = Math.atan2(rise, flat)
+  const dx = px / flat, dz = pz / flat
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const x = sx * (HALF_LENGTH + .14), z = sz * (HALF_WIDTH + .14)
+    const along = dx * x + dz * z
+    const depth = length - along * flat / length
+    const u = (x * dz - z * dx) / depth, v = rise * along / (length * depth)
+    left = Math.min(left, u)
+    right = Math.max(right, u)
+    top = Math.min(top, v)
+    bottom = Math.max(bottom, v)
+  }
+  const l = tall ? .023 : clamp(.06 + (h < 510 ? 129 : 156) / w, .204, .326)
+  const r = tall ? .977 : .966
+  const scale = Math.min(aspect * (r - l) / (right - left), (tall ? .433 : .658) / (bottom - top))
+  const x = (1 - l - r) / 2 + (left + right) / 2 * scale / aspect
+  const y = .5 - (tall ? .89 : .969) + bottom * scale
+  const fov = 2 * Math.atan(.5 / scale) / radians
+  return { az, tilt, length, fov, x, y }
+}
+
 // Work in target-relative polar coordinates. A change of ends travels round
 // the white instead of crossing straight through the table or flipping at zenith.
 export function cameraRig(camera: THREE.PerspectiveCamera) {
@@ -45,15 +75,14 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
     let az = Math.atan2(-d.z, -d.x), tilt = pose.tilt
     let length: number, fov: number, x = 0, y = 0
     if (mode === 'home') {
-      const px = tall ? -3.75 : -3.36, pz = tall ? .97 : 1.59
-      const rise = tall ? 1.6 : 1.032
-      goal.set(0, tall ? .07 : .083, 0)
-      az = Math.atan2(pz, px)
-      tilt = Math.atan2(rise, Math.hypot(px, pz))
-      length = Math.hypot(px, rise, pz)
-      fov = tall ? clamp(64 / (aspect * 1.57), 49, 86) : clamp(38 * (1.64 / aspect) ** .65, 29, 58)
-      x = tall ? -.132 : -.178 - .035 * clamp((1.58 - aspect) * 4, 0, 1)
-      y = tall ? -.132 : -.053
+      goal.set(0, .04, 0)
+      const frame = openingFrame(w, h, tall)
+      az = frame.az
+      tilt = frame.tilt
+      length = frame.length
+      fov = frame.fov
+      x = frame.x
+      y = frame.y
     } else if (pose.editing) {
       const flat = mode === 'top'
       az = (tall ? Math.PI : Math.PI / 2) + (flat ? 0 : pose.azimuth)

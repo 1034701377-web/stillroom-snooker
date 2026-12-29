@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#0b100e">
+  <meta name="theme-color" content="#15110f">
   <meta name="description" content="Play snooker in a private 3D room. Play a local opponent, share a table with a friend or take a shot over again.">
   <title>Stillroom · Snooker</title>
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
@@ -24,14 +24,19 @@
         <button data-do="controls" data-icon="controls" class="icon" aria-label="Controls"></button>
         <button data-do="fullscreen" class="icon" aria-label="Full screen"></button>
       </div>
-      <nav id="menu" aria-label="Play">
-        <button data-do="single">Single Play</button>
-        <button data-do="duo">Duo Play</button>
-        <button data-do="practice">Practice</button>
-        <button data-do="private">Private Room</button>
+      <div class="foyer">
+        <h1>Stillroom <span>Snooker</span></h1>
+        <nav id="menu" aria-label="Play">
+          <button data-do="single">Single Player</button>
+          <button data-do="duo">Two Players</button>
+          <button data-do="practice">Practice</button>
+          <button data-do="private">Private Room</button>
+        </nav>
+      </div>
+      <div class="home-foot">
+        <button id="record" data-do="record" title="Use your shots on this device to adjust the AI"><i></i>Record shots <span></span></button>
         <button data-do="about">About</button>
-      </nav>
-      <button id="record" data-do="record">Record shots <i></i><span></span></button>
+      </div>
     </section>
     <section id="game" hidden>
       <button id="instant-replay" data-do="replay" data-icon="replay" class="icon" title="Replay last shot" aria-label="Replay last shot" hidden></button>
