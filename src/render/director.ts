@@ -220,6 +220,7 @@ export class Director {
       const { shot, before, sim } = replay.stroke
       const ms = now - this.started - contactMs
       const t = ms / 1000
+      scene.rolling = ms >= riseMs + standMs && !this.pausedAt
       if (scene.shot) scene.pullback = this.cueMotion!(t)
       if (t >= 0) {
         if (!this.struck && t < .24) this.sound.strike(shot, this.pan(before.balls[0]))
@@ -266,7 +267,7 @@ export class Director {
     pose.peek = this.aimOffsetYaw
     pose.crouchInspect = this.crouchInspect
     const lift = this.angleShot?.elevation ?? 0
-    pose.tilt = this.cueView ? Math.max(.213 + this.aimOffsetPitch, lift + .085)
+    pose.tilt = this.cueView ? Math.max(.188 + this.aimOffsetPitch, lift + .085)
       : this.crouchInspect ? .18 : this.tilt
     let display = scene
     if (!this.replay && this.lowering && scene.shot) {

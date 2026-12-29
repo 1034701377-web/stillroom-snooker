@@ -9,6 +9,7 @@ import { keyHeight } from './table/bed.ts'
 import { createTable } from './table.ts'
 import { createRoom, environment } from './room.ts'
 import { cameraRig } from './camera.ts'
+import { stillTable } from './still.ts'
 
 // The guide, target rings and placement ticks share one draw.
 function sight() {
@@ -174,11 +175,12 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   const key = new THREE.SpotLight(0xfff7e9, 43, 0, Math.PI / 3, .28, 2)
   key.position.set(0, keyHeight, 0)
   scene.add(key, key.target)
-  const equipment = createEquipment(), guides = sight()
+  const equipment = createEquipment(!!context.getContextAttributes()?.antialias), guides = sight()
   // The opaque bed hides most of the floor. Draw the interior after the
   // equipment and bed so covered fragments fail the depth test early.
   room.renderOrder = 3
   scene.add(room, table.group, equipment.group, guides.group)
+  const drawTable = stillTable(renderer, scene, camera, [room, table.group], [equipment.group, guides.group])
   for (const set of [room, table.group]) {
     set.updateMatrixWorld(true)
     set.traverse(part => {
@@ -203,14 +205,14 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     draw(picture, now) {
       const moving = setCamera(picture.pose, w, h, now)
       table.setEye(camera.position)
-      const { mode, zoom, tilt } = picture.pose
+      const { mode } = picture.pose
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
       for (const { mesh, bounds } of walls) mesh.visible = frustum.intersectsBox(bounds)
-      equipment.updateBalls(picture, mode === 'cue' || zoom > 1.35 || (mode === 'table' && tilt < .58))
+      equipment.updateBalls(picture)
       equipment.updateCue(picture.pose.cue, picture.shot, picture.pullback, picture.showPower3D,
         mode === 'cue' ? vp : undefined, picture.carry)
       guides.draw(picture, Math.max(w, h))
-      renderer.render(scene, camera)
+      drawTable(vp, !!picture.rolling && !moving, now)
       return moving
     },
     project(p, height = R) {

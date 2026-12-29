@@ -128,9 +128,9 @@ export function createCue() {
     const { direction, elevation, side, vertical } = shot
     // The tip first clears the bed, then moves to the side of the player's
     // shoulder. Keep the moving shaft, ferrule and cast shadow in one basis.
-    const pitch = elevation + (.095 - elevation) * carry
+    const pitch = elevation + (.012 - elevation) * carry
     const cos = Math.cos(pitch), sin = Math.sin(pitch)
-    const yaw = Math.atan2(direction.z, direction.x) - .235 * carry
+    const yaw = Math.atan2(direction.z, direction.x) - .034 * carry
     right.set(-Math.sin(yaw), 0, Math.cos(yaw))
     back.set(-right.z * cos, sin, right.x * cos)
     down.crossVectors(right, back)
@@ -143,11 +143,12 @@ export function createCue() {
     cue.position.set(ball.x, ball.y, ball.z)
       .addScaledVector(right, lateral).addScaledVector(down, -lift).addScaledVector(back, axial + pullback)
     if (carry) {
-      const slide = .12 * carry + 2.8 * carry ** 3
-      const sweep = .23 * carry + 1.08 * carry ** 3
+      const step = carry ** 8
+      const slide = .03 * carry + 3.5 * step
+      const sweep = .031 * carry + .76 * step
       cue.position.x -= direction.x * slide + direction.z * sweep
       cue.position.z += direction.x * sweep - direction.z * slide
-      cue.position.y += .18 * (1 - (1 - carry) ** 3) + .17 * carry
+      cue.position.y += .22 * carry
     }
     strip.visible = showPower
     if (showPower) {

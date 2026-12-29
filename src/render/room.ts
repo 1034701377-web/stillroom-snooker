@@ -71,7 +71,7 @@ function diffuser() {
       '#include <project_vertex>\ntoEye = cameraPosition - (modelMatrix * vec4(position, 1.)).xyz;')
     shader.fragmentShader = 'varying vec3 toEye;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
       float angle = abs(normalize(toEye).y);
-      outgoingLight *= .035 + .965 * smoothstep(.09, .44, angle);
+      outgoingLight *= .055 + 1.79 * smoothstep(.048, .33, angle);
       #include <opaque_fragment>
     `)
   }

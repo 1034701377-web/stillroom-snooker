@@ -184,7 +184,9 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       const dt = previous ? clamp(now - previous, 0, 80) : 16
       const k = moving ? 1 - Math.exp(-dt / (mode === 'cue' ? 24 : 57)) : 1
       focus.lerp(goal, k)
-      yaw += delta * k
+      // Assign the angle itself at rest. Repeatedly adding a wrapped 2π
+      // residue otherwise toggles the last bit of the projection matrix.
+      yaw = k === 1 ? az : yaw + delta * k
       pitch += (tilt - pitch) * k
       distance += (length - distance) * k
       ox += (x - ox) * k

@@ -1,20 +1,20 @@
 import {
   BackSide, BufferGeometry, Color, LinearSRGBColorSpace, DataTexture, LinearFilter, Float32BufferAttribute, Mesh,
-  MeshLambertMaterial, MeshStandardMaterial, ShapeUtils, Vector2
+  MeshLambertMaterial, ShaderMaterial, ShapeUtils, Vector2
 } from 'three'
 import type { Group } from 'three'
 import { BAULK, D_RADIUS, HALF_LENGTH as A, HALF_WIDTH as B, POCKETS, SPOTS } from '../../game/table.ts'
 import { offset, radial, TAU } from './stock.ts'
 import type { Profile, Stock, wool } from './stock.ts'
 
-export const clothColor = new Color().setRGB(.0094, .058, .0145, LinearSRGBColorSpace)
+export const clothColor = new Color().setRGB(.015, .072, .019, LinearSRGBColorSpace)
 export const keyHeight = 2.72
 const repeats = 17
 
 // The luminous centre is surrounded by a darker apron of cloth. The
 // diffuser is longer than it is wide, so the transverse gradient is steeper.
 export function bedIrradiance(x: number, z: number) {
-  const q = (x / 2.08) ** 2 + (z / 1.82) ** 2
+  const q = (x / 1.94) ** 2 + (z / 1.65) ** 2
   return .042 + .958 / (1 + q) ** 2.24
 }
 
@@ -48,47 +48,60 @@ function lightmap() {
 // Evaluate chalk in metres on the baize. Pixel coverage keeps the thin lines
 // continuous in a wide shot and clean when sighting along the cue.
 function baize(nap: ReturnType<typeof wool>) {
-  const material = new MeshStandardMaterial({ color: clothColor, ...nap })
-  const illumination = lightmap()
-  material.onBeforeCompile = shader => {
-    shader.uniforms.bedLight = { value: illumination }
-    shader.fragmentShader = 'uniform sampler2D bedLight;\n' + shader.fragmentShader.replace('#include <map_fragment>', /* glsl */ `
-      vec2 p = vMapUv * vec2(${2 * A / repeats}, ${2 * B / repeats});
-      vec2 b = p - vec2(${BAULK}, 0.);
-      float radius = length(b);
-      vec2 d = vec2(abs(b.x), abs(radius - ${D_RADIUS}));
-      vec2 px = max(fwidth(vec2(b.x, radius)), vec2(.0004));
-      float pile = texture2D(map, vMapUv).r;
-      // A second, skewed sample at a different scale breaks up the repeating
-      // pattern of warp and weft. Both fields are filtered in cloth space.
-      float flock = texture2D(map, mat2(.46, -.87, 1.74, .46) * vMapUv * .42).r;
-      float tuft = (pile - .735) + .29 * (flock - .735);
-      float width = .00119 + .00036 * tuft;
-      px = sqrt(px * px + vec2(.00000484));
-      vec2 lines = clamp((vec2(width) - d) / px + .5, vec2(0.), min(vec2(1.), 2. * width / px));
-      float chalk = max(lines.x, lines.y * (1. - smoothstep(-px.x, px.x, b.x)));
-      float deposit = clamp(.164 + .18 * tuft, .08, .28);
-      vec3 dye = mix(diffuseColor.rgb, vec3(.23, .31, .205), chalk * deposit);
+  return new ShaderMaterial({
+    uniforms: { baizeTint: { value: clothColor }, map: { value: nap.map }, bedLight: { value: lightmap() } },
+    vertexShader: /* glsl */ `
+      varying vec2 vMapUv;
+      varying vec3 toEye;
+      void main() {
+        vMapUv = uv;
+        toEye = cameraPosition - position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D map, bedLight;
+      uniform vec3 baizeTint;
+      varying vec2 vMapUv;
+      varying vec3 toEye;
+      void main() {
+        vec2 p = vMapUv * vec2(${2 * A / repeats}, ${2 * B / repeats});
+        vec2 b = p - vec2(${BAULK}, 0.);
+        float radius = length(b);
+        vec2 d = vec2(abs(b.x), abs(radius - ${D_RADIUS}));
+        vec2 px = max(fwidth(vec2(b.x, radius)), vec2(.0004));
+        float pile = texture2D(map, vMapUv).r;
+        // A second, skewed sample at a different scale breaks up the repeating
+        // pattern of warp and weft. Both fields are filtered in cloth space.
+        float flock = texture2D(map, mat2(.46, -.87, 1.74, .46) * vMapUv * .42).r;
+        float tuft = (pile - .735) + .29 * (flock - .735);
+        float width = .00117 + .00035 * tuft;
+        px = sqrt(px * px + vec2(.00000484));
+        vec2 lines = clamp((vec2(width) - d) / px + .5, vec2(0.), min(vec2(1.), 2. * width / px));
+        float chalk = max(lines.x, lines.y * (1. - smoothstep(-px.x, px.x, b.x)));
+        float deposit = clamp(.19 + .19 * tuft, .08, .28);
+        vec3 dye = mix(baizeTint, vec3(.23, .31, .205), chalk * deposit);
 
-      float axis = min(abs(p.x), min(abs(p.x - ${SPOTS[6].x}), abs(p.x - ${SPOTS[7].x})));
-      float spot = min(length(vec2(axis, p.y)), length(vec2(b.x, min(abs(p.y), abs(abs(p.y) - ${D_RADIUS})))));
-      float feather = max(.0004, .6 * fwidth(spot));
-      dye = mix(vec3(.006, .026, .016), dye, smoothstep(.0058 - feather, .0058 + feather, spot));
+        float axis = min(abs(p.x), min(abs(p.x - ${SPOTS[6].x}), abs(p.x - ${SPOTS[7].x})));
+        float spot = min(length(vec2(axis, p.y)), length(vec2(b.x, min(abs(p.y), abs(abs(p.y) - ${D_RADIUS})))));
+        float feather = max(.0004, .6 * fwidth(spot));
+        dye = mix(vec3(.006, .026, .016), dye, smoothstep(.0058 - feather, .0058 + feather, spot));
 
-      vec4 pool = texture2D(bedLight, p * vec2(.25, .5) + .5);
-      diffuseColor.rgb = dye * clamp(1. + 1.43 * tuft, .46, 1.45);
-    `).replace('#include <opaque_fragment>', `
-      // Undo the punctual light's cos³ on the flat bed before applying the
-      // baked pool. Retain local slope variation and attenuate room spill.
-      float invCos = sqrt(1. + dot(p,p) / ${keyHeight ** 2});
-      vec3 lit = reflectedLight.directDiffuse * invCos * invCos * invCos + reflectedLight.indirectDiffuse;
-      // At a grazing angle the tips of the nap catch some stray light.
-      float fuzz = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 3.);
-      outgoingLight = lit * pool.rgb * (.94 + .12 * fuzz) + .15 * totalSpecular * pool.a;
-      #include <opaque_fragment>
-    `)
-  }
-  return material
+        vec4 pool = texture2D(bedLight, p * vec2(.25, .5) + .5);
+        // Low-angle backscatter follows the pile. Evaluate both flecks in
+        // cloth space so the table stays still when the camera pans.
+        vec3 v = normalize(toEye);
+        float fuzz = pow(1. - max(v.y, 0.), 3.);
+        float nap = clamp(1. + 1.18 * tuft, .51, 1.44);
+        float sheen = fuzz * (.101 + .034 * abs(v.x)) + .035 * (flock - .735);
+        vec3 lit = dye * nap * vec3(2.15, 2.125, 1.94) * (.975 + sheen);
+        vec3 colour = lit * pool.rgb + vec3(.00365,.0031,.00255) * pool.a;
+        gl_FragColor = vec4(colour, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `
+  })
 }
 
 export function bed(group: Group, materials: Stock, nap: ReturnType<typeof wool>) {

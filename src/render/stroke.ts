@@ -7,8 +7,8 @@ export const readyGap = (power: number) => .016 + .016 * power
 export const drawGap = (power: number) => .022 + .201 * power
 export const drawMs = 185, holdMs = 30, deliveryMs = 90
 export const contactMs = drawMs + holdMs + deliveryMs
-export const riseMs = 180
-export const lowerMs = 475, standMs = 550
+export const riseMs = 202
+export const lowerMs = 475, standMs = 570
 
 export function smooth(t: number) {
   const f = clamp(t, 0, 1)

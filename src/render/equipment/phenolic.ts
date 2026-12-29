@@ -21,34 +21,33 @@ const room = /* glsl */ `
     #ifdef ENVMAP_TYPE_CUBE_UV
       vec3 club = textureCubeUV(envMap, envMapRotation * lookup, .095).rgb;
       float walls = 1. - smoothstep(.40, .61, abs(lookup.y));
-      ambience += min(club, vec3(3.4)) * (1.75 * walls);
+      ambience += min(club, vec3(2.3)) * (1.36 * walls);
     #endif
     float lampT = (${glassHeight} - p.y) / max(ray.y, .01);
     vec2 panel = p.xz + ray.xz * lampT;
     vec2 blur = clamp(.48 * fwidth(panel) + vec2(.065, .045), vec2(.04), vec2(1.4));
     float bank = strip(panel.x, 1.41, blur.x);
     float glass = bank * strip(panel.y, .375, blur.y);
-    float core = bank * strip(panel.y, .27, blur.y);
+    float core = strip(panel.x, 1.33, blur.x) * strip(panel.y, .237, blur.y);
     // Two narrow rim reflections from the brushed metal apron, with
     // derivative filtering so distant balls never wink on and off.
-    float rim = strip(abs(panel.y) - .54, .021, blur.y) * bank;
+    float rim = strip(abs(panel.y) - .494, .014, blur.y) * bank;
     float visible = step(lampT, exitT) * step(.01, ray.y);
-    vec3 light = vec3(1., .967, .91) * (7. * glass + 38. * core + 6.5 * rim);
+    float resolution = 1. - smoothstep(.45, 1.38, max(blur.x, blur.y));
+    vec3 light = vec3(1., .971, .925) * (3.1 * glass + 34. * core + 5.8 * rim)
+               * mix(.45, 1., resolution);
     ambience = mix(ambience, vec3(.012), visible * glass) + visible * light;
     vec2 bed = p.xz + ray.xz * max(0., p.y) / max(-ray.y, .0001);
     vec2 border = vec2(${HALF_LENGTH}, ${HALF_WIDTH}) - abs(bed);
     float fabric = smoothstep(-.045, .025, min(border.x, border.y)) * smoothstep(0., .14, -ray.y);
     // The lower hemisphere sees a strip of wood, then the green playing bed.
-    vec3 baize = vec3(.036, .102, .041) * (1. - .18 * ray.y);
+    vec3 baize = vec3(.028, .090, .031) * (.82 - .31 * ray.y);
     return mix(ambience, baize, fabric);
   }
 `
 
 const gloss = /* glsl */ `
-  vec4 ball = ballCentres[ballIndex];
-  vec3 n = inverseTransformDirection(normal, viewMatrix);
-  vec3 p = ball.xyz + n * ball.w;
-  vec3 eye = normalize(cameraPosition - p);
+  vec3 eye = -dir;
   vec3 ray = reflect(-eye, n);
   vec3 reflection = roomReflection(p, ray);
   float spread = 0.038 + 0.38 * max(length(dFdx(ray)), length(dFdy(ray)));
@@ -82,7 +81,7 @@ const gloss = /* glsl */ `
   }
 
   float height = p.y / ball.w;
-  float contact = .04 + .96 * smoothstep(.0, .33, height);
+  float contact = .05 + .95 * smoothstep(.0, .40, height);
   float ao = contact * (1.0 - 0.88 * min(blocked, 1.0));
   float rim = 1.0 - clamp(dot(eye, n), 0.0, 1.0);
   float fresnel = 0.04 + 0.96 * pow(rim, 5.0) * smoothstep(.03, .97, height);
@@ -93,55 +92,98 @@ const gloss = /* glsl */ `
     vec3 L = vec3(float(j) * 1.08, ${glassHeight}, 0.) - p;
     float inv = inversesqrt(dot(L,L));
     float incidence = dot(n,L) * inv;
-    float cosine = .5 * (incidence + sqrt(incidence * incidence + .038));
+    float cosine = .5 * (incidence + sqrt(incidence * incidence + .024));
     direct += cosine * L.y * inv * inv * inv;
   }
-  vec3 fill = vec3(.107,.096,.083) * (1. + .29 * n.y);
+  vec3 fill = vec3(.123,.116,.107) * (1. + .53 * n.y);
   float under = smoothstep(-.05,.7,-n.y);
-  vec3 bounce = vec3(.034,.091,.038) * under;
-  vec3 body = diffuseColor.rgb * (vec3(1.,.96,.90) * 1.72 * direct + fill + bounce);
+  vec3 bounce = vec3(.025,.063,.03) * under;
+  vec3 body = diffuseColor.rgb * (vec3(1.,.977,.944) * 1.69 * direct + fill + bounce);
   // Resin transmits a little diffuse light close to the silhouette.
-  body += (.039 * bounce + .006 * vec3(.88,.73,.51)) * (1. - .32 * under);
+  body += (.032 * bounce + .0048 * vec3(.88,.73,.51)) * (1. - .36 * under);
   float peak = max3(body);
   if (peak > .82) body *= (1.48 - .66 * exp((.82 - peak) / .66)) / peak;
-  vec3 lacquer = .062 * reflectedLight.indirectSpecular;
-  outgoingLight = (body * (1.0 - fresnel) + lacquer * (1.0 - coverage)) * ao
+  vec3 lacquer = .0018 * min(reflection, vec3(2.)) + .0011;
+  vec3 outgoingLight = (body * (1.0 - fresnel) + lacquer * (1.0 - coverage)) * ao
                 + fresnel * mix(reflection, neighbour, coverage) * contact;
 `
 
-export function ballMaterial(centres: THREE.Vector4[], colours: THREE.Color[], count: { value: number }, dots: { value: boolean }) {
-  const material = new THREE.MeshStandardMaterial({ roughness: .09 })
+export function ballMaterial(centres: THREE.Vector4[], colours: THREE.Color[], count: { value: number },
+  dots: { value: boolean }, multisample: boolean) {
+  // The proxy encloses the exact tangent cone. Solve the sphere in world
+  // space for every covered sample, including its real depth and orientation.
+  // Using a standard material supplies the same filtered environment as the rails.
+  const material = new THREE.MeshStandardMaterial({ alphaToCoverage: multisample })
   material.onBeforeCompile = shader => {
     shader.uniforms.ballCentres = { value: centres }
     shader.uniforms.ballColours = { value: colours }
     shader.uniforms.ballCount = count
     shader.uniforms.cueDots = dots
-    shader.vertexShader = `flat out int ballIndex;
-      varying vec3 localNormal;
-      ${shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nballIndex = gl_InstanceID; localNormal = normal;')}`
-    shader.fragmentShader = `
+    shader.vertexShader = /* glsl */ `
+      flat out int ballIndex;
+      flat out mat3 worldToBall;
+      flat out vec2 depthTerms;
+      varying vec3 eyeRay;
+      void main() {
+        ballIndex = gl_InstanceID;
+        vec3 centre = instanceMatrix[3].xyz;
+        float r = length(instanceMatrix[0].xyz);
+        worldToBall = transpose(mat3(instanceMatrix)) / r;
+        vec3 offset = centre - cameraPosition;
+        vec3 n = normalize(offset);
+        vec3 axis = abs(n.y) > .96 ? vec3(0.,0.,1.) : vec3(0.,1.,0.);
+        vec3 u = normalize(cross(n, axis)), v = cross(u, n);
+        float extent = r * inversesqrt(max(.01, 1. - r*r / dot(offset, offset)));
+        eyeRay = offset + (u * position.x + v * position.y) * extent * 1.09;
+        depthTerms = vec2(.5 - .5 * projectionMatrix[2][2], .5 * projectionMatrix[3][2]);
+        gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * eyeRay, 1.);
+      }
+    `
+    shader.fragmentShader = /* glsl */ `
+      #include <common>
+      #include <envmap_common_pars_fragment>
+      #include <cube_uv_reflection_fragment>
       flat in int ballIndex;
-      varying vec3 localNormal;
+      flat in mat3 worldToBall;
+      flat in vec2 depthTerms;
+      varying vec3 eyeRay;
       uniform bool cueDots;
       uniform vec4 ballCentres[${centres.length}];
       uniform vec3 ballColours[${colours.length}];
       uniform int ballCount;
-      ${shader.fragmentShader
-        .replace('void main() {', `${room}\nvoid main() {`)
-        .replace('#include <color_fragment>', /* glsl */ `
-          diffuseColor.rgb = ballColours[ballIndex];
-          // The six inlays are fixed in object space, away from the cue axis at rest.
-          vec3 axis = normalize(localNormal);
+      ${room}
+      void main() {
+        vec4 ball = ballCentres[ballIndex];
+        vec3 dir = normalize(eyeRay);
+        vec3 offset = (ball.xyz - cameraPosition) / ball.w;
+        vec3 closest = cross(dir, cross(dir, offset));
+        float rr = dot(closest, closest);
+        float edgeWidth = max(.0001, fwidth(rr));
+        float alpha = clamp((1. - rr) / edgeWidth + .5, 0., 1.);
+        #ifdef ALPHA_TO_COVERAGE
+          if (alpha < .01) discard;
+        #else
+          if (rr > 1.) discard;
+          alpha = 1.;
+        #endif
+        vec3 n = normalize(closest - dir * sqrt(max(0., 1. - rr)));
+        vec3 p = ball.xyz + n * ball.w;
+        float depth = -(mat3(viewMatrix) * (p - cameraPosition)).z;
+        gl_FragDepth = depthTerms.x + depthTerms.y / depth;
+        vec4 diffuseColor = vec4(ballColours[ballIndex], 1.);
+        if (ballIndex == 0 && cueDots) {
+          vec3 axis = worldToBall * n;
           axis.xz = mat2(.8660254, .5, -.5, .8660254) * axis.xz;
-          axis = abs(axis);
-          float mark = 1.0 - max3(axis);
+          float mark = 1. - max3(abs(axis));
           float edge = max(.0003, .52 * fwidth(mark));
-          if (ballIndex == 0 && cueDots) {
-            float dots = 1.0 - smoothstep(.005 - edge, .005 + edge, mark);
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.46, .001, .007), dots);
-          }
-        `)
-        .replace('#include <opaque_fragment>', `${gloss}\n#include <opaque_fragment>`)}
+          float dots = 1. - smoothstep(.005 - edge, .005 + edge, mark);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.46, .001, .007), dots);
+        }
+        ${gloss}
+        gl_FragColor = vec4(outgoingLight, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
     `
   }
   return material

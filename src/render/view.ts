@@ -33,6 +33,7 @@ export interface Picture {
   pullback: number
   /** Lift and take the shaft off the line as the player gets up. */
   carry?: number
+  rolling?: boolean
   guides: boolean
   movingCue: boolean
   selected: number | null

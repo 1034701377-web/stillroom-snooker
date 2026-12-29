@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { cameraRig } from '../src/render/camera.ts'
+import { standMs } from '../src/render/stroke.ts'
 import type { Pose } from '../src/render/view.ts'
 import { HALF_LENGTH as A, HALF_WIDTH as B, rack } from '../src/game/table.ts'
 import { heading } from '../src/game/aim.ts'
@@ -27,7 +28,8 @@ test('a change of stance can reverse from the current eye and then settle with z
     assert.ok(halfway.distanceTo(standing) > .1)
     rig(table, w, h, 220)
     assert.ok(eye.position.distanceTo(halfway) < 1e-6)
-    assert.equal(rig(table, w, h, 780), false)
+    assert.equal(rig(table, w, h, 220 + standMs - 1), true)
+    assert.equal(rig(table, w, h, 220 + standMs), false)
     assert.ok(standing.distanceTo(eye.position) < 1e-6)
     rig(low, w, h, 800)
     assert.equal(rig(low, w, h, 1400), false)

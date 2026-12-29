@@ -1,6 +1,6 @@
 import {
   BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter,
-  LinearMipmapLinearFilter, Mesh, RepeatWrapping, SRGBColorSpace, Vector2
+  LinearMipmapLinearFilter, Mesh, RepeatWrapping, SRGBColorSpace
 } from 'three'
 import type { Group, Material } from 'three'
 import type { Point } from '../../game/types.ts'
@@ -130,11 +130,8 @@ export function wool() {
     return 128 + .141 * strand + .10 * at(x, y + 1) + 21 * twill * weft + 10 * weft
   })
   const map = texture(w, h, (x, y) => 188 + 1.37 * (pile.image.data[4 * (y * w + x)] - 128))
-  const roughnessMap = texture(w, h, (x, y) => 236 - .30 * (map.image.data[4 * (y * w + x)] - 188))
-  // Without vertex tangents Three builds the cotangent frame from dFdx/dFdy.
-  const normalMap = relief(pile, .009)
-  normalMap.anisotropy = map.anisotropy = 8
-  return { map, normalMap, normalScale: new Vector2(.6, .6), roughnessMap, roughness: .98 }
+  map.anisotropy = 4
+  return { map }
 }
 
 // Irregular embossed cells in the hide. The nearest two seeds determine
@@ -181,6 +178,5 @@ export function walnut() {
     return curl * 7 + ring * 9 + sin(2 * wave) * 3 + sin(5 * wave) * 2.5 + pore + noise() * 6
   }, [58, 40, 30], [.65, .47, .36])
   map.colorSpace = SRGBColorSpace
-  const roughnessMap = texture(768, 256, (x, y) => 219 - (map.image.data[4 * (y * 768 + x)] - 58))
-  return { map, roughnessMap, bumpMap: roughnessMap, bumpScale: .00008 }
+  return map
 }
