@@ -65,17 +65,17 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
   const focus = new THREE.Vector3(), goal = new THREE.Vector3()
   let yaw = 0, pitch = 0, distance = 0, ox = 0, oy = 0, previous = 0
   const up = new THREE.Vector3(0, 1, 0)
-  let lookYaw = 0, lookPitch = 0
+  let lookYaw = 0, lookPitch = 0, framePitch = 0
   let last = '', width = 0, height = 0
   let transition: {
     start: number, duration: number, yaw: number, pitch: number, span: number,
-    focus: THREE.Vector3, ox: number, oy: number, fov: number
+    focus: THREE.Vector3, ox: number, oy: number, fov: number, framePitch: number
   } | undefined
   return (pose: Pose, w: number, h: number, now: number) => {
     const { cue, direction: d, zoom, mode, follow } = pose
     const aspect = w / h, tall = aspect < .92
     let az = Math.atan2(-d.z, -d.x), tilt = pose.tilt
-    let length: number, fov: number, x = 0, y = 0
+    let length: number, fov: number, x = 0, y = 0, aimUp = 0
     if (mode === 'home') {
       goal.set(0, .04, 0)
       const frame = openingFrame(w, h, tall)
@@ -114,7 +114,7 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       goal.set(follow.x * .32, R, follow.z * .32)
       fov = tall ? 73 : 51
     } else if (mode === 'cue') {
-      const eye = .438 / zoom
+      const eye = .412 / zoom
       const anchor = pose.anchor ?? cue
       const rise = Math.max(.082, eye * Math.tan(tilt + .092))
       // Keep the ball below centre as the player zooms. Orbit the eye around
@@ -123,8 +123,25 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       goal.set(anchor.x, R, anchor.z)
       tilt = Math.atan2(rise, eye)
       length = Math.hypot(eye, rise)
-      fov = 45 + 21 * Math.max(0, 1.05 - aspect)
-      y = -.076 + .067 * clamp((zoom - 1) / 1.8, 0, 1)
+      fov = 42 + 26 * Math.max(0, 1.05 - aspect)
+      // Leave the lower margin for the ferrule, power strip and HUD.
+      const slope = Math.min(tilt, (pose.elevation ?? 0) + .177)
+      const compact = 1 - THREE.MathUtils.smoothstep(h, 335, 600)
+      const recenter = Math.max(compact, THREE.MathUtils.smoothstep(slope, .36, .77))
+      y = mix(-.146 + .07 * recenter, -.01, clamp((zoom - 1) / 1.8, 0, 1))
+      // When bridging over a ball, a fixed field of view can show the
+      // shaft but lose the entire far half of the table. Share the extra
+      // angle between looking up and widening the lens. Fit the diagonal
+      // once, so steering across a pocket or a gap cannot pump the lens.
+      if (slope > .37) {
+        length = Math.min(length, .506 / zoom)
+        const run = 2 * Math.hypot(HALF_LENGTH, HALF_WIDTH)
+        const far = slope - Math.atan2(length * Math.sin(slope) - R, run + length * Math.cos(slope))
+        const margin = 1 - 2 * (.08 + y)
+        const extra = Math.max(0, far - Math.atan(margin * halfFov(fov)))
+        aimUp = extra * (.30 + .18 * extra)
+        fov = Math.max(fov, 2 * Math.atan(Math.tan(far - aimUp) / margin) / radians)
+      }
     } else if (tall && !pose.crouchInspect) {
       // In portrait a waist-high shot from behind the baulk cushion
       // compresses the bed into a strip. Give the fingers a larger target.
@@ -198,7 +215,7 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       transition = { start: now - (pose.stanceMs ?? 0),
         duration: mode === 'cue' ? lowerMs : last === 'cue' ? standMs :
           mode === 'top' || last.startsWith('top') ? 540 : 375,
-        yaw, pitch, span: distance * halfFov(camera.fov), focus: focus.clone(), ox, oy, fov: camera.fov }
+        yaw, pitch, span: distance * halfFov(camera.fov), focus: focus.clone(), ox, oy, fov: camera.fov, framePitch }
     }
     width = w
     height = h
@@ -211,6 +228,7 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       focus.lerpVectors(from.focus, goal, k)
       yaw = from.yaw + wrap(az - from.yaw) * k
       pitch = mix(from.pitch, tilt, k)
+      framePitch = mix(from.framePitch, aimUp, k)
       camera.fov = mix(from.fov, fov, k)
       distance = from.span * (length * halfFov(fov) / from.span) ** k / halfFov(camera.fov)
       ox = mix(from.ox, x, k)
@@ -221,7 +239,7 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       // Small changes track the player immediately. Ease only large moves
       // such as a new target on the other side of the cue ball.
       const delta = wrap(az - yaw)
-      const error = Math.abs(delta) + Math.abs(tilt - pitch) + Math.abs(length - distance) / length +
+      const error = Math.abs(delta) + Math.abs(tilt - pitch) + Math.abs(aimUp - framePitch) + Math.abs(length - distance) / length +
         goal.distanceTo(focus) + Math.abs(camera.fov - fov) / 45 + Math.abs(x - ox) + Math.abs(y - oy)
       // Key travel already includes acceleration and braking. At low
       // frame rates a single step may span several degrees. Easing it
@@ -234,6 +252,7 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       // residue otherwise toggles the last bit of the projection matrix.
       yaw = k === 1 ? az : yaw + delta * k
       pitch += (tilt - pitch) * k
+      framePitch += (aimUp - framePitch) * k
       distance += (length - distance) * k
       ox += (x - ox) * k
       oy += (y - oy) * k
@@ -254,7 +273,7 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       focus.z + Math.sin(yaw) * depth)
     camera.lookAt(focus)
     if (lookYaw) camera.rotateOnWorldAxis(up, lookYaw)
-    if (lookPitch) camera.rotateX(lookPitch)
+    if (lookPitch || framePitch) camera.rotateX(lookPitch + framePitch)
     camera.near = clamp(camera.position.y * .075, .012, .8)
     camera.setViewOffset(w, h, ox * w, oy * h, w, h)
     if (camera.position.y < glassHeight - .03) camera.layers.enable(1)

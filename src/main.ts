@@ -1260,6 +1260,7 @@ function bind(canvas: HTMLCanvasElement) {
         flash('readout', el('lift-value').textContent!, 850)
       } else if (mayShoot() && (director.cueView || !view.threeD)) {
         updatePower(aim.power * 100 + pixels * .05)
+        if (e.shiftKey && view.threeD) flash('readout', power.value + '%', 850)
       } else if (editing || director.mode === 'top' || director.moving) {
         director.magnify(Math.exp(-pixels * .001))
       }

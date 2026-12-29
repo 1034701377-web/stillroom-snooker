@@ -12,6 +12,7 @@ export interface Pose {
   zoom: number
   /** A keyboard turn already has a velocity curve. */
   turn?: 'fine' | 'sweep'
+  elevation?: number
   follow?: Point
   peek?: number
   /** Desktop head rotation. Independent of the stance and actual shot. */

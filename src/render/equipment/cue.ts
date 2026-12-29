@@ -91,8 +91,11 @@ export function createCue() {
     vertexShader: `
       varying vec2 st;
       void main() {
-        st = uv;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+        // Keep the width in world units, but interpolate the reading in
+        // screen space. Half strength must occupy half the visible strip,
+        // even when the near end of the cue is much closer to the eye.
+        st = vec2(uv.x, uv.y * gl_Position.w);
       }`,
     fragmentShader: `
       uniform float power;
@@ -104,10 +107,11 @@ export function createCue() {
         float x = (st.x - .5) * .010;
         float px = max(.00004, fwidth(x));
         float track = clamp((.00021 - abs(x)) / px + .5, 0., min(1., .00042 / px));
-        float core = clamp((.00032 - abs(x)) / px + .5, 0., min(1., .00064 / px));
-        float feather = max(.001, .55 * fwidth(st.y));
-        float ink = 1. - smoothstep(power - feather, power + feather, st.y);
-        float tip = smoothstep(power - .018, power, st.y);
+        float core = clamp((max(.00032, .52 * px) - abs(x)) / px + .5, 0., 1.);
+        float along = st.y * gl_FragCoord.w;
+        float feather = max(.001, .55 * fwidth(along));
+        float ink = 1. - smoothstep(power - feather, power + feather, along);
+        float tip = smoothstep(power - .018, power, along);
         float glow = .14 * exp(-x * x / .0000014);
         vec3 activeInk = mix(cyan, vec3(.56,.89,1.), tip);
         gl_FragColor = vec4(mix(vec3(.75,.82,.87), activeInk, ink),
@@ -159,7 +163,7 @@ export function createCue() {
       const clearance = Math.sqrt(Math.max(0, (ball.r + .005) ** 2 - (offset + lateral) ** 2))
       const gap = axial + .023 + clearance * .38
       const start = gap - axial - pullback
-      let span = .34
+      let span = .54
       if (vp) {
         // Intersect the shaft with the lower screen margin in clip space.
         // Keep the scale steady when pulling back or applying screw.

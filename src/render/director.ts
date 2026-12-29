@@ -5,7 +5,7 @@ import { rotationsFor } from '../physics/index.ts'
 import { clamp } from '../game/aim.ts'
 import type { CameraMode, Picture, Pose, View } from './view.ts'
 import { createPlan } from './plan.ts'
-import { contactMs, cueMotion, deliveryMs, lowerMs, readyGap, riseMs, smooth, standMs } from './stroke.ts'
+import { contactMs, cueMotion, deliveryMs, lowerMs, normalPitch, readyGap, riseMs, sightPitch, smooth, standMs } from './stroke.ts'
 
 export async function openTable(canvas: HTMLCanvasElement): Promise<View> {
   const context = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' })
@@ -42,6 +42,7 @@ export class Director {
   private skippable = false
   private finish?: () => void
   private angleShot?: Shot
+  private pitch = normalPitch
   private picture!: Picture
 
   constructor(readonly view: View, private readonly sound: Foley, private readonly changed: () => void,
@@ -143,6 +144,8 @@ export class Director {
       this.centering = { start: performance.now(), side: previous.side, vertical: previous.vertical }
     }
     this.angleShot = direction
+    // Hold the pre-shot eye position until the player starts to stand.
+    this.pitch = sightPitch(balls, direction.direction)
     this.picture = {
       pose: { mode: this.mode, direction: direction.direction, cue: balls[0], azimuth: 0, tilt: 0, zoom: this.zoom, anchor, editing },
       balls, rotations: rotationsFor(balls), shot: visible ? direction : null, pullback, guides, movingCue: !!anchor, selected, showPower3D
@@ -272,7 +275,8 @@ export class Director {
     pose.lookPitch = this.lookPitch
     pose.crouchInspect = this.crouchInspect
     const lift = this.angleShot?.elevation ?? 0
-    pose.tilt = this.cueView ? Math.max(.188 + this.aimOffsetPitch, lift + .085)
+    pose.elevation = lift
+    pose.tilt = this.cueView ? Math.max(this.pitch + this.aimOffsetPitch, lift + .085)
       : this.crouchInspect ? .18 : this.tilt
     let display = scene
     if (!this.replay && this.lowering && scene.shot) {

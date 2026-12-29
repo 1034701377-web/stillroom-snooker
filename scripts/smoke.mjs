@@ -335,7 +335,7 @@ async function checkFrame(p) {
   await p.mouse.wheel(0, 100)
   await p.keyboard.up('Shift')
   await p.waitForFunction(() => window.picture.shot.power === .455)
-  assert.doesNotMatch(await p.locator('#readout').textContent(), /Power/)
+  assert.equal(await p.locator('#readout').textContent(), '45.5%')
   await p.keyboard.press('ArrowUp')
   assert.equal(await p.locator('#power').inputValue(), '45.5')
   await p.locator('#table').evaluate(table => {

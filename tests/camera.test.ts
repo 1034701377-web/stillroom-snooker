@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { cameraRig } from '../src/render/camera.ts'
-import { standMs } from '../src/render/stroke.ts'
+import { normalPitch, sightPitch, standMs } from '../src/render/stroke.ts'
 import type { Pose } from '../src/render/view.ts'
 import { HALF_LENGTH as A, HALF_WIDTH as B, rack } from '../src/game/table.ts'
 import { heading } from '../src/game/aim.ts'
@@ -49,6 +49,51 @@ test('a change of stance can reverse from the current eye and then settle with z
     const start = eye.position.clone()
     assert.equal(rig({ ...low, direction: heading(-Math.PI + .001) }, w, h, 1420), false)
     assert.ok(eye.position.distanceTo(start) > .0005 && eye.position.distanceTo(start) < .0015)
+  }
+})
+
+test('a short pot separates the ball silhouettes without changing eye height at a thin edge', () => {
+  const balls = rack()
+  assert.equal(sightPitch(balls, heading(0)), normalPitch)
+  const [white, red] = balls
+  for (const b of balls.slice(2)) b.active = false
+  for (const range of [.14, .17, .25, .32, .42, .8]) {
+    red.x = white.x + range
+    red.z = white.z
+    const tilt = sightPitch(balls, heading(0))
+    const edge = Math.asin(2 * red.r / range)
+    for (const a of [-edge - .02, -edge, .01, edge, edge + .02]) {
+      assert.equal(sightPitch(balls, heading(a)), tilt)
+    }
+    if (range >= .42) assert.equal(tilt, normalPitch)
+    const eye = new PerspectiveCamera(42, 1, .012, 52)
+    cameraRig(eye)({ ...pose(), mode: 'cue', cue: white, tilt }, 1280, 720, 1)
+    const project = (b: typeof red, offset: number) =>
+      new Vector3(b.x, b.y + offset, b.z).project(eye).y
+    assert.ok(project(red, -red.r) > project(white, white.r), String(range))
+    assert.equal(sightPitch(balls, heading(Math.PI)), normalPitch)
+  }
+  red.x = white.x + .18
+  red.active = false
+  assert.equal(sightPitch(balls, heading(0)), normalPitch)
+})
+
+test('bridging above a ball keeps the white and the far end of the diagonal in frame', () => {
+  const start = pose()
+  const cue = { ...start.cue, x: -A + start.cue.r, z: -B + start.cue.r }
+  const direction = heading(Math.atan2(-cue.z, -cue.x))
+  for (const [w, h] of sizes) {
+    const eye = new PerspectiveCamera(42, 1, .012, 52)
+    for (let i = 0; i <= 120; i++) {
+      const elevation = i * Math.PI / 360
+      const tilt = Math.max(normalPitch, elevation + .085)
+      cameraRig(eye)({ ...start, mode: 'cue', direction, cue, tilt, elevation }, w, h, 1)
+      const near = new Vector3(cue.x, cue.y, cue.z).project(eye)
+      const far = new Vector3(-cue.x, 2 * cue.r, -cue.z).project(eye)
+      assert.ok(Math.abs(near.x) < 1e-6 && Math.abs(far.x) < 1e-6)
+      assert.ok(near.y > -.5 && near.y < -.1)
+      assert.ok(far.y < .85 && far.y > near.y)
+    }
   }
 })
 
