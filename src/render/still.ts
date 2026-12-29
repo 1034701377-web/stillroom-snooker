@@ -53,6 +53,10 @@ export function stillTable(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   // programs in idle time, never on the first rolling frame of a break.
   function prepare() {
     if (preparation !== 'pending' || gl.isContextLost()) return
+    if (!available()) {
+      preparation = 'unavailable'
+      return
+    }
     const probe = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType })
     const main = renderer.getRenderTarget()
     try {
@@ -83,12 +87,12 @@ export function stillTable(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   function draw(rolling: boolean, slow: boolean) {
     renderer.getDrawingBufferSize(size)
     if (target && (target.width !== size.x || target.height !== size.y)) dispose()
-    if (slow && preparation === 'cold' && !rolling) {
-      if (available()) {
-        preparation = 'pending'
-        if (window.requestIdleCallback) window.requestIdleCallback(prepare)
-        else window.setTimeout(prepare, 100)
-      } else preparation = 'unavailable'
+    // The first slow frames may arrive mid-shot with a stationary eye.
+    // Queue the probe once, even if the player never moves the camera.
+    if (slow && preparation === 'cold') {
+      preparation = 'pending'
+      if (window.requestIdleCallback) window.requestIdleCallback(prepare, { timeout: 1000 })
+      else window.setTimeout(prepare, 100)
     }
     if (!slow || !rolling || preparation !== 'ready' || size.x * size.y > cachePixels) {
       if (target && !release) release = window.setTimeout(dispose, 4500)

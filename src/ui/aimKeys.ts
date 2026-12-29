@@ -14,7 +14,8 @@ export function controlKey(e: KeyboardEvent) {
 const clamp = (x: number) => Math.max(0, Math.min(1, x))
 const cruise = (cue: boolean) => .492 * (cue ? 1 : 1.24)
 const sweepStart = .14, cruiseStart = .30
-const tapTime = .055
+// Classify short corrections consistently through their release.
+const tapTime = .09
 
 /** Travel since keydown, excluding the instantaneous nudge. Integrate the
  * speed curve in seconds so a delayed frame can span any number of phases. */

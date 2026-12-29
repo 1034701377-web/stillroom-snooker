@@ -12,8 +12,8 @@ export interface Pose {
   azimuth: number
   tilt: number
   zoom: number
-  /** A keyboard turn already has a velocity curve. */
-  turn?: 'fine' | 'sweep'
+  /** Keyboard travel includes its own easing. The final step has no successor. */
+  turn?: 'fine' | 'sweep' | 'final'
   elevation?: number
   follow?: Point
   peek?: number

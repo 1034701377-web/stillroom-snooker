@@ -144,12 +144,11 @@ export function bindTableInput(canvas: HTMLCanvasElement, director: Director, ho
       aimingKeys.cancel()
       return
     }
-    // The last release sample still contains integrated travel. Mark that
-    // draw as a turn too, or the camera eases it a second time on slow frames.
-    const motion = aimingKeys.motion
+    // Consume the final step at full detail without asking for another
+    // frame. It still needs the key turn's direct camera tracking.
     const delta = aimingKeys.advance(now)
     turn(delta)
-    return aimingKeys.motion ?? (delta ? motion : undefined)
+    return aimingKeys.motion ?? (delta ? 'final' as const : undefined)
   }
 
   function changeTurning(e: KeyboardEvent) {

@@ -6,6 +6,18 @@ function near(actual: number, expected: number, tolerance = 1e-12) {
   assert.ok(Math.abs(actual - expected) < tolerance, `${actual} != ${expected} ± ${tolerance}`)
 }
 
+test('a short correction stays sharp through release on either side of 55 ms', () => {
+  for (const ms of [54, 55, 80]) {
+    const keys = new AimKeys()
+    keys.change('a', true, false, true, 0)
+    keys.advance(ms)
+    assert.equal(keys.motion, 'fine')
+    keys.change('a', false, false, true, ms)
+    keys.advance(ms + 65)
+    assert.equal(keys.motion, 'fine')
+  }
+})
+
 function hold(key: string, ms: number, hz: number, cue = true, fine = false) {
   const keys = new AimKeys()
   const step = hz ? 1000 / hz : Infinity

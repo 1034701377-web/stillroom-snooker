@@ -317,7 +317,9 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
     // Turn the head at a fixed eye position. Looking around must not
     // orbit the white, change the line of the shaft or alter a replay.
     const dy = (pose.lookYaw ?? 0) - lookYaw, dp = (pose.lookPitch ?? 0) - lookPitch
-    const tracking = !resized && Math.abs(dy) + Math.abs(dp) > .00004
+    // A one- or two-pixel mouse nudge from rest can land in a single
+    // frame. Keep smoothing a larger drag until its residual is subpixel.
+    const tracking = !resized && Math.abs(dy) + Math.abs(dp) > (previous ? .00012 : .0025)
     const dt = previous ? clamp(now - previous, 0, 100) : 16
     const response = tracking ? 1 - Math.exp(-dt / 46) : 1
     lookYaw += dy * response

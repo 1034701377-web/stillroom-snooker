@@ -37,6 +37,7 @@ export class Director {
   private aimOffsetYaw = 0
   private aimOffsetPitch = 0
   private frameId = 0
+  private pendingStep = false
   private replay?: Replay
   private started = 0
   private pausedAt = 0
@@ -270,6 +271,7 @@ export class Director {
       const delay = performance.now() - this.pausedAt
       this.started += delay
       this.stanceAt += delay
+      if (this.returning) this.returning += delay
       this.pausedMs += delay
       this.pausedAt = 0
       this.invalidate()
@@ -312,14 +314,15 @@ export class Director {
   private draw = (now: number) => {
     // Sample live input before consuming the picture. Any invalidate()
     // during that update is already covered by this frame.
-    const keepTurning = this.beforeDraw?.(now)
+    const turn = this.beforeDraw?.(now) ?? (this.pendingStep && this.observingTable ? 'final' : undefined)
+    this.pendingStep = false
     this.frameId = 0
-    if (keepTurning) this.invalidate()
+    if (turn && turn !== 'final') this.invalidate()
     if (!this.picture) return
     if (this.pausedAt) now = this.pausedAt
     const scene = this.picture
     const pose = scene.pose
-    pose.turn = keepTurning
+    pose.turn = turn
     scene.cueDots = this.cueDots
     if (this.replay) {
       const replay = this.replay
@@ -345,7 +348,12 @@ export class Director {
           scene.carry = this.fromCue ? smooth(sinceRise / 350) : smooth((ms - 150) / 490)
           if (scene.carry === 1) scene.shot = null
         } else if (ms >= 150) scene.shot = null
-        if (t >= sim.duration) return this.skip(true)
+        if (t >= sim.duration) {
+          // The next turn replaces this picture before it reaches the
+          // camera. Carry a spectator's already integrated step across.
+          this.pendingStep = !!turn && this.observingTable
+          return this.skip(true)
+        }
         if (t >= .8 && !this.skippable) {
           this.skippable = true
           this.changed()
@@ -362,7 +370,7 @@ export class Director {
         this.returning = this.aimOffsetYaw = this.aimOffsetPitch = 0
       } else {
         this.returning = now
-        this.invalidate()
+        if (!this.pausedAt) this.invalidate()
       }
     }
     pose.mode = this.mode

@@ -20,7 +20,10 @@ export class FrameBudget {
    * full quality. Projection, input and HUD always stay in CSS pixels. */
   scale(now: number, full: number, load: Load) {
     const dt = this.last === undefined ? 0 : now - this.last
-    if (dt > 0 && dt < 900) {
+    if (load !== 'moving' || dt >= 900) {
+      // Independent nudges and isolated stalls cannot form one slow sweep.
+      this.lag = this.recent.length = 0
+    } else if (dt > 0) {
       if (this.cooldown > 0) this.cooldown--
       else {
         this.recent.push(dt)

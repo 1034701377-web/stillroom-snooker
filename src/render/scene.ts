@@ -191,7 +191,7 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   const frustum = new THREE.Frustum(), vp = new THREE.Matrix4()
   const walls = room.children.slice(1).map(mesh => ({ mesh, bounds: new THREE.Box3().setFromObject(mesh) }))
   const budget = new FrameBudget()
-  let w = 1, h = 1, ratio = 1
+  let w = 1, h = 1, ratio = 1, wasMoving = false
   const projected = new THREE.Vector3(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0))
   const ray = new THREE.Raycaster(), pointer = new THREE.Vector2()
   return {
@@ -202,22 +202,29 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
       h = Math.max(1, canvas.clientHeight)
       const limit = matchMedia('(pointer: coarse)').matches ? 2_000_000 : 4_200_000
       ratio = Math.min(devicePixelRatio, 2.25, Math.sqrt(limit / (w * h)))
-      if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio)
-      renderer.setSize(w, h, false)
+      renderer.setDrawingBufferSize(w, h, ratio)
     },
     draw(picture, now) {
       const moving = setCamera(picture.pose, w, h, now)
       const next = picture.refresh === 'next' || (moving && picture.refresh !== 'paused')
-      frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
-      const rolling = background.sameView(vp) && !!picture.rolling && !moving
-      const precise = picture.pose.turn === 'fine' && !moving
+      vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+      // A last step may change the matrix even when no more camera frames
+      // are due. Invalidate first, then allow a fresh cache on that step.
+      const same = background.sameView(vp)
+      const settled = picture.pose.turn === 'final' || (wasMoving && !picture.pose.turn)
+      wasMoving = moving
+      const rolling = !!picture.rolling && !moving && (same || settled)
+      const precise = picture.pose.turn === 'fine'
       const cached = rolling && background.ready && budget.limited
       const load = !this.adaptive || !next || precise ? 'still' : cached ? 'cached' : 'moving'
       const scale = budget.scale(now, w * h * ratio ** 2, load)
       if (ratio * scale !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio * scale)
-      table.setEye(camera.position)
+      if (!same) {
+        frustum.setFromProjectionMatrix(vp)
+        table.setEye(camera.position)
+        for (const { mesh, bounds } of walls) mesh.visible = frustum.intersectsBox(bounds)
+      }
       const { mode } = picture.pose
-      for (const { mesh, bounds } of walls) mesh.visible = frustum.intersectsBox(bounds)
       equipment.updateBalls(picture)
       equipment.updateCue(picture.pose.cue, picture.shot, picture.pullback, picture.showPower3D,
         mode === 'cue' ? vp : undefined, picture.carry)
