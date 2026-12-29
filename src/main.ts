@@ -10,7 +10,7 @@ import { opponentPanel } from './app/opponentPanel.ts'
 import { reviewStroke } from './app/reviewer.ts'
 import { bindTableInput } from './app/tableInput.ts'
 import { cancelTurn, prepare, resetOpponent, think } from './app/player.ts'
-import { LayoutEditor, type Layout, type PracticeSetup } from './game/practice.ts'
+import { LayoutEditor, layouts, type Layout, type PracticeSetup } from './game/practice.ts'
 import type { Stroke } from './game/replay.ts'
 import { isPractice, localFormat, openingShot, playShot, receiveShot, retryAllowed, ruleOnJump,
   type Mode, type PlayedStroke } from './game/session.ts'
@@ -92,6 +92,10 @@ function players() {
   return match.format.duo?.seats.map(seat => seat.name) ?? ['Player 1', 'Player 2']
 }
 function initialAim() { return openingShot(mode, frame, last, customRack) }
+function resetAim() {
+  aim = initialAim()
+  manualLift = mode === 'free' && frame.balls === customRack?.balls ? customRack.opening?.elevation ?? 0 : 0
+}
 
 function clearDesk() {
   stopClock()
@@ -130,7 +134,8 @@ function home() {
   icons()
 }
 
-function start(kind: Mode, nextFrame = false, received?: Frame) {
+interface StartOptions { nextFrame?: boolean, received?: Frame, drill?: Layout }
+function start(kind: Mode, { nextFrame, received, drill }: StartOptions = {}) {
   if (kind === 'online') match = room.match!
   else if (!nextFrame) {
     let duo = match.format.duo
@@ -145,15 +150,15 @@ function start(kind: Mode, nextFrame = false, received?: Frame) {
   mode = kind
   frame = received ?? newFrame(match.breaker)
   if (kind === 'free') {
-    if (!nextFrame || !customRack) customRack = LayoutEditor.preset('line-up')
+    if (!nextFrame || !customRack) customRack = LayoutEditor.preset(drill ?? 'line-up')
     frame = { ...frame, balls: customRack.balls, inHand: false }
-    if (!nextFrame) editing = new LayoutEditor(frame.balls)
+    if (!nextFrame && !drill) editing = new LayoutEditor(frame.balls)
   }
   el('stage').dataset.page = 'game'
   el('game').toggleAttribute('data-solo', practice())
   el('home').hidden = true
   el('game').hidden = false
-  director.camera('table', true)
+  director.camera(drill ? 'cue' : 'table', true)
   enterTurn()
   if (settings.showHelp && prefs.hints && !editing && kind !== 'online' && director.view.threeD &&
       matchMedia('(pointer: fine) and (min-width: 950px) and (min-height: 580px)').matches) {
@@ -313,20 +318,27 @@ function refresh() {
   tickClock()
 }
 
-function enterTurn(resetAim = true, restored = false) {
-  input.release()
+function settleControls() {
+  // Only a spectator action can cross the last frame. W, R, a new
+  // placement or a referee decision always returns control explicitly.
+  if (!director.observingTable || placing || !mayShoot()) input.release()
+}
+
+function enterTurn(reason: 'new' | 'settled' | 'retry' | 'play-on' = 'new') {
+  const restored = reason === 'retry'
   cancelTurn()
   stopClock()
-  clock.reset(clock.frameMs)
-  placing = frame.inHand && mine() && !frame.actions.length && frame.winner === null ? frame : null
+  if (!restored) clock.reset(clock.frameMs)
+  // A retry restores a white already placed. P is still available to
+  // move it again, but incidental mouse motion must leave it alone.
+  placing = !restored && frame.inHand && mine() && !frame.actions.length && frame.winner === null ? frame : null
+  if (reason === 'settled') settleControls()
+  else input.release()
   if (placing) director.camera('table', true)
   nominating = frame.freeBall && !frame.freeBallDeclined
   el('more').hidden = true
   el('turn').hidden = el('foul').hidden = true
-  if (resetAim) {
-    aim = initialAim()
-    manualLift = 0
-  }
+  if (!restored && reason !== 'play-on') resetAim()
   offerConcede = true
   el('spin-panel').hidden = true
   if (frame.winner !== null) {
@@ -386,12 +398,7 @@ function play(stroke: Stroke, finish: () => void, drawn = false) {
   el('spin-panel').hidden = true
   stopClock()
   for (const id of ['foul', 'turn', 'readout', 'more']) el(id).hidden = true
-  director.start(stroke, () => {
-    // A held spectator key or captured pointer must not steer the next shot,
-    // even when returning from a replay without going through enterTurn.
-    input.release()
-    finish()
-  }, drawn)
+  director.start(stroke, finish, drawn)
   refresh()
 }
 
@@ -419,6 +426,7 @@ function strike(selected?: Shot, drawn = false) {
   placing = null
   play(stroke, () => {
     if (stroke.sim.jumpReview && mode !== 'free' && mode !== 'online') {
+      input.release()
       frame = { ...before, balls: stroke.sim.balls }
       jump = stroke
       refresh()
@@ -438,7 +446,7 @@ function complete(stroke: Stroke) {
     appeal = mode === 'single' && before.player === 0 && !!frame.actions.length
     if (!frame.actions.length) notify('Foul · ' + -frame.last.score)
   }
-  enterTurn()
+  enterTurn('settled')
 }
 
 function decideJump(foul: boolean) {
@@ -456,6 +464,7 @@ function replay(stroke: Stroke) {
   cancelTurn()
   play(stroke, () => {
     frame = prior
+    settleControls()
     refresh()
     runOpponent()
   })
@@ -464,7 +473,7 @@ function retry() {
   if (!retryEnabled() || !last?.restore || editing || director.moving) return
   if (modal) dismiss()
   stopClock()
-  clock.reset(last.restore.frameMs)
+  clock.reset(last.restore.frameMs, last.elapsed * 1000)
   match = last.restore.match
   frame = last.before
   aim = { ...last.shot }
@@ -473,7 +482,7 @@ function retry() {
   director.camera('table', true)
   el('announcement').hidden = true
   notify('')
-  enterTurn(false, true)
+  enterTurn('retry')
 }
 
 function commit(next: Frame) {
@@ -491,7 +500,7 @@ function follow(action: Response) {
     if (action === 'replace' || action === 'call-miss') notify('Balls replaced')
     if (action === 'play-again') notify('Play again')
     if (action === 'play-on') appeal = false
-    enterTurn(action !== 'play-on')
+    enterTurn(action === 'play-on' ? 'play-on' : 'new')
   }
 }
 
@@ -574,7 +583,7 @@ function online(event: RoomEvent) {
       return
     }
     if (event.state === 'ready' || (event.state === 'waiting' && !room.inviteURL)) {
-      start('online', false, frame)
+      start('online', { received: frame })
       return
     }
     if (modal !== 'private') show('private')
@@ -633,8 +642,7 @@ function finishEditing(commit: boolean, stance: CameraMode = 'table') {
     customRack = { balls: editing.balls, opening: editing.opening }
     frame = { ...newFrame(), inHand: false, balls: customRack.balls }
     last = null
-    manualLift = 0
-    aim = initialAim()
+    resetAim()
   }
   editing = null
   el('readout').hidden = true
@@ -665,8 +673,10 @@ function action(id: string) {
     return refresh()
   }
   if (id.startsWith('layout-') && editing) {
+    const layout = layouts.find(kind => id === 'layout-' + kind)
+    if (!layout) return
     dismiss()
-    editing = LayoutEditor.preset(id.slice(7) as Layout)
+    editing = LayoutEditor.preset(layout)
     refresh()
     return
   }
@@ -710,8 +720,8 @@ function action(id: string) {
         else el('sheet-title').textContent = 'Waiting for opponent…'
         return
       }
-      return start(mode!, match.winner === null)
-    case 'restart-now': return start(mode!, true)
+      return start(mode!, { nextFrame: match.winner === null })
+    case 'restart-now': return start(mode!, { nextFrame: true })
     case 'concede-now':
       dismiss()
       if (commit(concede(frame))) enterTurn()
@@ -870,7 +880,9 @@ async function boot() {
   foley.setEnabled(prefs.audio)
   bind(canvas)
   home()
-  if (location.protocol !== 'file:') room.joinFromURL()
+  const drill = layouts.find(kind => location.hash === '#practice/' + kind)
+  if (drill) start('free', { drill })
+  else if (location.protocol !== 'file:') room.joinFromURL()
   el('loading').hidden = true
   canvas.addEventListener('webglcontextrestored', () => director.invalidate())
 }

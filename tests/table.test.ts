@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { contactOpacity, cueLift, firstAim, guide, sightline, towards } from '../src/game/aim.ts'
-import { arrange, freeResult, layout, LayoutEditor, legalPoint } from '../src/game/practice.ts'
+import { arrange, freeResult, layout, layouts, LayoutEditor, legalPoint } from '../src/game/practice.ts'
 import { Replay } from '../src/game/replay.ts'
 import { HALF_LENGTH, HALF_WIDTH, POCKETS, RADIUS as R, rack, SPOTS } from '../src/game/table.ts'
 import type { Shot } from '../src/game/types.ts'
@@ -9,7 +9,7 @@ import { initialDirection, simulate } from '../src/physics/index.ts'
 import { inspect, newFrame, settle, targets, validateShot } from '../src/rules/index.ts'
 
 test('each preset has a legal, playable cue and stable identities', () => {
-  for (const preset of ['line-up', 'straight', 'rack', 'empty', 'half-ball', 'weight', 'double'] as const) {
+  for (const preset of layouts) {
     const balls = layout(preset)
     assert.equal(balls.length, 22)
     assert.equal(balls[0].active, true)
@@ -18,6 +18,22 @@ test('each preset has a legal, playable cue and stable identities', () => {
       if (b.active) assert.ok(legalPoint(balls, b.i, b))
     }
   }
+})
+
+test('the pace drill brackets one and two cushions with a single wheel step', () => {
+  const setup = LayoutEditor.preset('pace')
+  const { balls, opening } = setup
+  assert.ok(opening)
+  assert.equal(opening.power, .5)
+  assert.equal(balls.filter(b => b.active).length, 1)
+  assert.ok(opening.elevation >= cueLift(balls, opening))
+  for (const power of [.44, .45, .5, .55, .56]) {
+    const sim = simulate(balls, { ...opening, power }, { record: false })
+    assert.equal(sim.events.filter(e => e.kind === 'cushion').length, power > .5 ? 2 : 1)
+    assert.ok(sim.balls[0].active)
+  }
+  assert.ok(setup.position(0, { x: 0, z: 0 }))
+  assert.equal(setup.opening, undefined)
 })
 
 test('the cut, pocket weight and double are ordinary editable practice strokes', () => {

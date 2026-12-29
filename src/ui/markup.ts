@@ -2,6 +2,7 @@ import type { Difficulty } from '../ai/types.ts'
 import type { Preferences } from './preferences.ts'
 import type { Frame, Seat, Statistics } from '../game/frame.ts'
 import type { Match } from '../game/match.ts'
+import { layouts, type Layout } from '../game/practice.ts'
 import type { Mode } from '../game/session.ts'
 import type { Ball } from '../game/types.ts'
 
@@ -212,6 +213,12 @@ export function editor(balls: Ball[], selected: number | null) {
     ${button('cancel-edit', 'Cancel')}${button('done', 'Done', 'primary')}</div>`
 }
 
+const layoutNames: Record<Layout, string> = {
+  'line-up': 'Line-up', straight: 'Straight red', 'half-ball': 'Half-ball cut',
+  weight: 'Pocket weight', double: 'Double to middle', pace: 'Pace control',
+  rack: 'Full rack', empty: 'Clear table'
+}
+
 export function breakAward(points: number) {
   if (points === 155) return '155 Ultimate break'
   if (points === 147) return '147 Maximum break'
@@ -286,13 +293,7 @@ export function dialog(page: Sheet, state: SheetState) {
     case 'about': html = about(); break
     case 'layouts':
       html = sheet('Set the table', `<section>
-        ${button('layout-line-up', 'Line-up')}
-        ${button('layout-straight', 'Straight red')}
-        ${button('layout-half-ball', 'Half-ball cut')}
-        ${button('layout-weight', 'Pocket weight')}
-        ${button('layout-double', 'Double to middle')}
-        ${button('layout-rack', 'Full rack')}
-        ${button('layout-empty', 'Clear table')}
+        ${layouts.map(kind => button('layout-' + kind, layoutNames[kind])).join('')}
       </section>`)
       break
     case 'result': html = result(frame, match, players, mode!, canRetry); break

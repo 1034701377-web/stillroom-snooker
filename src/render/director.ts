@@ -57,6 +57,7 @@ export class Director {
 
   get moving() { return !!this.replay }
   get canWatch() { return this.view.threeD && this.moving && !this.pausedAt }
+  get observingTable() { return this.mode === 'table' && !!this.station }
   get canSkip() { return this.moving && this.skippable && !this.pausedAt }
   get cueView() { return this.mode === 'cue' }
 

@@ -71,6 +71,18 @@ test('the clock starts at zero, excludes pauses and replay, then enforces expiry
   assert.equal(clock.shotSeconds, 0)
 })
 
+test('retry restores both clocks to cue contact and excludes time spent watching the balls', () => {
+  const clock = new DecisionClock(), frame = newFrame(0, 18)
+  const format = { bestOf: 3, shotClockSeconds: 15 }
+  clock.reset(48000, 11750)
+  assert.equal(clock.read(90000, frame, format, false).remaining, 3250)
+  clock.pause(90500)
+  assert.equal(clock.shotSeconds, 12.25)
+  assert.equal(clock.frameMs, 48500)
+  assert.equal(clock.read(102000, frame, format, false).remaining, 2750)
+  assert.ok(clock.read(104750, frame, format, false).expired)
+})
+
 test('shot and frame clocks remain separate during choices and a re-spotted black cannot expire twice', () => {
   const clock = new DecisionClock(), frame = newFrame(0, 18)
   const format = { bestOf: 1, shotClockSeconds: 5, frameClockSeconds: 8 }

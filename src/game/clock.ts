@@ -20,10 +20,10 @@ export class DecisionClock {
   get frameMs() { return this.frameTime }
   get shotSeconds() { return this.shotTime / 1000 }
 
-  reset(frameMs = 0) {
+  reset(frameMs = 0, shotMs = 0) {
     this.runningSince = null
     this.frameTime = frameMs
-    this.shotTime = 0
+    this.shotTime = shotMs
   }
 
   pause(now: number) {

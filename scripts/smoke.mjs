@@ -29,7 +29,7 @@ async function open(address = url, mobile = false, plan = false) {
       if (/^https?:/.test(request.url())) errors.push('External request in offline mode')
     })
     await page.goto(address)
-    await visible(page, 'single')
+    await page.locator('#loading').waitFor({ state: 'hidden', timeout: 45000 })
     return page
   }
   // Wrap the public View boundary in this browser only. The real scene still
@@ -438,7 +438,9 @@ async function checkFrame(p) {
   await p.keyboard.down('d')
   await p.waitForFunction(a => window.picture.pose.azimuth < a - .01, beforeSkip.pose.azimuth)
   await press(p, 'skip')
-  await settleView(p)
+  await p.waitForFunction(() => !document.querySelector('#table-tools').hidden)
+  const onReturn = (await picture(p)).pose.azimuth
+  await p.waitForFunction(a => window.picture.pose.azimuth < a - .025, onReturn)
   await p.keyboard.up('d')
   await settleView(p)
   near(angle(await picture(p)), nextAim)
@@ -450,6 +452,14 @@ async function checkFrame(p) {
   await p.keyboard.press('Backspace')
   await settleView(p)
   assert.equal(await p.evaluate(() => window.poses.at(-1)[1]), 0)
+  assert.equal(await p.locator('#placement').isVisible(), false, 'retry keeps an accepted in-hand position')
+  await p.mouse.move(inside.x, inside.y)
+  await settleView(p)
+  near((await picture(p)).balls[0].x, delivery.balls[0].x)
+  near((await picture(p)).balls[0].z, delivery.balls[0].z)
+  await p.keyboard.press('p')
+  await p.locator('#placement').waitFor()
+  await p.keyboard.press('Escape')
   assert.ok(await action(p, 'retry').isDisabled(), 'a retry consumes the last shot')
   assert.equal(await p.locator('#instant-replay').isVisible(), false)
   await minimum(p)
@@ -481,6 +491,46 @@ async function checkFrame(p) {
   await visibleText(p, 'Final warning · Next miss loses frame')
   await end(p)
   console.log('Practice, spin, recovery, replacement sequence and final-shot retry passed.')
+}
+
+async function checkPaceLink() {
+  const link = new URL(url)
+  link.hash = 'practice/pace'
+  const p = await open(link.href)
+  try {
+    await p.locator('#game[data-stance="cue"]').waitFor({ state: 'attached' })
+    assert.equal(await p.locator('#drill-power').innerText(), '50%')
+    if (!offline) {
+      await settleView(p)
+      const initial = await picture(p)
+      near(initial.balls[0].x, -1.04)
+      near(initial.balls[0].z, -.145)
+      near(angle(initial), -.067732486)
+      near(initial.shot.elevation, .03502355, 1e-7)
+    }
+    await p.mouse.move(590, 340)
+    await p.mouse.wheel(0, 120)
+    await p.waitForFunction(() => document.querySelector('#power').value === '56')
+    await shoot(p)
+    if (!offline) {
+      await settleView(p)
+      const white = (await picture(p)).balls[0]
+      near(white.x, -1.39, .015)
+      near(white.z, -.702, .015)
+    }
+    await p.keyboard.press('Backspace')
+    await p.keyboard.press('w')
+    assert.equal(await p.locator('#drill-power').innerText(), '56%')
+    await p.mouse.wheel(0, -120)
+    await p.waitForFunction(() => document.querySelector('#power').value === '50')
+    if (!offline) {
+      await settleView(p)
+      near(angle(await picture(p)), -.067732486)
+    }
+  } finally {
+    await p.close()
+  }
+  console.log('Pace control link, one wheel detent, two cushions and retry passed.')
 }
 
 async function checkDrills(p) {
@@ -1032,6 +1082,8 @@ async function checkPortable(p) {
   await shoot(p)
   await visible(p, 'retry')
   await p.keyboard.press('Backspace')
+  assert.equal(await p.locator('#placement').isVisible(), false)
+  await p.keyboard.press('p')
   await p.locator('#placement').waitFor()
   await end(p)
   await checkDrills(p)
@@ -1058,6 +1110,7 @@ try {
   const page = await open()
   if (offline) await checkPortable(page)
   else await checkWebsite(page)
+  await checkPaceLink()
   assert.deepEqual(errors, [])
 } finally {
   if (errors.length) console.error(errors)
