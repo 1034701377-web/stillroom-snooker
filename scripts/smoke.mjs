@@ -668,6 +668,19 @@ async function checkPaceLink() {
       await settleView(p)
       near(angle(await picture(p)), .067732486)
     }
+    // Follow a power-specific link from a fresh document, as in the
+    // standalone comparison page. A zero setting must survive boot.
+    await p.goto('about:blank')
+    link.hash = 'practice/pace/0'
+    await p.goto(link.href)
+    await p.locator('#game[data-stance="cue"]').waitFor({ state: 'attached' })
+    assert.equal(await p.locator('#drill-power').innerText(), '0%')
+    assert.equal(await p.locator('#power').inputValue(), '0')
+    if (!offline) {
+      await settleView(p)
+      near(angle(await picture(p)), .067732486)
+      assert.equal((await picture(p)).shot.power, 0)
+    }
   } finally {
     await p.close()
   }

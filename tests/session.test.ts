@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { practiceLink } from '../src/app/practiceLink.ts'
 import { DecisionClock } from '../src/game/clock.ts'
 import { newMatch } from '../src/game/match.ts'
 import { LayoutEditor } from '../src/game/practice.ts'
@@ -53,6 +54,27 @@ test('looking for a red, declaring a colour or changing the layout cannot steer 
     for (const mode of ['single', 'practice', 'duo', 'online', 'free'] as const) {
       assert.deepEqual(openingShot(mode, frame, stroke), { ...initial, direction })
     }
+  }
+})
+
+test('a practice link can set one shot at either stop without changing the next table', () => {
+  const base = LayoutEditor.preset('pace')
+  for (const power of [0, 1, 14, 56, 98, 100]) {
+    const setup = practiceLink('#practice/pace/' + power)
+    assert.ok(setup?.opening)
+    assert.deepEqual(setup.balls, base.balls)
+    const frame = { ...newFrame(), inHand: false, balls: setup.balls }
+    const shot = openingShot('free', frame, null, setup)
+    assert.deepEqual(shot, { ...base.opening, power: power / 100 })
+    assert.equal(openingShot('free', { ...frame, balls: frame.balls.slice() }, null, setup).power, .5)
+  }
+  assert.equal(practiceLink('#practice/pace')?.opening?.power, .5)
+  assert.equal(practiceLink('#practice/weight')?.opening?.power, .32)
+  assert.equal(practiceLink('#practice/half-ball/65')?.opening?.power, .65)
+  assert.ok(practiceLink('#practice/empty'))
+  for (const id of ['#room/1', '#practice/empty/50', '#practice/pace/-1', '#practice/pace/101',
+    '#practice/pace/2x', '#practice/pace/', '#practice/other/20', '#practice/pace/10/1']) {
+    assert.equal(practiceLink(id), undefined)
   }
 })
 

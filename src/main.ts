@@ -11,7 +11,8 @@ import { reviewStroke } from './app/reviewer.ts'
 import { bindTableInput } from './app/tableInput.ts'
 import { spectatorFrame, tablePreview } from './app/tablePreview.ts'
 import { cancelTurn, prepare, resetOpponent, think } from './app/player.ts'
-import { LayoutEditor, layouts, type Layout, type PracticeSetup } from './game/practice.ts'
+import { practiceLink } from './app/practiceLink.ts'
+import { LayoutEditor, layouts, type PracticeSetup } from './game/practice.ts'
 import type { Stroke } from './game/replay.ts'
 import { isPractice, localFormat, openingShot, playShot, receiveShot, retryAllowed, ruleOnJump,
   type Mode, type PlayedStroke } from './game/session.ts'
@@ -140,7 +141,7 @@ function home() {
   icons()
 }
 
-interface StartOptions { nextFrame?: boolean, received?: Frame, drill?: Layout }
+interface StartOptions { nextFrame?: boolean, received?: Frame, drill?: PracticeSetup }
 function start(kind: Mode, { nextFrame, received, drill }: StartOptions = {}) {
   if (kind === 'online') match = room.match!
   else if (!nextFrame) {
@@ -156,7 +157,7 @@ function start(kind: Mode, { nextFrame, received, drill }: StartOptions = {}) {
   mode = kind
   frame = received ?? newFrame(match.breaker)
   if (kind === 'free') {
-    if (!nextFrame || !customRack) customRack = LayoutEditor.preset(drill ?? 'line-up')
+    if (!nextFrame || !customRack) customRack = drill ?? LayoutEditor.preset('line-up')
     frame = { ...frame, balls: customRack.balls, inHand: false }
     if (!nextFrame && !drill) editing = new LayoutEditor(frame.balls)
   }
@@ -923,7 +924,7 @@ async function boot() {
   foley.setEnabled(prefs.audio)
   bind(canvas)
   home()
-  const drill = layouts.find(kind => location.hash === '#practice/' + kind)
+  const drill = practiceLink(location.hash)
   if (drill) start('free', { drill })
   else if (location.protocol !== 'file:') room.joinFromURL()
   el('loading').hidden = true
