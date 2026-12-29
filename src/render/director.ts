@@ -13,15 +13,17 @@ export async function openTable(canvas: HTMLCanvasElement): Promise<View> {
   return createScene(canvas, context)
 }
 
-// Integral of a smoothstep velocity ramp after the 80 ms tap window.
-// Subtract two samples to get the same turn on a fast or a slow display.
+// Integrate two continuous velocity ramps. A nudge must stay smaller than
+// a pot's margin at distance. A sustained hold must still cross the table.
 export function heldTurn(seconds: number, crouched: boolean, fine: boolean) {
   const t = Math.max(0, seconds - .08)
-  if (fine) return .007 * t
-  const start = crouched ? .028 : .28, max = crouched ? .38 : 1.35
-  const u = Math.min(1, t / .55)
-  const ramp = .55 * u ** 3 * (1 - u / 2) + Math.max(0, t - .55)
-  return start * t + (max - start) * ramp
+  function ramp(start: number, duration: number) {
+    const local = Math.max(0, t - start), u = Math.min(1, local / duration)
+    return duration * u ** 3 * (1 - u / 2) + Math.max(0, local - duration)
+  }
+  if (fine) return .0025 * t + .0045 * ramp(.12, .55)
+  if (crouched) return .005 * t + .042 * ramp(.035, .32) + .51 * ramp(.26, .66)
+  return .096 * t + .4 * ramp(.03, .3) + 1.12 * ramp(.19, .49)
 }
 
 /** One draw per visible change. The idle table and menus never poll the renderer. */

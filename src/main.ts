@@ -16,7 +16,7 @@ import { initialDirection, simulate } from './physics/index.ts'
 import { Director, heldTurn, openTable } from './render/director.ts'
 import { pick, type CameraMode } from './render/view.ts'
 import { canPlaceCue, concede, inspect, newFrame, nominate, placeCue, respond, settle, targets, validateShot } from './rules/index.ts'
-import { gestures, grabCue, spinPad } from './ui/gestures.ts'
+import { gestures, grabCue, spinPad, wheelPixels } from './ui/gestures.ts'
 import { decisionCard, labels } from './ui/hud.ts'
 import { basicControls, board, breakAward, button, dialog, editor, icon, levels, shortcuts, toggle,
   type Mode, type Driver, type Preferences, type Sheet } from './ui/markup.ts'
@@ -133,7 +133,7 @@ function players() {
 function initialAim(): Shot {
   const opening = !frame.last && mode !== 'free'
   const on = mode === 'free' ? frame.balls : targets(frame)
-  return { direction: firstAim(frame.balls, on, opening), power: opening ? .48 : .35, side: 0, vertical: 0, elevation: .035 }
+  return { direction: firstAim(frame.balls, on, opening), power: .5, side: 0, vertical: 0, elevation: .035 }
 }
 function notify(text: string, duration = 2100) {
   const notice = el('notice')
@@ -739,6 +739,7 @@ function camera(next?: CameraMode) {
   releaseControls()
   if (director.mode !== 'top') previousStance = director.mode
   const stance = next ?? (director.mode === 'table' ? (editing || placing ? 'top' : 'cue') : director.mode === 'cue' ? 'top' : 'table')
+  if (director.mode === 'table' && stance === 'cue' && mayShoot()) turn(0)
   director.camera(stance, true)
   icons()
   updatePosition()
@@ -764,7 +765,8 @@ function turn(delta: number) {
   adjust(heading(Math.atan2(d.z, d.x) + delta))
 }
 function updatePower(percent: number) {
-  aim = { ...aim, power: clamp(Math.round(percent * 10), 10, 1000) / 1000 }
+  // Quantize only below the precision of a trackpad's subpixel delta.
+  aim = { ...aim, power: clamp(Math.round(percent * 1e7), 1e7, 1e9) / 1e9 }
   aimUI()
   if (!director.view.threeD) flash('readout', 'Power · ' + power.value + '%')
 }
@@ -965,6 +967,10 @@ function changeTurning(e: KeyboardEvent) {
   if (e.repeat || (!down && !aimingKeys.has(key) && key !== 'shift')) return
   const now = performance.now()
   if (turnSign) advanceTurning(now)
+  if (turnSign && fineAim !== e.shiftKey) {
+    turnStart = now
+    turnElapsed = 0
+  }
   fineAim = e.shiftKey
   if (key === 'shift') return
   if (down) aimingKeys.add(key)
@@ -1024,7 +1030,7 @@ function keyboard(e: KeyboardEvent) {
     case 'm': action('audio'); break
     case 'r':
       if (e.shiftKey && retryEnabled()) retry()
-      else camera('table')
+      else camera(director.cueView ? 'cue' : 'table')
       break
     case 'delete': case 'backspace':
       if (editing) action('remove')
@@ -1123,7 +1129,12 @@ function bind(canvas: HTMLCanvasElement) {
   document.addEventListener('keydown', unlock, true)
   document.addEventListener('keydown', keyboard)
   document.addEventListener('keyup', changeTurning)
-  window.addEventListener('blur', stopTurning)
+  window.addEventListener('blur', () => {
+    const original = pulling?.power
+    releaseControls()
+    director.releasePeek()
+    if (original !== undefined && mayShoot()) updatePower(original * 100)
+  })
   document.addEventListener('fullscreenchange', () => {
     icons()
     if (modal === 'menu') show('menu')
@@ -1231,18 +1242,19 @@ function bind(canvas: HTMLCanvasElement) {
       }
     },
     wheel(e) {
-      if (!mode || modal || !e.deltaY) return
+      const delta = e.deltaY || (e.shiftKey ? e.deltaX : 0)
+      if (!mode || modal || !delta) return
       el('turn').hidden = true
-      const step = -Math.sign(e.deltaY)
+      const pixels = wheelPixels(delta, e.deltaMode) * (e.shiftKey ? .1 : 1)
       if (mayShoot() && e.altKey) {
         // The requested angle can reach zero. The shaft still clears the rail
         // and any intervening balls, as on the touch elevation slider.
-        manualLift = clamp((step > 0 ? aim.elevation : manualLift) + step * Math.PI / 180, 0, Math.PI / 4)
+        manualLift = clamp((pixels < 0 ? aim.elevation : manualLift) - pixels * .0002, 0, Math.PI / 4)
         aimUI()
         flash('readout', el('lift-value').textContent!, 850)
       } else if (mayShoot() && (director.cueView || !view.threeD)) {
-        updatePower(aim.power * 100 + step * (e.shiftKey ? .5 : 3))
-      } else director.magnify(Math.exp(step * .1))
+        updatePower(aim.power * 100 + pixels * .05)
+      } else director.magnify(Math.exp(-pixels * .001))
     },
     spin(dx, dy) {
       if (mayShoot() && !placing && (director.cueView || !view.threeD) && (dx || dy)) setSpin(aim.side + dx / 120, aim.vertical - dy / 120)

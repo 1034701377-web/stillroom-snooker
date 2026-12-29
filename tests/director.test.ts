@@ -81,10 +81,15 @@ test('held aim leaves taps alone, accelerates smoothly and clamps to precision s
     const turn = (time: number) => heldTurn(time, cue, false)
     const speed = (time: number) => (turn(time + .00001) - turn(time)) / .00001
     assert.equal(turn(.08), 0)
-    assert.ok(Math.abs(speed(.08) - (cue ? .028 : .28)) < .00001)
+    assert.ok(Math.abs(speed(.08) - (cue ? .005 : .096)) < .00001)
     assert.ok(speed(.15) < speed(.35) && speed(.35) < speed(.60))
-    assert.ok(Math.abs(speed(.63) - (cue ? .38 : 1.35)) < .00001)
-    assert.equal(heldTurn(1.08, cue, true), .007)
-    assert.ok(Math.abs(turn(.63) - .55 * (cue ? .204 : .815)) < 1e-10)
+    assert.ok(Math.abs(speed(1.12) - (cue ? .557 : 1.616)) < .00001)
+    assert.ok(heldTurn(1.08, cue, true) < .007)
+    if (cue) assert.ok(turn(.2) < .0011, 'short adjustments stay within the potting margin')
+    for (const hz of [24, 60, 90, 144]) {
+      let delta = 0
+      for (let i = 1; i <= hz; ++i) delta += turn(i / hz) - turn((i - 1) / hz)
+      assert.ok(Math.abs(delta - turn(1)) < 1e-10)
+    }
   }
 })

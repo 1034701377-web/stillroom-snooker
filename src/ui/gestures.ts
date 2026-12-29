@@ -18,24 +18,46 @@ interface Handlers {
   releaseCue: (cancel: boolean) => void
 }
 
+// Pixel wheels, three-line notches and page increments occur on different
+// browsers. Keep the signed fraction from high-resolution trackpads.
+export function wheelPixels(delta: number, mode: number) {
+  if (!Number.isFinite(delta)) return 0
+  return mode === 1 ? delta * 40 : mode === 2 ? delta * 120 : delta
+}
+
+export function dragTurn(dx: number, dt: number, fine: boolean, touch: boolean) {
+  if (fine) return dx * .0001
+  const speed = Math.abs(dx) / Math.max(4, dt)
+  const k = Math.min(1, Math.max(0, (speed - .09) / (touch ? 1.08 : 1.44)))
+  // Fine adjustments stay under a pixel at table length. A quick sweep
+  // can still follow a different ball without lifting the mouse.
+  return dx * (.00022 + (touch ? .0036 : .003) * k * k * (3 - 2 * k))
+}
+
 /** Only a press on the projected shaft can begin a stroke. On small screens
  * the available pull is limited by the edge of the canvas. */
 export function grabCue(view: View, ball: Ball, shot: Shot, x: number, y: number, touch: boolean) {
   const { direction: d, elevation } = shot
   const rise = Math.sin(elevation), slope = Math.cos(elevation)
   const lift = shot.vertical * RADIUS * TIP_OFFSET, side = shot.side * RADIUS * TIP_OFFSET
-  function shaft(t: number) {
+  function shaft(t: number, offset = side) {
     const along = lift * rise - t * slope
-    return view.project({ x: ball.x + along * d.x - side * d.z, z: ball.z + along * d.z + side * d.x },
+    return view.project({ x: ball.x + along * d.x - offset * d.z, z: ball.z + along * d.z + offset * d.x },
       ball.y + lift * slope + t * rise)
   }
-  const tip = shaft(.054), sample = shaft(.13)
+  const tip = shaft(.049), sample = shaft(.105)
   const length = Math.hypot(sample.x - tip.x, sample.y - tip.y)
   if (!Number.isFinite(length) || length < 3) return null
   const ux = (sample.x - tip.x) / length, uy = (sample.y - tip.y) / length
   const dx = x - tip.x, dy = y - tip.y
   const off = dx * uy - dy * ux, along = dx * ux + dy * uy
-  if (along < 0 || Math.abs(off) > (touch ? 13 : 7)) return null
+  // Project the real shaft width at the pointer. Near the lower edge of
+  // the display, even the narrow end can be several dozen pixels across.
+  const a = shaft(.049, side + .0047), b = shaft(.105, side + .0048)
+  const radius = Math.hypot(a.x - tip.x, a.y - tip.y)
+  const width = radius + (Math.hypot(b.x - sample.x, b.y - sample.y) - radius) * along / length
+  if (!Number.isFinite(width)) return null
+  if (along < -(touch ? 5 : 1) || Math.abs(off) > Math.max(touch ? 16 : 7, width + (touch ? 8 : 2))) return null
   const butt = shaft(1.48)
   if (along > Math.hypot(butt.x - tip.x, butt.y - tip.y)) return null
   const horizontal = ux ? ((ux < 0 ? 0 : innerWidth) - x) / ux : Infinity
@@ -52,6 +74,7 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
   let start: Screen = { x: 0, y: 0 }
   let mouse: Screen | undefined
   let dragged = false, pinched = false
+  let lastMove = 0
   const distance = (a: Screen, b: Screen) => Math.hypot(a.x - b.x, a.y - b.y)
   function cancel() {
     if (active === 'pull') handlers.releaseCue(true)
@@ -80,6 +103,7 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
       return
     }
     start = p
+    lastMove = e.timeStamp
     dragged = pinched = false
     if (e.altKey) active = 'none'
     else if (e.button) active = 'orbit'
@@ -99,9 +123,11 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
       if (!prev) handlers.hover(p)
     }
     if (!prev) return
-    if (!pinched && !dragged && distance(start, p) < (e.pointerType === 'touch' ? 5 : 2)) return
+    if (!pinched && !dragged && distance(start, p) < (e.pointerType === 'touch' ? 5 : active === 'fine' ? .5 : 2)) return
     points.set(e.pointerId, p)
     const dx = p.x - prev.x, dy = p.y - prev.y
+    const dt = Math.max(1, e.timeStamp - lastMove)
+    lastMove = e.timeStamp
     if (pinched) {
       if (points.size !== 2) return
       const peer = [...points.values()].find(v => v !== p)!
@@ -112,7 +138,7 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
     dragged = true
     if (active === 'orbit' || active === 'look') handlers.orbit(dx, dy)
     else if (active === 'place') handlers.place(p, false)
-    else if (active === 'fine') handlers.turn(dx * (e.shiftKey ? .0002 : .003))
+    else if (active === 'fine') handlers.turn(dragTurn(dx, dt, e.shiftKey, e.pointerType !== 'mouse'))
     else handlers.point(active, p.x, p.y, false, e.pointerType !== 'mouse')
   })
   canvas.addEventListener('pointerup', e => {
@@ -134,6 +160,7 @@ export function gestures(canvas: HTMLCanvasElement, handlers: Handlers) {
   return () => {
     active = 'none'
     pinched = false
+    mouse = undefined
     for (const id of points.keys()) {
       if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id)
     }
