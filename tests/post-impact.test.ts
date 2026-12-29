@@ -57,6 +57,19 @@ test('a steep descent onto the crown retains the backed response', () => {
   assert.ok(Math.abs(v - a.vy - 9.81 / 240) < 1e-10)
 })
 
+test('a small change of descent cannot switch abruptly between a cut and a supported crown', () => {
+  let prior: number[] | undefined
+  for (let i = 310; i <= 520; i++) {
+    const [a, b] = pair(.024, 0, 5, -5 * i / 1000)
+    const before = energy(a)
+    collide(a, b)
+    assert.ok(energy(a) + energy(b) <= before + 1e-10)
+    const speeds = [a.vx, a.vy, b.vx, b.vy]
+    if (prior) assert.ok(Math.hypot(...prior.map((v, j) => v - speeds[j])) < .025)
+    prior = speeds
+  }
+})
+
 test('a red rebounding immediately under the white can make a second contact in the same flight', () => {
   const [a, b] = pair(.04738423, 0, 8.0938, .2537)
   const closing = () => (a.vx - b.vx) * (b.x - a.x) + (a.vy - b.vy) * (b.y - a.y)

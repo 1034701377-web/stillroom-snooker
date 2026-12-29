@@ -151,14 +151,14 @@ export const clothThreshold = .30, clothRestitution = .435
 const hopGravity = 19
 const hopGrip = SLIDE_DECEL / hopGravity
 
-export function bounce(b: Motion, incoming: number) {
+export function bounce(b: Motion, incoming: number, free = 1) {
   const hop = b.hop ?? 0
   const threshold = clothThreshold + hop * (.72 - clothThreshold)
   const restitution = clothRestitution + hop * (.3 - clothRestitution)
   const up = incoming > threshold ? incoming * restitution : 0
-  slip(b, (.115 + hop * (hopGrip - .115)) * (incoming + up))
-  b.vy = up
-  if (!up) b.hop = 0
+  slip(b, (.115 + hop * (hopGrip - .115)) * (incoming + up) * free)
+  b.vy = up * free
+  if (!b.vy) b.hop = 0
 }
 
 const launchThreshold = .35
@@ -279,9 +279,17 @@ export function collide(a: Body, b: Body, impulse?: number) {
   // Retain the backed response for a steep jump descending onto the crown.
   const upper = ny < 0 ? a : b, lower = ny < 0 ? b : a
   const backed = lower.y === lower.r && lower.vy === 0
-  const hop = backed && upper.y > upper.r && upper.pocket < 0 && lower.pocket < 0 &&
-    (upper.vy >= 0 || 8 * upper.vy ** 2 < upper.vx ** 2 + upper.vz ** 2)
-  const support = backed && !hop ? ny * ny : 0
+  let hop = 0
+  if (backed && upper.y > upper.r && upper.pocket < 0 && lower.pocket < 0) {
+    // Only the shallow part is measured. Ease into a supported crown
+    // hit as downward energy rises from 10% to 20% of translation.
+    const down2 = upper.vy ** 2
+    const fraction = upper.vy < 0 ? down2 / (down2 + upper.vx ** 2 + upper.vz ** 2) : 0
+    const t = Math.max(0, Math.min(1, 2 - 10 * fraction))
+    hop = t * t * (3 - 2 * t)
+    upper.hop = hop
+  }
+  const support = backed ? (1 - hop) * ny * ny : 0
   const response = 2 * ballTransfer(speed)
   const normal = impulse ?? (response + (1 + clothRestitution - response) * support) * speed / (2 - support)
   // A sliding contact throws the object ball by at most atan(.01).
@@ -312,16 +320,12 @@ export function collide(a: Body, b: Body, impulse?: number) {
   b.sx += dx
   b.sy += dy
   b.sz += dz
-  if (hop) {
-    upper.hop = 1
-    if (lower.vy < 0) {
-      lower.hop = 1
-      bounce(lower, -lower.vy)
-    }
-  }
+  if (hop && lower.vy < 0) {
+    lower.hop = 1
+    bounce(lower, -lower.vy, hop)
+  } else if (lower.y === lower.r && lower.vy < .12) lower.vy = lower.hop = 0
   // Preserve the flight response across a second airborne contact.
-  if (a.y === a.r && a.vy < .12) a.vy = a.hop = 0
-  if (b.y === b.r && b.vy < .12) b.vy = b.hop = 0
+  if (upper.y === upper.r && upper.vy < .12) upper.vy = upper.hop = 0
   return speed
 }
 
