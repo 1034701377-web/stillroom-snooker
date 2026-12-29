@@ -16,6 +16,8 @@ export interface Pose {
   editing?: boolean
   /** Low standing inspection crouch without showing the cue stick. */
   crouchInspect?: boolean
+  /** Time since a change of stance, on the same clock as the stroke. */
+  stanceMs?: number
 }
 export interface Picture {
   pose: Pose
@@ -29,6 +31,8 @@ export interface Picture {
   hoverPoint?: Point | null
   hoverLegal?: boolean
   pullback: number
+  /** Lift and take the shaft off the line as the player gets up. */
+  carry?: number
   guides: boolean
   movingCue: boolean
   selected: number | null

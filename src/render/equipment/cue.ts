@@ -122,12 +122,16 @@ export function createCue() {
   const right = new THREE.Vector3(), back = new THREE.Vector3(), down = new THREE.Vector3()
   const basis = new THREE.Matrix4()
   const base = new THREE.Vector3(), origin = new THREE.Vector4(), axis = new THREE.Vector4()
-  function updateCue(ball: Ball, shot: Shot | null, pullback: number, showPower = false, vp?: THREE.Matrix4) {
+  function updateCue(ball: Ball, shot: Shot | null, pullback: number, showPower = false, vp?: THREE.Matrix4, carry = 0) {
     cue.visible = shadow.visible = !!shot && ball.active
     if (!shot || !ball.active) return
     const { direction, elevation, side, vertical } = shot
-    const cos = Math.cos(elevation), sin = Math.sin(elevation)
-    right.set(-direction.z, 0, direction.x).normalize()
+    // The tip first clears the bed, then moves to the side of the player's
+    // shoulder. Keep the moving shaft, ferrule and cast shadow in one basis.
+    const pitch = elevation + (.095 - elevation) * carry
+    const cos = Math.cos(pitch), sin = Math.sin(pitch)
+    const yaw = Math.atan2(direction.z, direction.x) - .235 * carry
+    right.set(-Math.sin(yaw), 0, Math.cos(yaw))
     back.set(-right.z * cos, sin, right.x * cos)
     down.crossVectors(right, back)
     cue.quaternion.setFromRotationMatrix(basis.makeBasis(right, back, down))
@@ -138,6 +142,13 @@ export function createCue() {
     const axial = Math.sqrt((ball.r + tipCurve) ** 2 - lateral ** 2 - lift ** 2) - tipCurve
     cue.position.set(ball.x, ball.y, ball.z)
       .addScaledVector(right, lateral).addScaledVector(down, -lift).addScaledVector(back, axial + pullback)
+    if (carry) {
+      const slide = .12 * carry + 2.8 * carry ** 3
+      const sweep = .23 * carry + 1.08 * carry ** 3
+      cue.position.x -= direction.x * slide + direction.z * sweep
+      cue.position.z += direction.x * sweep - direction.z * slide
+      cue.position.y += .18 * (1 - (1 - carry) ** 3) + .17 * carry
+    }
     strip.visible = showPower
     if (showPower) {
       power.value = shot.power

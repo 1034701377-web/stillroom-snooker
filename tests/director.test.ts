@@ -4,6 +4,7 @@ import { Foley } from '../src/audio/foley.ts'
 import { firstAim } from '../src/game/aim.ts'
 import { simulate } from '../src/physics/index.ts'
 import { Director, heldTurn } from '../src/render/director.ts'
+import { contactMs, cueMotion, deliveryMs, drawGap, drawMs, holdMs, riseMs, standMs } from '../src/render/stroke.ts'
 import type { Picture, View } from '../src/render/view.ts'
 import { newFrame, settle, targets } from '../src/rules/index.ts'
 
@@ -37,23 +38,27 @@ test('delivery, pause, stand-up, delayed skip and short shots use the same impac
   const stroke = { before, shot, sim, after: settle(before, shot, sim), elapsed: 1 }
   director.camera('cue')
   director.start(stroke, () => finished++)
-  assert.ok(advance(180).pullback > .15)
-  assert.ok(advance(74).pullback < .01)
+  assert.equal(advance(drawMs).pullback, drawGap(shot.power))
+  assert.equal(advance(holdMs).pullback, drawGap(shot.power))
+  assert.ok(advance(deliveryMs - 1).pullback < .01)
   assert.equal(impacts, 0)
   assert.equal(advance(1).pullback, 0)
   assert.equal(impacts, 1)
   assert.ok(advance(40).pullback < 0)
-  assert.ok(advance(99).shot)
-  assert.equal(advance(1).shot, null)
-  assert.equal(advance(19).pose.mode, 'cue')
+  assert.ok(advance(riseMs - 41).shot)
+  assert.equal(picture.pose.mode, 'cue')
   assert.equal(advance(1).pose.mode, 'table')
   assert.equal(picture.pose.follow, undefined)
   assert.equal(picture.pose.cue, before.balls[0])
   assert.notEqual(picture.balls[0].x, before.balls[0].x)
+  const lift = advance(120).carry!
+  assert.ok(lift > 0 && lift < 1 && picture.shot)
   director.pause(true)
   advance(3000)
+  assert.equal(picture.carry, lift)
   director.pause(false)
-  advance(639)
+  advance(799 - riseMs - 120)
+  assert.equal(picture.shot, null)
   assert.equal(director.canSkip, false)
   advance(1)
   assert.equal(director.canSkip, true)
@@ -65,15 +70,36 @@ test('delivery, pause, stand-up, delayed skip and short shots use the same impac
 
   director.camera('cue')
   director.start({ ...stroke, sim: { ...sim, duration: .12 } }, () => finished++, true)
-  advance(74)
+  advance(deliveryMs - 1)
   assert.equal(impacts, 1)
   advance(1)
   assert.equal(impacts, 2)
   advance(120)
+  assert.equal(director.moving, true)
+  advance(riseMs + standMs - 120)
   assert.equal(director.mode, 'table')
   assert.equal(director.moving, false)
   assert.equal(director.canSkip, false)
   assert.equal(finished, 2)
+})
+
+test('backswing, follow-through and recovery respect real cue speed and clearance', () => {
+  const f = newFrame()
+  const shot = { direction: { x: 1, z: 0 }, power: .5, side: 0, vertical: 0, elevation: .035 }
+  for (const power of [.01, .2, .5, 1]) {
+    const move = cueMotion(f.balls, { ...shot, power })
+    assert.equal(move(-deliveryMs / 1000), drawGap(power))
+    assert.equal(move(0), 0)
+    assert.ok(move(-.001) > 0 && move(.001) < 0)
+    assert.ok(move(.3) > 0)
+    for (let ms = -contactMs; ms <= 800; ms++) assert.ok(Number.isFinite(move(ms / 1000)))
+  }
+  const slow = cueMotion(f.balls, { ...shot, power: .01 })
+  assert.ok(Math.abs(slow(.07)) < .001)
+  const white = f.balls[0]
+  Object.assign(f.balls[1], { x: white.x + 2 * white.r + .003, z: white.z })
+  const constrained = cueMotion(f.balls, shot)
+  assert.ok(Math.abs(constrained(.07)) < .003)
 })
 
 test('held aim leaves taps alone, accelerates smoothly and clamps to precision speed', () => {

@@ -37,7 +37,7 @@ async function open(address = url, mobile = false) {
           const moving = draw(picture, now)
           window.picture = picture
           window.history3D.push({
-            now, mode: picture.pose.mode, cue: !!picture.shot, pull: picture.pullback,
+            now, mode: picture.pose.mode, cue: !!picture.shot, pull: picture.pullback, carry: picture.carry,
             follow: !!picture.pose.follow, skip: !document.querySelector('#skip').hidden,
             y: view.project(picture.pose.cue).y, moving
           })
@@ -300,8 +300,10 @@ async function checkFrame(p) {
   await visible(p, 'skip')
   const frames = await p.evaluate(() => window.history3D)
   const raised = frames.find(f => f.mode === 'table')
-  assert.ok(raised && !raised.cue && raised.moving, 'camera glides to standing after delivery')
-  assert.ok(frames.every(f => !f.follow && (f.mode !== 'table' || !f.cue)))
+  assert.ok(raised && raised.moving, 'camera glides to standing after delivery')
+  assert.ok(frames.every(f => !f.follow))
+  assert.ok(frames.some(f => f.mode === 'table' && f.cue && f.carry > 0 && f.carry < 1), 'shaft moves off the line')
+  assert.ok(frames.some(f => f.mode === 'table' && !f.cue && f.skip))
   assert.ok(frames.some(f => f.cue && f.pull > .03), 'backswing')
   assert.ok(frames.find(f => f.skip).now - frames[0].now > 720, 'delayed skip')
   const sources = await p.evaluate(() => window.foley)

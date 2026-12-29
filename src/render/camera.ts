@@ -3,8 +3,12 @@ import { clamp } from '../game/aim.ts'
 import { HALF_LENGTH, HALF_WIDTH, RADIUS as R } from '../game/table.ts'
 import type { Pose } from './view.ts'
 import { glassHeight } from './room/paint.ts'
+import { lowerMs, standMs } from './stroke.ts'
 
 const radians = Math.PI / 180
+const halfFov = (fov: number) => Math.tan(fov * radians * .5)
+const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle))
+const mix = THREE.MathUtils.lerp
 
 // Project each of the outer corners into the camera basis. The distance
 // must fit the nearest corner as well as the widest projected rail.
@@ -30,6 +34,11 @@ function fit(az: number, tilt: number, aspect: number, fov: number, top: number,
 export function cameraRig(camera: THREE.PerspectiveCamera) {
   const focus = new THREE.Vector3(), goal = new THREE.Vector3()
   let yaw = 0, pitch = 0, distance = 0, ox = 0, oy = 0, previous = 0
+  let last = '', width = 0, height = 0
+  let transition: {
+    start: number, duration: number, yaw: number, pitch: number, span: number,
+    focus: THREE.Vector3, ox: number, oy: number, fov: number
+  } | undefined
   return (pose: Pose, w: number, h: number, now: number) => {
     const { cue, direction: d, zoom, mode, follow } = pose
     const aspect = w / h, tall = aspect < .92
@@ -136,27 +145,60 @@ export function cameraRig(camera: THREE.PerspectiveCamera) {
       const framed = fit(az, tilt, aspect, fov, .09, .103 + .111 * compact, y, goal)
       length = Math.max(depth / Math.cos(base), framed) / zoom
     }
-    const delta = Math.atan2(Math.sin(az - yaw), Math.cos(az - yaw))
-    const error = Math.abs(delta) + Math.abs(tilt - pitch) + Math.abs(length - distance) / length +
-      goal.distanceTo(focus) + Math.abs(camera.fov - fov) / 45 + Math.abs(x - ox) + Math.abs(y - oy)
-    const moving = distance > 0 && error > .00012
-    const dt = previous ? Math.max(1, now - previous) : 16
-    const k = moving ? 1 - Math.exp(-dt / 35) : 1
+    const stance = mode + (pose.editing ? '-edit' : pose.crouchInspect ? '-inspect' : '')
+    const resized = width !== w || height !== h
+    if (resized) transition = undefined
+    else if (last !== stance) {
+      // Capture the interpolated eye, even when W / S reverses a move.
+      // At a fixed apparent size, the overhead camera is many metres
+      // farther away. Interpolate the frustum span to avoid a dolly zoom.
+      transition = { start: now - (pose.stanceMs ?? 0),
+        duration: mode === 'cue' ? lowerMs : last === 'cue' ? standMs :
+          mode === 'top' || last.startsWith('top') ? 540 : 375,
+        yaw, pitch, span: distance * halfFov(camera.fov), focus: focus.clone(), ox, oy, fov: camera.fov }
+    }
+    width = w
+    height = h
+    last = stance
+    let moving = false
+    if (transition) {
+      const from = transition
+      const t = clamp((now - from.start) / from.duration, 0, 1)
+      const k = t * t * (3 - 2 * t)
+      focus.lerpVectors(from.focus, goal, k)
+      yaw = from.yaw + wrap(az - from.yaw) * k
+      pitch = mix(from.pitch, tilt, k)
+      camera.fov = mix(from.fov, fov, k)
+      distance = from.span * (length * halfFov(fov) / from.span) ** k / halfFov(camera.fov)
+      ox = mix(from.ox, x, k)
+      oy = mix(from.oy, y, k)
+      if (t < 1) moving = true
+      else transition = undefined
+    } else {
+      // Small changes track the player immediately. Ease only large moves
+      // such as a new target on the other side of the cue ball.
+      const delta = wrap(az - yaw)
+      const error = Math.abs(delta) + Math.abs(tilt - pitch) + Math.abs(length - distance) / length +
+        goal.distanceTo(focus) + Math.abs(camera.fov - fov) / 45 + Math.abs(x - ox) + Math.abs(y - oy)
+      moving = !resized && error > (previous ? .0002 : .022)
+      const dt = previous ? clamp(now - previous, 0, 80) : 16
+      const k = moving ? 1 - Math.exp(-dt / (mode === 'cue' ? 24 : 57)) : 1
+      focus.lerp(goal, k)
+      yaw += delta * k
+      pitch += (tilt - pitch) * k
+      distance += (length - distance) * k
+      ox += (x - ox) * k
+      oy += (y - oy) * k
+      camera.fov += (fov - camera.fov) * k
+    }
     previous = moving ? now : 0
-    focus.lerp(goal, k)
-    yaw += delta * k
-    pitch += (tilt - pitch) * k
-    distance += (length - distance) * k
-    ox += (x - ox) * k
-    oy += (y - oy) * k
-    camera.fov += (fov - camera.fov) * k
     const depth = Math.cos(pitch) * distance
     camera.position.set(focus.x + Math.cos(yaw) * depth, focus.y + distance * Math.sin(pitch),
       focus.z + Math.sin(yaw) * depth)
     camera.lookAt(focus)
     camera.near = clamp(camera.position.y * .075, .012, .8)
     camera.setViewOffset(w, h, ox * w, oy * h, w, h)
-    if (mode !== 'top' && camera.position.y < glassHeight + .46) camera.layers.enable(1)
+    if (camera.position.y < glassHeight - .03) camera.layers.enable(1)
     else camera.layers.disable(1)
     camera.updateMatrixWorld()
     return moving

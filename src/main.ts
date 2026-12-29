@@ -14,6 +14,7 @@ import { AIM_INTERVAL_MS } from './net/protocol.ts'
 import { RoomClient, type RoomEvent } from './net/room.ts'
 import { initialDirection, simulate } from './physics/index.ts'
 import { Director, heldTurn, openTable } from './render/director.ts'
+import { drawGap, readyGap } from './render/stroke.ts'
 import { pick, type CameraMode } from './render/view.ts'
 import { canPlaceCue, concede, inspect, newFrame, nominate, placeCue, respond, settle, targets, validateShot } from './rules/index.ts'
 import { gestures, grabCue, spinPad, wheelPixels } from './ui/gestures.ts'
@@ -308,7 +309,7 @@ function updatePosition() {
   if (el('lift-value').textContent !== degrees) el('lift-value').textContent = degrees
   const ready = mine() && frame.winner === null && !jump && !editing &&
     (!frame.actions.length || frame.actions.includes('play-on'))
-  const pullback = pulling ? .044 + .245 * aim.power : .016 + .018 * aim.power
+  const pullback = pulling ? drawGap(aim.power) : readyGap(aim.power)
   const preview = mode === 'online' && room.peerOnline && !mine() ? remoteAim : null
   el('game').toggleAttribute('data-preview', !!preview)
   const showCue = (director.cueView || !director.view.threeD) && !placing && (ready || !!preview)

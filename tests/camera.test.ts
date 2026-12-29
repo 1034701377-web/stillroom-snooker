@@ -13,6 +13,30 @@ function pose(angle = 0): Pose {
 const sizes = [[1280, 800], [1280, 720], [1680, 720], [1024, 768], [834, 1112],
   [390, 844], [844, 390], [360, 780], [320, 568], [1440, 900]]
 
+test('a change of stance can reverse from the current eye and then settle with zero fine-aim lag', () => {
+  for (const [w, h] of sizes) {
+    const eye = new PerspectiveCamera(42, 1, .012, 52)
+    const rig = cameraRig(eye), table = pose(Math.PI - .001)
+    const low = { ...table, mode: 'cue' as const, tilt: .213 }
+    assert.equal(rig(table, w, h, 1), false)
+    const standing = eye.position.clone()
+    assert.equal(rig(low, w, h, 10), true)
+    assert.ok(standing.distanceTo(eye.position) < 1e-6)
+    rig(low, w, h, 210)
+    const halfway = eye.position.clone()
+    assert.ok(halfway.distanceTo(standing) > .1)
+    rig(table, w, h, 220)
+    assert.ok(eye.position.distanceTo(halfway) < 1e-6)
+    assert.equal(rig(table, w, h, 780), false)
+    assert.ok(standing.distanceTo(eye.position) < 1e-6)
+    rig(low, w, h, 800)
+    assert.equal(rig(low, w, h, 1400), false)
+    const start = eye.position.clone()
+    assert.equal(rig({ ...low, direction: heading(-Math.PI + .001) }, w, h, 1420), false)
+    assert.ok(eye.position.distanceTo(start) > .0005 && eye.position.distanceTo(start) < .0015)
+  }
+})
+
 test('all six pockets fit at normal zoom through a full revolution on wide, square and portrait displays', () => {
   const camera = new PerspectiveCamera(42, 1, .012, 52)
   const point = new Vector3()

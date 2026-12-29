@@ -208,7 +208,7 @@ export function createScene(canvas: HTMLCanvasElement, context: WebGL2RenderingC
       for (const { mesh, bounds } of walls) mesh.visible = frustum.intersectsBox(bounds)
       equipment.updateBalls(picture, mode === 'cue' || zoom > 1.35 || (mode === 'table' && tilt < .58))
       equipment.updateCue(picture.pose.cue, picture.shot, picture.pullback, picture.showPower3D,
-        mode === 'cue' ? vp : undefined)
+        mode === 'cue' ? vp : undefined, picture.carry)
       guides.draw(picture, Math.max(w, h))
       renderer.render(scene, camera)
       return moving
